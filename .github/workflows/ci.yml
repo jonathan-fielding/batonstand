@@ -15,21 +15,17 @@ concurrency:
   cancel-in-progress: true
 
 # The jobs run side by side to finish sooner. GitHub runs five Mac jobs at once on a free
-# account, so the sixth, the Intel unit tests, starts after another.
+# account. A pull request has four, so none waits. The Intel end-to-end tests are slow, so they
+# run only once a change is merged: that run has six jobs and the sixth starts after another.
 jobs:
   e2e:
     name: end-to-end (${{ matrix.arch }}, ${{ matrix.shard }} of 2)
     strategy:
       fail-fast: false
       matrix:
-        arch: [arm64, x64]
+        arch: ${{ fromJSON(github.event_name == 'push' && '["arm64","x64"]' || '["arm64"]') }}
         shard: [1, 2]
-        include:
-          - arch: arm64
-            runner: macos-latest
-          - arch: x64
-            runner: macos-15-intel
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'macos-latest' || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -57,9 +53,6 @@ jobs:
   # Lint and types are the same on both: only the unit tests need an Intel Mac too.
   check-x64:
     name: check (x64)
-    # A short job, so it's the one that waits for a Mac: it starts when the other check is done.
-    needs: check-arm64
-    if: ${{ !cancelled() }}
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v7
