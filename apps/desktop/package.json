@@ -1,7 +1,7 @@
 {
   "name": "@batonstand/desktop",
   "productName": "Batonstand",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -13,7 +13,7 @@
     "package": "node scripts/fetch-gh.mjs && node scripts/fetch-rg.mjs && pnpm build && electron-builder --config electron-builder.config.ts",
     "package:dir": "node scripts/fetch-gh.mjs && node scripts/fetch-rg.mjs && pnpm build && electron-builder --config electron-builder.config.ts --dir",
     "package:debug": "node scripts/fetch-gh.mjs && node scripts/fetch-rg.mjs && BATON_DEBUG_BUILD=1 pnpm build && electron-builder --config electron-builder.config.ts --dir -c.directories.output=release-debug",
-    "package:release": "node scripts/fetch-gh.mjs && node scripts/fetch-rg.mjs && BATON_RELEASE=1 pnpm build && electron-builder --config electron-builder.config.ts --publish never",
+    "package:release": "node scripts/fetch-gh.mjs && node scripts/fetch-rg.mjs && BATON_RELEASE=1 pnpm build && BATON_RELEASE=1 electron-builder --config electron-builder.config.ts --publish never",
     "verify:package": "node scripts/verify-package.mjs",
     "verify:fuses": "node scripts/verify-fuses.mjs",
     "typecheck": "tsc -b",
