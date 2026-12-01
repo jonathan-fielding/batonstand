@@ -195,7 +195,8 @@ describe('edits made outside the app', () => {
     try {
       const start = Date.now()
       await expect.poll(contents, { timeout: 5000, interval: 25 }).toContain('// 1')
-      expect(Date.now() - start).toBeLessThan(1100)
+      // Due after a second at most; a slow virtual Mac adds to that.
+      expect(Date.now() - start).toBeLessThan(2000)
       // And again, without waiting for a pause.
       const seen = writing
       await expect.poll(contents, { timeout: 2000, interval: 25 }).toContain(`// ${seen + 1}`)

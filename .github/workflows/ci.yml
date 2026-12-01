@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 # The jobs run side by side to finish sooner. GitHub runs five Mac jobs at once on a free
-# account, so one of these six waits for another to finish.
+# account, so the sixth, the Intel unit tests, starts after another.
 jobs:
   e2e:
     name: end-to-end (${{ matrix.arch }}, ${{ matrix.shard }} of 2)
@@ -39,20 +39,9 @@ jobs:
       - name: End-to-end tests (packaged debug build)
         run: pnpm test:e2e --shard=${{ matrix.shard }}/2
 
-  check:
-    name: check (${{ matrix.arch }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: arm64
-            runner: macos-latest
-            command: pnpm check
-          # Lint and types are the same on both: only the tests need an Intel Mac too.
-          - arch: x64
-            runner: macos-15-intel
-            command: pnpm test
-    runs-on: ${{ matrix.runner }}
+  check-arm64:
+    name: check (arm64)
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -61,13 +50,30 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: ${{ matrix.command }}
+      - run: pnpm check
+
+  # Lint and types are the same on both: only the unit tests need an Intel Mac too.
+  check-x64:
+    name: check (x64)
+    # A short job, so it's the one that waits for a Mac: it starts when the other check is done.
+    needs: check-arm64
+    if: ${{ !cancelled() }}
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
 
   package:
     name: package (${{ matrix.arch }})
     # Only what's merged: it takes minutes, and a release packages again anyway.
     if: github.event_name == 'push'
-    needs: [check, e2e]
+    needs: [check-arm64, check-x64, e2e]
     strategy:
       fail-fast: false
       matrix:
