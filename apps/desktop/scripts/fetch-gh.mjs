@@ -20,6 +20,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { download } from './download.mjs'
 
 const VERSION = '2.106.0'
 /** electron-builder's arch names, to the release's file names and checksums. */
@@ -43,9 +44,7 @@ for (const [arch, { file, sha256 }] of Object.entries(ARCHES)) {
 
   const url = `https://github.com/cli/cli/releases/download/v${VERSION}/${file}`
   console.log(`fetching gh ${VERSION} for ${arch}`)
-  const response = await fetch(url)
-  if (!response.ok) throw new Error(`${url}: ${response.status}`)
-  const zip = Buffer.from(await response.arrayBuffer())
+  const zip = await download(url)
   const actual = createHash('sha256').update(zip).digest('hex')
   if (actual !== sha256) throw new Error(`${file}: SHA-256 ${actual}, expected ${sha256}`)
 

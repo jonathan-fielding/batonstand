@@ -20,6 +20,34 @@ const copyMigrations = {
   },
 }
 
+/** How xterm.js colours a cell when it draws without WebGL. */
+const STYLE_ATTRIBUTE =
+  /([\w$]+)\.setAttribute\("style",`\$\{\1\.getAttribute\("style"\)\|\|""\}\$\{([\w$]+)\};`\)/g
+
+/**
+ * Without WebGL, xterm.js writes `style` attributes, which the page's content security policy
+ * blocks, so colours are lost. This has it set the same styles from script, which the policy
+ * allows. The build fails if an xterm.js update changes that code.
+ */
+function terminalStyles() {
+  let changed = false
+  return {
+    name: 'batonstand:terminal-styles',
+    transform(code: string, id: string) {
+      if (!id.includes('/@xterm/xterm/lib/xterm.mjs')) return undefined
+      const next = code.replace(STYLE_ATTRIBUTE, (_all, element: string, style: string) => {
+        changed = true
+        return `${element}.style.cssText+=\`\${${style}};\``
+      })
+      return { code: next, map: null }
+    },
+    buildEnd(error?: Error) {
+      if (!error && !changed)
+        throw new Error('xterm.js’s style code has changed: see terminalStyles')
+    },
+  }
+}
+
 export default defineConfig({
   main: {
     define: { __BATON_DEBUG_BUILD__: JSON.stringify(debugBuild) },
@@ -59,6 +87,6 @@ export default defineConfig({
         },
       },
     },
-    plugins: [react(), tailwindcss()],
+    plugins: [terminalStyles(), react(), tailwindcss()],
   },
 })

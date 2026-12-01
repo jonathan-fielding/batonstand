@@ -267,15 +267,18 @@ describe('extensions at work', () => {
       `export function activate(ctx) {
         ctx.commands.register('ask', async () => {
           const answer = await ctx.ui.showDialog({ title: 'Sure?' })
+          await new Promise((resolve) => setTimeout(resolve, 300))
           await ctx.ui.toast(answer ? 'Yes' : 'No')
         })
       }`,
       { contributes: { commands: [{ id: 'ask', title: 'Ask' }] } },
     )
-    const manager = await started({ timeouts: { call: 100 } })
+    const manager = await started({ timeouts: { call: 500 } })
     const done = manager.runCommand('asker', 'ask')
     await expect.poll(() => manager.openDialogs()).toHaveLength(1)
-    await new Promise((resolve) => setTimeout(resolve, 350))
+    // Answered shortly before its time would have run out a second time over, with more
+    // work left than that: it gets its full time again from the answer.
+    await new Promise((resolve) => setTimeout(resolve, 900))
     const [open] = manager.openDialogs()
     manager.answerDialog(open?.type === 'dialog' ? open.id : '', {})
     await done

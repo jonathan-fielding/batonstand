@@ -28,6 +28,8 @@ export interface PollerOptions {
   /** Whether a GitHub account is connected; nothing is polled without one. */
   connected: () => boolean
   rateLimits: () => RateLimit[]
+  /** How often the workspace on screen is asked about; end-to-end tests ask for less. */
+  focusedEveryMs?: number
   now?: () => number
   log?: (message: string) => void
 }
@@ -39,6 +41,7 @@ export function createPullRequestPoller({
   refresh,
   connected,
   rateLimits,
+  focusedEveryMs = FOCUSED_EVERY_MS,
   now = Date.now,
   log = (message) => console.log(`[github] ${message}`),
 }: PollerOptions) {
@@ -82,7 +85,7 @@ export function createPullRequestPoller({
   }
 
   function every(workspaceId: string): number {
-    const base = focused.has(workspaceId) ? FOCUSED_EVERY_MS : BACKGROUND_EVERY_MS
+    const base = focused.has(workspaceId) ? focusedEveryMs : BACKGROUND_EVERY_MS
     return lowQuota() ? Math.max(base, LOW_QUOTA_EVERY_MS) : base
   }
 
@@ -133,7 +136,7 @@ export function createPullRequestPoller({
   return {
     runDue,
     start() {
-      timer ??= setInterval(() => void runDue(), TICK_MS)
+      timer ??= setInterval(() => void runDue(), Math.min(TICK_MS, focusedEveryMs))
       timer.unref?.()
     },
     stop() {

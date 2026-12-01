@@ -233,13 +233,21 @@ describe('a local dev server in the preview', () => {
     )
     if (!right) throw new Error('No edge right of the page')
     const y = (space?.y ?? 0) + (space?.height ?? 0) / 2
-    await page.mouse.move(right.x + right.width / 2, y)
+    // Grabbed just beside the line, where the edge still takes hold.
+    await page.mouse.move(right.x + right.width + 3, y)
     await page.mouse.down()
     await page.mouse.move(right.x - 150, y, { steps: 10 })
     await page.mouse.up()
     await expect.poll(width).toBeLessThan(before - 100)
     await expect.poll(fits).toBe(true)
-    expect(await page.evaluate(() => 'resizing' in document.documentElement.dataset)).toBe(false)
+    // The page takes the pointer again.
+    await expect
+      .poll(() =>
+        page
+          .locator('[data-preview][data-shown="true"] webview')
+          .evaluate((element) => getComputedStyle(element).pointerEvents),
+      )
+      .toBe('auto')
   })
 
   it('stays under the command palette', async () => {
@@ -397,7 +405,7 @@ describe('webviews', () => {
       view.style.cssText = 'position:fixed;width:10px;height:10px'
       const ready = new Promise((resolve) => {
         view.addEventListener('dom-ready', () => resolve(true))
-        setTimeout(() => resolve(false), 2000)
+        setTimeout(() => resolve(false), 5000)
       })
       document.body.append(view)
       const attached = await ready

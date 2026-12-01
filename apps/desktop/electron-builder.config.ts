@@ -2,7 +2,7 @@ import type { Configuration } from 'electron-builder'
 
 /**
  * Packaging. Two kinds of build:
- * - default: ad-hoc signed, for running locally, the e2e tests and CI on every push;
+ * - default: ad-hoc signed, for running locally, the e2e tests and CI once merged;
  * - release (BATON_RELEASE=1, CI on version tags): signed with the Developer ID certificate from
  *   CSC_LINK / CSC_KEY_PASSWORD, hardened runtime, and notarised with the App Store Connect API
  *   key (APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER).

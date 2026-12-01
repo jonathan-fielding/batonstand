@@ -100,6 +100,8 @@ export interface StartBackendOptions {
   onPullRequests?: (service: PullRequestService) => void
   /** Poll GitHub for pull request status; on unless a test turns it off. */
   pollPullRequests?: boolean
+  /** How often the pull requests on screen are polled, when not the usual. */
+  pullRequestPollMs?: number
   /** Published artifacts; without it, there are none. */
   artifacts?: ArtifactService
   /** Where other apps are looked for and how they're opened; replaced in tests. */
@@ -178,6 +180,7 @@ export function startBackend(transport: Transport, options: StartBackendOptions)
     refresh: (workspaceId) => pullRequests.refresh(workspaceId),
     connected: () => github.status().state === 'connected',
     rateLimits: () => githubApi.rateLimits(),
+    focusedEveryMs: options.pullRequestPollMs,
   })
   if (options.pollPullRequests !== false) pullRequestPoller.start()
   options.githubProcessEnv?.attach(github)

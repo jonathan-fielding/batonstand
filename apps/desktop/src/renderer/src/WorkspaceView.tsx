@@ -274,10 +274,9 @@ export function WorkspaceView({ workspace, repos }: { workspace: Workspace; repo
       setTab('chat')
       useComposerRequests.getState().ask(name === 'focus-chat' ? 'focus' : 'picker')
     } else if (name === 'stop-chat') {
-      const status = chats.active?.status
-      if (status === 'running' || status === 'waiting_for_user') {
-        interrupt.mutate(chats.active?.id ?? '')
-      }
+      // Whatever its status here, which can be a moment behind the chat itself: stopping a
+      // chat that isn't working does nothing.
+      if (chats.active) interrupt.mutate(chats.active.id)
     } else if (name === 'new-chat') actions.newChat()
     else if (name === 'reopen-tab') actions.reopen()
     else if (name === 'fork-chat' && tab === 'chat' && chats.active) actions.fork(chats.active.id)

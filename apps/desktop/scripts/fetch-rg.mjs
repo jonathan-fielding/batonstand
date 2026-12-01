@@ -20,6 +20,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { download } from './download.mjs'
 
 const VERSION = '16.0.0'
 /** electron-builder's arch names, to the release's file names and checksums. */
@@ -44,9 +45,7 @@ for (const [arch, { target, sha256 }] of Object.entries(ARCHES)) {
   const name = `ripgrep-${VERSION}-${target}`
   const url = `https://github.com/BurntSushi/ripgrep/releases/download/${VERSION}/${name}.tar.gz`
   console.log(`fetching ripgrep ${VERSION} for ${arch}`)
-  const response = await fetch(url)
-  if (!response.ok) throw new Error(`${url}: ${response.status}`)
-  const archive = Buffer.from(await response.arrayBuffer())
+  const archive = await download(url)
   const actual = createHash('sha256').update(archive).digest('hex')
   if (actual !== sha256) throw new Error(`${name}: SHA-256 ${actual}, expected ${sha256}`)
 
