@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { ClaudeRunner, type RecordedTurn, recordedQuery } from '@batonstand/agent-claude'
 import {
   deriveTurns,
+  GENERAL_PROMPT_SETTING,
   isPersistedAgentPayload,
   ProtocolError,
   type SessionStreamItem,
@@ -11,12 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Database, openDatabase } from '../db/index.ts'
 import { fixtureDir } from '../git/test-repos.ts'
 import { createSessionLog, type SessionLog } from './log.ts'
-import {
-  BACKEND_RESTARTED,
-  createSessionService,
-  GENERAL_PROMPT_SETTING,
-  type RunnerFactory,
-} from './service.ts'
+import { BACKEND_RESTARTED, createSessionService, type RunnerFactory } from './service.ts'
 
 const turns: RecordedTurn[] = JSON.parse(
   readFileSync(

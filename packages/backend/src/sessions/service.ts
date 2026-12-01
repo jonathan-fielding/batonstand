@@ -12,6 +12,7 @@ import {
   type FileReverted,
   FOLLOW_UP_SETTING,
   type FollowUpMode,
+  GENERAL_PROMPT_SETTING,
   type MessageAttachment,
   ProtocolError,
   pendingMessages,
@@ -60,9 +61,6 @@ export type RunnerFactory = (
 
 export const BACKEND_RESTARTED =
   'Batonstand’s backend restarted during this turn, so it was stopped. Send a message to continue.'
-
-/** Setting: the user's general instructions for agents, added to each session's first message. */
-export const GENERAL_PROMPT_SETTING = 'agent.generalPrompt'
 
 /** What the first-message block says about a workspace. */
 async function workspaceContext(
