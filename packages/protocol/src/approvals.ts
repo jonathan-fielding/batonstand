@@ -3,6 +3,9 @@ import { z } from 'zod'
 /** Setting ("Claude Code tool approvals"): ask before tools that change things. Off by default. */
 export const CLAUDE_TOOL_APPROVALS_SETTING = 'agent.claudeToolApprovals'
 
+/** Setting ("General preferences"): the user's instructions for agents, added to each chat's first message. */
+export const GENERAL_PROMPT_SETTING = 'agent.generalPrompt'
+
 /** The tools that edit files: sandboxed to the workspace. */
 export const EDIT_TOOLS = ['Edit', 'MultiEdit', 'Write', 'NotebookEdit'] as const
 

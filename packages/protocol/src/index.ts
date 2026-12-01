@@ -7,6 +7,7 @@ export {
   abandonedResponse,
   CLAUDE_TOOL_APPROVALS_SETTING,
   EDIT_TOOLS,
+  GENERAL_PROMPT_SETTING,
   planFeedbackMessage,
   readPlanFeedback,
 } from './approvals.ts'
