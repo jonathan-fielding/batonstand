@@ -193,6 +193,9 @@ export function createExtensionManager(options: ExtensionManagerOptions) {
   >()
   const asking = (extension: Asking) =>
     [...dialogs.values()].some((open) => open.extension === extension)
+  /** How many of each one's questions have been closed. */
+  const closedQuestions = new WeakMap<Asking, number>()
+  const closedFor = (extension: Asking) => closedQuestions.get(extension) ?? 0
 
   function ask(extension: Asking, dialog: ExtensionDialog, fromApp = false) {
     if (asking(extension)) throw new Error('It already has a dialog open.')
@@ -204,6 +207,7 @@ export function createExtensionManager(options: ExtensionManagerOptions) {
         fromApp,
         answer: (values) => {
           dialogs.delete(id)
+          closedQuestions.set(extension, closedFor(extension) + 1)
           emit({ type: 'dialogClosed', id })
           resolve(values)
         },
@@ -280,9 +284,12 @@ export function createExtensionManager(options: ExtensionManagerOptions) {
       if (over) answer.reject(new ProtocolError('extension_failed', 'It has stopped.'))
       let timer: NodeJS.Timeout
       const wait = () => {
+        const closed = closedFor(extension)
         timer = setTimeout(() => {
-          // Time the user spends with its dialog isn't its own.
-          if (asking(extension) && wanted.method !== 'deactivate') {
+          // Time the user spends with its dialog isn't its own: once a question is closed,
+          // it has its full time again.
+          const questioned = asking(extension) || closedFor(extension) !== closed
+          if (questioned && wanted.method !== 'deactivate') {
             wait()
             return
           }
