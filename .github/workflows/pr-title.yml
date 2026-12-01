@@ -1,0 +1,42 @@
+name: Pull request title
+
+# A merged pull request becomes one commit, with the title as its subject, so the title has to
+# be a semantic (Conventional Commits) message: `type(scope): what it does`, in lower case.
+# This runs on a free Linux runner, so it never waits for a Mac.
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  title:
+    name: title
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the title is a semantic commit message
+        env:
+          # Through the environment, never pasted into the script: a title is untrusted text.
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          types='feat|fix|docs|test|ci|build|refactor|perf|style|chore|revert'
+          pattern="^($types)(\([a-z0-9/,-]+\))?!?: [a-z0-9].*$"
+          if [[ "$TITLE" =~ $pattern ]] && [ "${#TITLE}" -le 100 ]; then
+            echo "ok: $TITLE"
+            exit 0
+          fi
+          {
+            echo "::error title=Pull request title::“$TITLE” isn't a semantic commit message."
+            echo
+            echo "Use: type(scope): what it does"
+            echo "  type   one of: ${types//|/, }"
+            echo "  scope  optional, lower case, such as chat, backend or release"
+            echo "  after the colon: a space, then lower case; at most 100 characters in all"
+            echo "Examples:"
+            echo "  fix(chat): keep following when more arrives as the reader reaches the end"
+            echo "  feat(preview): open a site elsewhere from the address bar"
+            echo "  ci: run a failed end-to-end test file once more"
+            echo "  feat!: drop support for the old plugin format   (! marks a breaking change)"
+          } >&2
+          exit 1
