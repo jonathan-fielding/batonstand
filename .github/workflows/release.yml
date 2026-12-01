@@ -1,7 +1,19 @@
 name: Release
 
-# Push a tag such as v0.1.0 (matching apps/desktop/package.json) to build signed, notarised DMGs
-# and zips for both architectures and attach them to a draft GitHub release.
+# Releases follow the commit messages (Conventional Commits).
+#
+# Every push to main updates one release pull request: it bumps the version and writes
+# CHANGELOG.md from the `feat` and `fix` commits since the last release. Merging that pull request
+# makes the release: this workflow then builds signed, notarised DMGs and zips for both
+# architectures, attaches them, and publishes it. Until then the release is a draft, so nobody
+# sees one with no files.
+#
+# A tag pushed by hand (such as v0.1.0, matching apps/desktop/package.json) builds the same files
+# into a draft release, to be published by hand.
+#
+# GitHub doesn't start workflows for what its own token creates (a tag, or the release pull
+# request), so the build is part of this workflow rather than a reaction to the tag, and checks
+# don't run on the release pull request itself: they run on main once it's merged.
 #
 # Repository secrets (Settings → Secrets and variables → Actions):
 #   MAC_CERTIFICATE_P12_BASE64  Developer ID Application certificate + private key, .p12, base64
@@ -9,21 +21,47 @@ name: Release
 #   APPLE_API_KEY_P8            App Store Connect API key (.p8 file contents), for notarisation
 #   APPLE_API_KEY_ID            that key's id
 #   APPLE_API_ISSUER            the issuer id shown with the key
+# Also Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests".
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
 
 permissions:
   contents: read
 
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
+  plan:
+    name: release pull request
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-plan
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
+      sha: ${{ steps.release.outputs.sha }}
+    steps:
+      - uses: googleapis/release-please-action@v5
+        id: release
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
   build:
     name: build (${{ matrix.arch }})
+    needs: plan
+    # A release was just made from the commit messages, or a tag was pushed.
+    if: ${{ !cancelled() && (needs.plan.outputs.created == 'true' || github.ref_type == 'tag') }}
+    concurrency:
+      group: release-build-${{ matrix.arch }}
+      cancel-in-progress: false
     strategy:
       fail-fast: true
       matrix:
@@ -35,6 +73,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Exactly what was released, even if main has moved on since.
+          ref: ${{ needs.plan.outputs.sha || github.sha }}
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -42,10 +83,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Check the tag matches the app version
+        env:
+          TAG: ${{ needs.plan.outputs.tag || github.ref_name }}
         run: |
           version=$(node -p "require('./apps/desktop/package.json').version")
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME doesn't match apps/desktop/package.json version $version"
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::Release $TAG doesn't match apps/desktop/package.json version $version"
             exit 1
           fi
       - run: pnpm check
@@ -72,8 +115,10 @@ jobs:
             apps/desktop/release/*.zip
           if-no-files-found: error
 
-  draft-release:
-    needs: build
+  publish:
+    name: publish
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -83,9 +128,20 @@ jobs:
           pattern: release-*
           merge-multiple: true
           path: artifacts
-      - name: Create a draft release with the DMGs and zips
+      - name: Attach the DMGs and zips
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag || github.ref_name }}
+          MADE_FROM_COMMITS: ${{ needs.plan.outputs.created }}
         run: |
-          gh release create "$GITHUB_REF_NAME" artifacts/* \
-            --repo "$GITHUB_REPOSITORY" --draft --title "Batonstand ${GITHUB_REF_NAME#v}" --generate-notes
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            # A tag pushed by hand: a draft, with notes GitHub writes from the changes.
+            gh release create "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --draft --title "Batonstand ${TAG#v}" --generate-notes
+          fi
+          # The files are there, so the release made from the commit messages can go out.
+          if [ "$MADE_FROM_COMMITS" = true ]; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Batonstand ${TAG#v}" --draft=false
+          fi
