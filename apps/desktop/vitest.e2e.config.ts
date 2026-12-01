@@ -4,7 +4,8 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   test: {
     include: ['e2e/**/*.e2e.ts'],
-    testTimeout: 30_000,
+    // Room for a slow virtual Mac: only a test that is stuck should reach it.
+    testTimeout: 60_000,
     hookTimeout: 60_000,
     // For the app to draw or write something: a virtual Mac, as in CI, can take longer than
     // the default second.

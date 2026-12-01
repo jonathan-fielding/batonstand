@@ -405,7 +405,7 @@ describe('webviews', () => {
       view.style.cssText = 'position:fixed;width:10px;height:10px'
       const ready = new Promise((resolve) => {
         view.addEventListener('dom-ready', () => resolve(true))
-        setTimeout(() => resolve(false), 2000)
+        setTimeout(() => resolve(false), 5000)
       })
       document.body.append(view)
       const attached = await ready

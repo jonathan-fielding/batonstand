@@ -86,7 +86,8 @@ describe('protocol, end to end in the packaged app', () => {
   it('ends an open stream with backend_unavailable when the backend crashes, then recovers', async () => {
     const pid = await backendPid(app.page)
     const pending = count(0, 1000, 20)
-    await new Promise((resolve) => setTimeout(resolve, 150))
+    // Long enough for some of it to have arrived, far short of all of it.
+    await new Promise((resolve) => setTimeout(resolve, 500))
     process.kill(pid, 'SIGKILL')
 
     const { items, error } = await pending
