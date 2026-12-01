@@ -44,6 +44,18 @@ export function EnvironmentEditor({
     const { [gone]: _, ...rest } = variables
     save(rest)
   }
+  const saveEdit = (which: string) => {
+    if (!editing || problemWithVariableValue(editing.value)) return
+    save({ ...variables, [which]: editing.value })
+    setEditing(null)
+  }
+  const add = () => {
+    const trimmed = name.trim()
+    if (problemWithVariableName(trimmed) || problemWithVariableValue(value)) return
+    save({ ...variables, [trimmed]: value })
+    setName('')
+    setValue('')
+  }
   const toggle = (which: string) =>
     setShown((now) => {
       const next = new Set(now)
@@ -71,29 +83,25 @@ export function EnvironmentEditor({
               <li key={one} className="flex items-center gap-3 py-2">
                 <span className="w-56 shrink-0 font-mono text-sm break-all select-text">{one}</span>
                 {editing?.name === one ? (
-                  <form
-                    className="flex min-w-0 flex-1 items-center gap-2"
-                    onSubmit={(event) => {
-                      event.preventDefault()
-                      if (problemWithVariableValue(editing.value)) return
-                      save({ ...variables, [one]: editing.value })
-                      setEditing(null)
-                    }}
-                  >
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
                     <input
                       aria-label={`Value of ${one}`}
                       value={editing.value}
                       onChange={(event) => setEditing({ name: one, value: event.target.value })}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') saveEdit(one)
+                        if (event.key === 'Escape') setEditing(null)
+                      }}
                       spellCheck={false}
                       className={`${FIELD} min-w-0 flex-1`}
                     />
-                    <button type="submit" className={BUTTON}>
+                    <button type="button" className={BUTTON} onClick={() => saveEdit(one)}>
                       Save
                     </button>
                     <button type="button" className={BUTTON} onClick={() => setEditing(null)}>
                       Cancel
                     </button>
-                  </form>
+                  </div>
                 ) : (
                   <>
                     <span className="min-w-0 flex-1 font-mono text-sm break-all text-fg-muted select-text">
@@ -132,18 +140,8 @@ export function EnvironmentEditor({
         </ul>
       )}
 
-      <form
-        aria-label="Add a variable"
-        className="flex flex-wrap items-start gap-2"
-        onSubmit={(event) => {
-          event.preventDefault()
-          const trimmed = name.trim()
-          if (problemWithVariableName(trimmed) || wrongValue) return
-          save({ ...variables, [trimmed]: value })
-          setName('')
-          setValue('')
-        }}
-      >
+      {/* Not a form: on a repository's page this sits inside the form that saves the rest. */}
+      <fieldset aria-label="Add a variable" className="flex min-w-0 flex-wrap items-start gap-2">
         <input
           aria-label="Variable name"
           value={name}
@@ -151,6 +149,9 @@ export function EnvironmentEditor({
           onChange={(event) => setName(event.target.value)}
           spellCheck={false}
           autoCapitalize="off"
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') add()
+          }}
           className={`${FIELD} w-56`}
         />
         <input
@@ -159,10 +160,14 @@ export function EnvironmentEditor({
           placeholder="Value (empty is fine)"
           onChange={(event) => setValue(event.target.value)}
           spellCheck={false}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') add()
+          }}
           className={`${FIELD} min-w-48 flex-1`}
         />
         <button
-          type="submit"
+          type="button"
+          onClick={add}
           className={BUTTON}
           disabled={
             name.trim() === '' ||
@@ -177,7 +182,7 @@ export function EnvironmentEditor({
             {wrongName ?? wrongValue}
           </p>
         )}
-      </form>
+      </fieldset>
       {set.error && (
         <p role="alert" className="text-xs text-danger">
           {set.error.message}

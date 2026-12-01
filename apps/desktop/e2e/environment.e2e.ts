@@ -92,7 +92,7 @@ describe('environment variables, end to end in the packaged app', () => {
     await environment.getByRole('listitem').filter({ hasText: 'OVERRIDDEN' }).waitFor()
     // Passed on from Settings, not repeated here.
     await environment.getByText('SHARED_VAR').waitFor()
-    await page.getByRole('button', { name: 'Save', exact: true }).last().click()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
     await page.getByText('Saved').waitFor()
 
     await page.locator('[data-repo="api"] > div').hover()

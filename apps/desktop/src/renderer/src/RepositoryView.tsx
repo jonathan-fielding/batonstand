@@ -395,8 +395,8 @@ export function RepositoryView({ repo, repos }: { repo: Repo; repos: Repo[] }) {
           <h3 className="text-sm font-medium">Environment variables</h3>
           <p className="text-xs text-fg-muted">
             Passed to {project ? 'this project’s' : 'this repository’s'} chats, terminals and
-            scripts, on top of the ones in Settings → Environment. Saved as you add them, and reach
-            what starts afterwards.
+            scripts, on top of the ones in Settings → Environment. A change applies at once and
+            reaches what starts afterwards.
           </p>
           <EnvironmentEditor
             settingKey={repoEnvironmentSetting(repo.id)}
