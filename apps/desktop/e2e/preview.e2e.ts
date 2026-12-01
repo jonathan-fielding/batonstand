@@ -316,9 +316,22 @@ describe('addresses elsewhere', () => {
     expect(await app.opened()).not.toContain(`${elsewhere}/next`)
     expect(await heading()).toBe('Dev home')
     await notice().getByRole('button', { name: 'Always open it here' }).click()
-    await expect.poll(heading).toBe('Second page')
-    expect(await href()).toBe(`${elsewhere}/next`)
-    expect((await repo())?.previewUrls).toEqual([elsewhere])
+    // All at once, so a failure says how far it got.
+    await expect
+      .poll(async () => ({
+        listed: (await repo())?.previewUrls,
+        notices: await notice().allTextContents(),
+        alerts: await preview().getByRole('alert').allTextContents(),
+        href: await href(),
+        heading: await heading(),
+      }))
+      .toEqual({
+        listed: [elsewhere],
+        notices: [],
+        alerts: [],
+        href: `${elsewhere}/next`,
+        heading: 'Second page',
+      })
   })
 })
 
