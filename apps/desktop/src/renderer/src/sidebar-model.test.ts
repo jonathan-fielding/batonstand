@@ -1,7 +1,7 @@
 import type { Workspace } from '@batonstand/protocol'
 import { describe, expect, it } from 'vitest'
 import { sortOrderFor } from './sidebar-data.ts'
-import { nextAttention, rowStatus, splitIcon, timeAgo } from './sidebar-model.ts'
+import { groupRepos, nextAttention, rowStatus, splitIcon, timeAgo } from './sidebar-model.ts'
 
 const workspace = (values: Partial<Workspace>): Workspace => ({
   id: 'w',
@@ -67,6 +67,27 @@ describe('sidebar rows', () => {
     // Moving within the group ignores its own old place.
     expect(sortOrderFor(group, 'a', 'c')).toBe(2.5)
     expect(sortOrderFor([], 'x', undefined)).toBe(1)
+  })
+})
+
+describe('groupRepos', () => {
+  const repo = (id: string, groupId: string | null, groupSortOrder = 0) => ({
+    id,
+    groupId,
+    groupSortOrder,
+  })
+
+  it('puts each repository in its group, in order, and the rest ungrouped', () => {
+    const tree = groupRepos(
+      [repo('a', 'g1', 2), repo('b', null), repo('c', 'g1', 1), repo('d', 'gone'), repo('e', null)],
+      [{ id: 'g1' }, { id: 'g2' }],
+    )
+    expect(tree.groups.map((g) => [g.group.id, g.repos.map((r) => r.id)])).toEqual([
+      ['g1', ['c', 'a']],
+      ['g2', []],
+    ])
+    // Ties keep the order given; a missing group counts as none.
+    expect(tree.ungrouped.map((r) => r.id)).toEqual(['b', 'd', 'e'])
   })
 })
 

@@ -40,6 +40,7 @@ describe('database, end to end in the packaged app', () => {
       'session_events',
       'sessions',
       'settings',
+      'sidebar_groups',
       'sidebar_sections',
       'spotlights',
       'terminals',

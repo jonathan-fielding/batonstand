@@ -13,6 +13,7 @@ import {
   sessionEvents,
   sessions,
   settings,
+  sidebarGroups,
   sidebarSections,
   spotlights,
   terminals,
@@ -115,6 +116,15 @@ export function createReads(db: Db) {
         .select()
         .from(sidebarSections)
         .orderBy(asc(sidebarSections.sortOrder), asc(sidebarSections.createdAt))
+        .all()
+    },
+
+    /** Sidebar groups (Groups layout) in order. */
+    listGroups() {
+      return db
+        .select()
+        .from(sidebarGroups)
+        .orderBy(asc(sidebarGroups.sortOrder), asc(sidebarGroups.createdAt))
         .all()
     },
 

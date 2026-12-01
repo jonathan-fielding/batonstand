@@ -104,6 +104,7 @@ export {
   Repo,
   RestoreConflict,
   SecretStatus,
+  SidebarGroup,
   SidebarSection,
   type StreamDefinition,
   type StreamInput,

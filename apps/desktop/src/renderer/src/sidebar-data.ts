@@ -1,6 +1,7 @@
 import {
   type CommandInput,
   type ProtocolError,
+  type SidebarGroup,
   type SidebarSection,
   unwrap,
   type Workspace,
@@ -9,8 +10,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useSyncExternalStore } from 'react'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { useSetting } from './settings.ts'
 
 const sectionsKey = ['sections'] as const
+const groupsKey = ['groups'] as const
 
 /**
  * Keeps the sidebar live: every `workspaces.changes` signal refetches workspaces, repositories,
@@ -30,6 +33,7 @@ export function useSidebarChanges() {
         ['workspaces'],
         ['repos'],
         sectionsKey,
+        groupsKey,
         ['sessions'],
         ['reviews'],
         // The Artifacts page.
@@ -76,12 +80,21 @@ export function useSections() {
   })
 }
 
+export function useGroups() {
+  return useQuery({
+    queryKey: groupsKey,
+    queryFn: async () => unwrap(await window.api.invoke('groups.list', {})).groups,
+  })
+}
+
 /** Sidebar edits. The change stream refreshes the lists; these also refetch at once. */
 export function useSidebarActions() {
   const queryClient = useQueryClient()
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['workspaces'] })
     void queryClient.invalidateQueries({ queryKey: sectionsKey })
+    void queryClient.invalidateQueries({ queryKey: groupsKey })
+    void queryClient.invalidateQueries({ queryKey: ['repos'] })
   }
   const place = useMutation<void, ProtocolError, CommandInput<'workspaces.place'>>({
     mutationFn: async (input) => {
@@ -108,7 +121,38 @@ export function useSidebarActions() {
     },
     onSuccess: refresh,
   })
-  return { place, createSection, updateSection, deleteSection }
+  const placeRepo = useMutation<void, ProtocolError, CommandInput<'repos.place'>>({
+    mutationFn: async (input) => {
+      unwrap(await window.api.invoke('repos.place', input))
+    },
+    onSuccess: refresh,
+  })
+  const createGroup = useMutation<SidebarGroup, ProtocolError, { name: string; icon?: string }>({
+    mutationFn: async (input) => unwrap(await window.api.invoke('groups.create', input)).group,
+    onSuccess: refresh,
+  })
+  const updateGroup = useMutation<void, ProtocolError, CommandInput<'groups.update'>>({
+    mutationFn: async (input) => {
+      unwrap(await window.api.invoke('groups.update', input))
+    },
+    onSuccess: refresh,
+  })
+  const deleteGroup = useMutation<void, ProtocolError, string>({
+    mutationFn: async (id) => {
+      unwrap(await window.api.invoke('groups.delete', { id }))
+    },
+    onSuccess: refresh,
+  })
+  return {
+    place,
+    createSection,
+    updateSection,
+    deleteSection,
+    placeRepo,
+    createGroup,
+    updateGroup,
+    deleteGroup,
+  }
 }
 
 const subscribeFocus = (onChange: () => void) => {
@@ -134,14 +178,27 @@ export function useMarkViewed(workspace: Workspace | undefined) {
   }, [id, unread, focused, queryClient])
 }
 
-/** What of the sidebar's passing state others can ask for: naming a new section. */
+/** What of the sidebar's passing state others can ask for: naming a new section or group. */
 export const useSidebarUi = create<{
   creatingSection: boolean
   setCreatingSection(creatingSection: boolean): void
+  creatingGroup: boolean
+  setCreatingGroup(creatingGroup: boolean): void
 }>()((set) => ({
   creatingSection: false,
   setCreatingSection: (creatingSection) => set({ creatingSection }),
+  creatingGroup: false,
+  setCreatingGroup: (creatingGroup) => set({ creatingGroup }),
 }))
+
+/**
+ * How the sidebar is laid out: `workspaces` (Pinned, sections, then workspaces by repository) or
+ * `groups` (user-made groups of repositories, each with its workspaces).
+ */
+export const SIDEBAR_LAYOUT_SETTING = 'sidebar.layout'
+export type SidebarLayout = 'workspaces' | 'groups'
+export const useSidebarLayout = (): SidebarLayout =>
+  useSetting(SIDEBAR_LAYOUT_SETTING).data === 'groups' ? 'groups' : 'workspaces'
 
 export type GroupBy = 'project' | 'status' | 'none'
 export type SortBy = 'updated' | 'created'
@@ -175,9 +232,9 @@ export const useSidebarView = create<{
   ),
 )
 
-/** Where a dropped workspace goes in a group ordered by `sortOrder`: before `before`, or last. */
+/** Where a dropped item goes in a list ordered by `sortOrder`: before `before`, or last. */
 export function sortOrderFor(
-  group: readonly Workspace[],
+  group: readonly { id: string; sortOrder: number }[],
   moving: string,
   before: string | undefined,
 ): number {

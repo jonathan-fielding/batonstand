@@ -182,4 +182,50 @@ describe('the sidebar, end to end in the packaged app', () => {
     expect(await unread.locator('li[data-workspace]').count()).toBe(2)
     expect(await idle.locator('li[data-workspace]').count()).toBe(1)
   })
+
+  it('switches to the Groups layout, groups a repository by drag, and switches back', async () => {
+    const layout = async (name: 'Workspaces' | 'Groups') => {
+      await app.clickMenuItem('open-settings')
+      await page
+        .getByRole('navigation', { name: 'Settings' })
+        .getByRole('button', { name: 'Appearance' })
+        .click()
+      // The radio is visually hidden; its label is what's clicked.
+      await page.locator('label', { has: page.getByRole('radio', { name }) }).click()
+    }
+    await layout('Groups')
+    // Pinned and sections give way: every workspace is under its repository.
+    await expect.poll(() => page.getByRole('region', { name: 'Pinned' }).count()).toBe(0)
+    const web = page.getByRole('list', { name: 'Workspaces in web' })
+    await expect.poll(() => web.locator('li[data-workspace]').count()).toBe(5)
+
+    await page.getByRole('button', { name: 'New group' }).click()
+    await page.getByRole('textbox', { name: 'New group name' }).fill('💼 Work')
+    await page.keyboard.press('Enter')
+    const group = page.getByRole('list', { name: 'Repositories in group Work' })
+    await expect
+      .poll(() => group.getByTestId('drop-hint').textContent())
+      .toBe('Drag a repository here')
+    expect(await page.locator('[data-group="Work"]').textContent()).toContain('💼')
+
+    await page.locator('li[data-repo="web"]').dragTo(group)
+    await expect.poll(() => group.locator('li[data-repo="web"]').count()).toBe(1)
+    expect(await group.locator('li[data-workspace]').count()).toBe(5)
+    await sidebarShot('sidebar-groups')
+
+    // And out again from its menu.
+    await page.locator('li[data-repo="web"] > div').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Move to group' }).click()
+    await page.getByRole('menuitem', { name: 'Remove from group' }).click()
+    const ungrouped = page.getByRole('list', { name: 'Ungrouped repositories' })
+    await expect.poll(() => ungrouped.locator('li[data-repo="web"]').count()).toBe(1)
+
+    // The other layout is as it was.
+    await layout('Workspaces')
+    await expect
+      .poll(() =>
+        page.getByRole('list', { name: 'Pinned workspaces' }).locator('li[data-workspace]').count(),
+      )
+      .toBe(2)
+  })
 })
