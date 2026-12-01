@@ -18,6 +18,7 @@ import {
   DELETE_BRANCH_SETTING,
   DIFF_COMMENTS_TOOL_SETTING,
   FOLLOW_UP_SETTING,
+  GENERAL_PROMPT_SETTING,
   GITHUB_APP_SLUG_SETTING,
   GITHUB_CLIENT_ID_SETTING,
   GitHubSource,
@@ -596,6 +597,17 @@ function ClaudeCodePage() {
           settingKey={AGENT_CONTROL_SETTING}
           label="Allow agents to edit workspaces"
           fallback={false}
+        />
+      </Row>
+      <Row
+        title="General preferences"
+        description="Optional. Your own instructions, added to the first message of every chat, such as how you like code written or explained."
+      >
+        <TextSetting
+          settingKey={GENERAL_PROMPT_SETTING}
+          label="General preferences"
+          placeholder="Keep answers short; prefer small functions"
+          rows={4}
         />
       </Row>
       <Row
