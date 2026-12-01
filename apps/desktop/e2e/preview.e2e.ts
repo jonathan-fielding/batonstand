@@ -235,6 +235,9 @@ describe('a local dev server in the preview', () => {
     const y = (space?.y ?? 0) + (space?.height ?? 0) / 2
     await page.mouse.move(right.x + right.width / 2, y)
     await page.mouse.down()
+    // The page underneath stops taking the pointer in the next frame, which a slow Mac
+    // draws later than a test can move the mouse.
+    await page.waitForTimeout(250)
     await page.mouse.move(right.x - 150, y, { steps: 10 })
     await page.mouse.up()
     await expect.poll(width).toBeLessThan(before - 100)

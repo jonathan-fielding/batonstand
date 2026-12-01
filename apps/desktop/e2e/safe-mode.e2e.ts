@@ -161,9 +161,9 @@ describe('turning every extension off', () => {
     await shot('extensions-disabled')
     // And it stays so.
     await launch()
-    expect(await asked()).toEqual({ extensions: [], midnight: true })
+    await expect.poll(asked, { timeout: 15_000 }).toEqual({ extensions: [], midnight: true })
+    await expect.poll(background).toBe(MIDNIGHT)
     expect(await beacon().count()).toBe(0)
-    expect(await background()).toBe(MIDNIGHT)
     expect(starts()).toBe(3)
 
     await openSettingsPage('Plugins')

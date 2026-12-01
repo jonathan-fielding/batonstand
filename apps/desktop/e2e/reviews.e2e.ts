@@ -239,6 +239,17 @@ describe('review comments, end to end in the packaged app', () => {
   }, 60_000)
 
   it('puts a suggestion into the file with Apply', async () => {
+    // The app won't change files while the chat that was just sent them is still working.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(async () => {
+            const listed = await window.api.invoke('workspaces.list', {})
+            return listed.ok && listed.value.workspaces.every((one) => one.activity === 'idle')
+          }),
+        { timeout: 20_000 },
+      )
+      .toBe(true)
     const before = readFileSync(join(workspace, 'app.ts'), 'utf8')
     await thread('lines 32–33').getByRole('button', { name: 'Apply' }).click()
     await expect

@@ -35,6 +35,8 @@ interface Instance {
   port: MessagePortMain
   startTimer: NodeJS.Timeout | undefined
   timedOut: boolean
+  /** Window traffic that came before the backend was ready, to send once it is. */
+  waiting: ClientMessage[]
   /** Set when main stops this instance on purpose, so its exit isn't a crash. */
   expectedExit: boolean
 }
@@ -90,10 +92,16 @@ export class BackendHost {
     return true
   }
 
-  /** Sends to the backend if it's running and ready. Returns false otherwise. */
+  /**
+   * Sends to the backend, holding the message while it starts: the window opens, and asks for
+   * what it shows, before the backend is ready. A backend that exits first takes what it held
+   * with it. Returns false when there's no backend to send to.
+   */
   send(message: ClientMessage): boolean {
-    if (this.#status.state !== 'running' || !this.#instance) return false
-    this.#instance.port.postMessage(message)
+    if (!this.#instance) return false
+    if (this.#status.state === 'starting') this.#instance.waiting.push(message)
+    else if (this.#status.state === 'running') this.#instance.port.postMessage(message)
+    else return false
     return true
   }
 
@@ -167,6 +175,7 @@ export class BackendHost {
       port: port1,
       startTimer: undefined,
       timedOut: false,
+      waiting: [],
       expectedExit: false,
     }
     this.#instance = instance
@@ -212,6 +221,7 @@ export class BackendHost {
     const ready = BackendReadyMessage.safeParse(data)
     if (ready.success) {
       clearTimeout(instance.startTimer)
+      for (const message of instance.waiting.splice(0)) instance.port.postMessage(message)
       this.#setStatus({ state: 'running', pid: ready.data.pid })
       return
     }

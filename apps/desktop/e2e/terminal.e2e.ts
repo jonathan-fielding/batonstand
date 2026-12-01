@@ -18,8 +18,8 @@ const userData = join(fixtures, 'user-data')
 const zdotdir = join(fixtures, 'zsh')
 const violations: string[] = []
 
-const launch = async () => {
-  app = await launchApp({ userData, env: { ZDOTDIR: zdotdir, SHELL: '/bin/zsh' } })
+const launch = async (args?: string[]) => {
+  app = await launchApp({ userData, args, env: { ZDOTDIR: zdotdir, SHELL: '/bin/zsh' } })
   page = app.page
   page.on('console', (message) => {
     if (message.text().includes('Content Security Policy')) violations.push(message.text())
@@ -298,6 +298,24 @@ describe('terminals, end to end in the packaged app', () => {
     await panel().getByTestId('terminal').click()
     await type('echo new-shell')
     await shows('\nnew-shell\n')
+    expect(violations).toEqual([])
+  }, 90_000)
+
+  it('keeps colours, still within the policy, where there’s no WebGL', async () => {
+    await app.close()
+    await launch(['--disable-gpu', '--disable-software-rasterizer'])
+    await openWorkspace()
+    await shows('ready> ')
+    await panel().getByTestId('terminal').click()
+    await type("printf '\\033[38;2;255;120;60mscarlet\\033[0m\\n'")
+    await shows('\nscarlet\n')
+    // Drawn as elements rather than on a canvas, with the colour set on them.
+    const word = panel()
+      .locator('.xterm-rows span', { hasText: /^scarlet$/ })
+      .first()
+    await expect
+      .poll(() => word.evaluate((element) => (element as HTMLElement).style.color))
+      .not.toBe('')
     expect(violations).toEqual([])
   }, 90_000)
 })

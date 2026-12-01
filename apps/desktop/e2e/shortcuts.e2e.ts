@@ -220,7 +220,8 @@ describe('after a restart', () => {
     app = await launchApp(options)
     page = app.page
     await page.waitForSelector('nav[aria-label="Repositories"]')
-    await expect.poll(() => menu('command-palette')).toBe('Shift+Cmd+J')
+    // The window sets the menu once the backend has started and told it the user's shortcuts.
+    await expect.poll(() => menu('command-palette'), { timeout: 15_000 }).toBe('Shift+Cmd+J')
     await app.clickMenuItem('shortcuts-help')
     await page.getByRole('button', { name: 'Reset Command palette' }).click()
     await expect.poll(() => recorder('Command palette').textContent()).toBe('⌘K')
