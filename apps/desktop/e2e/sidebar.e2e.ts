@@ -173,7 +173,7 @@ describe('the sidebar, end to end in the packaged app', () => {
   })
 
   it('groups by status from the view menu', async () => {
-    await page.getByRole('button', { name: 'View options' }).click()
+    await page.getByTestId('sidebar').getByRole('button', { name: 'View options' }).click()
     await page.getByRole('menuitemradio', { name: 'Status' }).click()
     await page.keyboard.press('Escape')
     const unread = page.getByRole('list', { name: 'Workspaces: Unread' })
