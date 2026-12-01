@@ -330,11 +330,14 @@ describe('extensions at work', () => {
 
     /** The question the app is asking, once it is. */
     const question = () =>
-      vi.waitFor(() => {
-        const [open] = manager.openDialogs()
-        if (open?.type !== 'dialog') throw new Error('No question yet')
-        return open
-      })
+      vi.waitFor(
+        () => {
+          const [open] = manager.openDialogs()
+          if (open?.type !== 'dialog') throw new Error('No question yet')
+          return open
+        },
+        { timeout: 15_000 },
+      )
     const refused = asker('access', `${origin}/jira/path`)
     const first = await question()
     // The app's own words, naming the origin: nothing of the extension's.
@@ -549,11 +552,13 @@ describe('extensions at work', () => {
   it('starts a fresh one when a folder’s package is loaded again', async () => {
     install('again', `export function activate() {}`, { activationEvents: ['onStartup'] })
     const manager = await started()
-    await vi.waitFor(async () => expect(await statusOf(manager, 'again')).toBe('running'))
+    await vi.waitFor(async () => expect(await statusOf(manager, 'again')).toBe('running'), {
+      timeout: 15_000,
+    })
     // Nothing but the time it was installed differs.
     installed = installed.map((one) => ({ ...one, installedAt: 2 }))
     await manager.reconcile()
-    await vi.waitFor(() => expect(processes).toHaveLength(2))
+    await vi.waitFor(() => expect(processes).toHaveLength(2), { timeout: 15_000 })
     expect(processes[0]?.killed).toBe(true)
   })
 

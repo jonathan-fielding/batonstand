@@ -17,10 +17,23 @@ export interface Scrolled {
 export const atEnd = ({ scrollTop, scrollHeight, clientHeight }: Scrolled) =>
   scrollHeight - scrollTop - clientHeight <= AT_END
 
-/** Whether to follow after a scroll that started at `from`: only going up leaves the end. */
-export function followsAfterScroll(following: boolean, from: number, now: Scrolled): boolean {
+/**
+ * Whether to follow after a scroll that started at `from`: only going up leaves the end. `seen`
+ * is how tall the chat was when last drawn. More may have arrived below by the time a scroll is
+ * heard of, so going down to where the end was drawn is reaching it too.
+ */
+export function followsAfterScroll(
+  following: boolean,
+  from: number,
+  now: Scrolled,
+  seen = now.scrollHeight,
+): boolean {
   if (atEnd(now)) return true
-  return now.scrollTop < from ? false : following
+  if (now.scrollTop < from) return false
+  // Where the end was, not past it: what grows above the reader moves them down too.
+  const cameToSeenEnd =
+    now.scrollTop > from && Math.abs(seen - now.clientHeight - now.scrollTop) <= AT_END
+  return following || cameToSeenEnd
 }
 
 /**
@@ -30,14 +43,19 @@ export function followsAfterScroll(following: boolean, from: number, now: Scroll
 function followNewest(element: HTMLElement) {
   let following = true
   let from = element.scrollTop
+  /** Its height as last drawn: a change of size is told after the scrolls before it. */
+  let seen = element.scrollHeight
   const stick = () => {
     if (following) element.scrollTop = element.scrollHeight
   }
-  const observer = new ResizeObserver(stick)
+  const observer = new ResizeObserver(() => {
+    seen = element.scrollHeight
+    stick()
+  })
   observer.observe(element)
   if (element.firstElementChild) observer.observe(element.firstElementChild)
   const scrolled = () => {
-    following = followsAfterScroll(following, from, element)
+    following = followsAfterScroll(following, from, element, seen)
     from = element.scrollTop
   }
   // What a click opens is there to be read from where it was clicked, not scrolled past.

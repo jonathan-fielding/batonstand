@@ -29,6 +29,17 @@ describe('following a chat’s newest message', () => {
     expect(followsAfterScroll(false, 100, at(200))).toBe(false)
   })
 
+  it('starts again where the end was, if more has arrived by the time it’s heard of', () => {
+    // 500 px tall when last drawn, 745 by now.
+    expect(followsAfterScroll(false, 0, at(400, 745), 500)).toBe(true)
+    expect(followsAfterScroll(false, 0, at(380, 745), 500)).toBe(false)
+  })
+
+  it('isn’t taken to the end by what grows above the reader', () => {
+    // 100 px short of the end, and moved down by the 245 px that grew above.
+    expect(followsAfterScroll(false, 300, at(545, 745), 500)).toBe(false)
+  })
+
   it('follows a chat too short to scroll', () => {
     expect(followsAfterScroll(false, 0, at(0, 80))).toBe(true)
   })
