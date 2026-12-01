@@ -1,0 +1,43 @@
+{
+  "ui": {
+    "bg": "#eff1f5",
+    "bg-elevated": "#e6e9ef",
+    "fg": "#4c4f69",
+    "fg-muted": "#5c5f77",
+    "border": "#ccd0da",
+    "accent": "#8839ef",
+    "danger": "#d20f39",
+    "warning": "#df8e1d",
+    "success": "#40a02b"
+  },
+  "diff": {
+    "added-bg": "#40a02b26",
+    "removed-bg": "#d20f3926",
+    "added-fg": "#40a02b",
+    "removed-fg": "#d20f39"
+  },
+  "terminal": {
+    "background": "#eff1f5",
+    "foreground": "#4c4f69",
+    "cursor": "#dc8a78",
+    "ansi": [
+      "#5c5f77",
+      "#d20f39",
+      "#40a02b",
+      "#df8e1d",
+      "#1e66f5",
+      "#ea76cb",
+      "#179299",
+      "#acb0be",
+      "#6c6f85",
+      "#de293e",
+      "#49af3d",
+      "#eea02d",
+      "#456eff",
+      "#fe85d8",
+      "#2d9fa8",
+      "#bcc0cc"
+    ]
+  },
+  "syntax": "./syntax/latte.json"
+}

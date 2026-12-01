@@ -1,0 +1,396 @@
+import {
+  awaitsExtensionPlan,
+  EFFORT_LEVELS,
+  type FileAttachment,
+  FOLLOW_UP_SETTING,
+  type FollowUpMode,
+  pendingMessages,
+  unwrap,
+  type Workspace,
+} from '@batonstand/protocol'
+import { useShellLayout } from '@batonstand/ui'
+import { Composer, type ModelChoice, QueueList } from '@batonstand/ui/composer'
+import { ApprovalCard, Transcript, useExpanded } from '@batonstand/ui/transcript'
+import { useQueryClient } from '@tanstack/react-query'
+import { MessageSquare } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ArtifactEmbed } from './ArtifactViews.tsx'
+import { Chip, FileChip, SentImage } from './AttachmentChips.tsx'
+import { useArtifactsEnabled, useMentionTemplates } from './artifacts.ts'
+import { useAttach, useAttachRequest } from './attachments.ts'
+import { composerKey, useChats } from './chats.ts'
+import { useCommands } from './commands.ts'
+import { useComposerRequests, useComposerState, useDraftReloads } from './composer-state.ts'
+import { useCenterTabs, useDiffTurn } from './diffs.ts'
+import { useMentionSearch } from './extensions.ts'
+import { useFollowNewest } from './follow-newest.ts'
+import { useNewWorkspaceDialog } from './NewWorkspaceDialog.tsx'
+import { RewindDialog, UndoFileDialog } from './RewindDialogs.tsx'
+import { useSessionFeed, useSessionStream } from './session-stream.ts'
+import { useInterrupt, useQueueActions, useResolveApproval, useSendMessage } from './sessions.ts'
+import { useSetting } from './settings.ts'
+import { useShortcuts } from './shortcuts.ts'
+
+/** A stable empty choice (a fresh object would re-render forever). */
+const NO_CHOICE: ModelChoice = {}
+const NO_REVIEWS: string[] = []
+/** What's sent when comments go on their own. */
+const ADDRESS_COMMENTS = 'Please address these review comments.'
+/** …and files. */
+const LOOK_AT_FILES = 'Please look at the attached files.'
+const NO_FILES: FileAttachment[] = []
+
+/** The workspace's chosen chat: its live event feed and a message box. */
+export function ChatView({
+  workspace,
+  onFork,
+}: {
+  workspace: Workspace
+  /** Starts a new chat from this one, up to a turn's end. */
+  onFork: (sessionId: string, turnId?: string) => void
+}) {
+  const { active: session, open } = useChats(workspace.id)
+  useSessionStream(session?.id)
+  const feed = useSessionFeed(session?.id)
+  const send = useSendMessage(workspace.id)
+  const interrupt = useInterrupt()
+  const draftKey = composerKey(workspace.id, session)
+  // A failed send belongs to the chat it was typed in.
+  const shownBefore = useRef(session?.id)
+  const reset = send.reset
+  useEffect(() => {
+    if (shownBefore.current !== undefined && shownBefore.current !== session?.id) reset()
+    shownBefore.current = session?.id
+  }, [session?.id, reset])
+  const reviews = useComposerState((state) => state.reviews[draftKey]) ?? NO_REVIEWS
+  const files = useComposerState((state) => state.files[draftKey]) ?? NO_FILES
+  const attach = useAttach(workspace.id, draftKey)
+  const chosen = useComposerState(
+    (state) => state.choices[draftKey] ?? (session ? NO_CHOICE : state.lastChoice),
+  )
+  // An extension's message was sent to be planned: replies are too, until a plan is approved.
+  const planFirst = useMemo(() => awaitsExtensionPlan(feed.events), [feed.events])
+  const choice = planFirst && chosen.planMode === undefined ? { ...chosen, planMode: true } : chosen
+  const { setDraft, setChoice, setPlanMode, promote, detachReviews, addFile, removeFiles } =
+    useComposerState.getState()
+  const queryClient = useQueryClient()
+  // Waiting for an approval is still a turn under way.
+  const running = feed.status === 'running' || feed.status === 'waiting_for_user'
+  const resolveApproval = useResolveApproval()
+  const queue = useMemo(() => pendingMessages(feed.events), [feed.events])
+  const queueActions = useQueueActions()
+  const followUpSetting = useSetting(FOLLOW_UP_SETTING).data
+  const followUpMode: FollowUpMode = followUpSetting === 'steer' ? 'steer' : 'queue'
+  const ready = workspace.state === 'ready'
+  const archived = workspace.state === 'archived'
+  // Messages sent while it's set up wait for setup (once there's a chat to queue them in).
+  const settingUp = workspace.state === 'initializing' || workspace.state === 'setting_up'
+  const canQueue = settingUp && session !== undefined
+  const toggleExpandAll = useExpanded((state) => state.toggleExpandAll)
+  const [rewindTo, setRewindTo] = useState<string | null>(null)
+  const [undoing, setUndoing] = useState<{ turnId: string; path: string } | null>(null)
+  const draftVersion = useDraftReloads((state) => state.versions[draftKey] ?? 0)
+  const requests = useComposerRequests()
+  const [pickerOpen, setPickerOpen] = useState(false)
+  // ⌘/, from the menu: perhaps asked while another tab showed.
+  useEffect(() => {
+    if (!requests.picker) return
+    requests.done('picker')
+    setPickerOpen(true)
+  }, [requests.picker, requests.done])
+  const focused = useCallback(() => useComposerRequests.getState().done('focus'), [])
+  const artifactsOn = useArtifactsEnabled()
+  const mentionTemplates = useMentionTemplates()
+  const searchMentions = useMentionSearch(workspace.repoId)
+  const newest = useFollowNewest()
+  const shortcut = useShortcuts()
+  // ⇧⌘/: round the effort levels, and back to Claude Code's own.
+  useCommands((command) => {
+    if (command !== 'cycle-effort' || document.querySelector('dialog[open]')) return
+    const levels = [undefined, ...EFFORT_LEVELS]
+    setChoice(draftKey, {
+      ...choice,
+      effort: levels[(levels.indexOf(choice.effort) + 1) % levels.length],
+    })
+  })
+  /** Nothing said yet, in a chat that can be spoken to. */
+  const empty =
+    ready && (!session || feed.connected) && !feed.events.some((e) => e.type === 'userMessage')
+  /** The files from before a message's turn were saved. */
+  const filesSavedBefore = (messageId: string) => {
+    const turnId = feed.events.flatMap((e) =>
+      e.type === 'userMessage' && e.id === messageId && e.turnId && !e.revertedAt ? [e.turnId] : [],
+    )[0]
+    return feed.events.some(
+      (e) => e.type === 'checkpointCreated' && e.turnId === turnId && e.checkpointType === 'start',
+    )
+  }
+
+  // ⌘U, from the menu.
+  const attachRequested = useAttachRequest((state) => state.requested)
+  // The New workspace dialog, while it's open, takes the request.
+  const dialogOpen = useNewWorkspaceDialog((state) => state.open)
+  const pickFiles = useRef(attach.pick)
+  pickFiles.current = attach.pick
+  // A workspace still being created has nowhere to keep files yet.
+  const takesFiles = ready || canQueue
+  useEffect(() => {
+    if (!attachRequested || dialogOpen) return
+    useAttachRequest.getState().taken()
+    if (takesFiles) void pickFiles.current()
+  }, [attachRequested, takesFiles, dialogOpen])
+
+  // ⌃O: "Don't collapse tool calls".
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'o') {
+        event.preventDefault()
+        toggleExpandAll()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [toggleExpandAll])
+
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: a place to drop files; ⌘U does the same
+    <div
+      className="flex min-h-0 flex-1 flex-col gap-3"
+      onDragOver={(event) => {
+        if (takesFiles && event.dataTransfer.types.includes('Files')) event.preventDefault()
+      }}
+      onDrop={(event) => {
+        const dropped = [...event.dataTransfer.files]
+        if (!takesFiles || dropped.length === 0) return
+        event.preventDefault()
+        void attach.addFiles(dropped)
+      }}
+    >
+      <section
+        // Each chat scrolls on its own, opening at its newest message.
+        key={session?.id}
+        ref={newest.ref}
+        aria-label="Transcript"
+        data-testid="transcript"
+        data-status={feed.status}
+        data-connected={String(feed.connected)}
+        data-event-count={feed.events.length}
+        data-last-index={feed.events.at(-1)?.sessionIndex ?? -1}
+        className="min-h-0 flex-1 overflow-y-auto py-1"
+      >
+        {/* What's in the chat, as one element whose growth can be followed. */}
+        <div className={empty ? 'h-full' : undefined}>
+          {empty && (
+            <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-sm text-fg-muted">
+              <p className="text-base text-fg">What should Claude work on?</p>
+              <p>
+                Type <kbd>@</kbd> to mention a file. <kbd>⇧Tab</kbd> has Claude plan first.
+              </p>
+            </div>
+          )}
+          <Transcript
+            forkShortcut={shortcut('fork-chat')}
+            renderArtifact={(artifactId, version) => (
+              <ArtifactEmbed artifactId={artifactId} version={version} />
+            )}
+            onOpenArtifact={
+              artifactsOn
+                ? (artifactId, version) =>
+                    useCenterTabs.getState().openArtifact(workspace.id, artifactId, version)
+                : undefined
+            }
+            events={feed.events}
+            renderImage={
+              archived ? undefined : (file) => <SentImage workspaceId={workspace.id} file={file} />
+            }
+            onRewind={session && !archived ? setRewindTo : undefined}
+            onFork={session && !archived ? (turnId) => onFork(session.id, turnId) : undefined}
+            onShowTurn={
+              session && !archived
+                ? (turnId, path) => {
+                    useDiffTurn.getState().show(workspace.id, { sessionId: session.id, turnId })
+                    useShellLayout.getState().setRightPanel({ collapsed: false })
+                    useCenterTabs.getState().openFile(workspace.id, path)
+                  }
+                : undefined
+            }
+            // Files only change under a chat that isn't working.
+            onUndoFile={
+              session && !running && !archived
+                ? (turnId, path) => setUndoing({ turnId, path })
+                : undefined
+            }
+          />
+          {session && !feed.connected && (
+            <p className="mt-3 text-sm text-fg-muted">Reconnecting…</p>
+          )}
+        </div>
+      </section>
+      {session &&
+        feed.approvals.map((request) => (
+          <ApprovalCard
+            key={request.requestId}
+            request={request}
+            onRespond={(response) => {
+              resolveApproval.mutate({
+                sessionId: session.id,
+                requestId: request.requestId,
+                response,
+              })
+              // An approved plan ends plan mode: Claude goes ahead and works.
+              if (response.kind === 'plan' && response.approved && choice.planMode) {
+                setPlanMode(draftKey, false)
+              }
+            }}
+          />
+        ))}
+      {session && !archived && (
+        <QueueList
+          items={queue}
+          running={running}
+          paused={feed.queuePaused}
+          onPause={(paused) => queueActions.pause.mutate({ sessionId: session.id, paused })}
+          waitingFor={ready ? undefined : 'Queued: sends when the workspace is ready'}
+          onEdit={(id, message) => queueActions.edit.mutate({ sessionId: session.id, id, message })}
+          onMove={(id, before) => queueActions.move.mutate({ sessionId: session.id, id, before })}
+          onCancel={(id) => queueActions.cancel.mutate({ sessionId: session.id, id })}
+          onSteer={(id) => queueActions.steer.mutate({ sessionId: session.id, id })}
+          onHold={(id, held) => queueActions.hold.mutate({ sessionId: session.id, id, held })}
+        />
+      )}
+      {send.error && (
+        <p role="alert" className="text-sm text-danger">
+          {send.error.message}
+        </p>
+      )}
+      {attach.error && (
+        <p role="alert" className="text-sm text-danger">
+          {attach.error}
+        </p>
+      )}
+      {session && rewindTo && (
+        <RewindDialog
+          sessionId={session.id}
+          messageId={rewindTo}
+          filesSaved={filesSavedBefore(rewindTo)}
+          otherChats={open.length > 1}
+          running={running}
+          onClose={() => setRewindTo(null)}
+          onDone={({ message, attachments }) => {
+            setRewindTo(null)
+            // The removed message, to change and send again, unless something is being typed.
+            const { drafts, files } = useComposerState.getState()
+            if (!drafts[draftKey] && !files[draftKey]) {
+              for (const attachment of attachments ?? []) {
+                if (attachment.kind === 'file') addFile(draftKey, attachment)
+              }
+              setDraft(draftKey, message)
+              useDraftReloads.getState().reload(draftKey)
+            }
+          }}
+        />
+      )}
+      {session && undoing && (
+        <UndoFileDialog sessionId={session.id} {...undoing} onClose={() => setUndoing(null)} />
+      )}
+      {archived ? (
+        <p className="text-sm text-fg-muted">Unarchive the workspace to continue the chat.</p>
+      ) : (
+        <Composer
+          key={`${draftKey}:${draftVersion}`}
+          autoFocus={draftVersion > 0}
+          focusRequested={requests.focus}
+          onFocused={focused}
+          pickerOpen={pickerOpen}
+          onPickerOpenChange={setPickerOpen}
+          attachShortcut={shortcut('add-attachment')}
+          initialDraft={useComposerState.getState().drafts[draftKey] ?? ''}
+          onDraftChange={(text) => setDraft(draftKey, text)}
+          placeholder={empty || !session ? 'Ask Claude to…' : 'Ask a follow-up…'}
+          disabledReason={
+            !takesFiles
+              ? 'The workspace isn’t ready yet'
+              : attach.pending > 0
+                ? 'Still attaching files'
+                : undefined
+          }
+          running={running}
+          followUpMode={followUpMode}
+          onStop={() => session && interrupt.mutate(session.id)}
+          choice={choice}
+          onChoiceChange={(next) => setChoice(draftKey, next)}
+          searchFiles={
+            takesFiles
+              ? async (query) =>
+                  unwrap(
+                    await window.api.invoke('files.search', { workspaceId: workspace.id, query }),
+                  ).files
+              : undefined
+          }
+          templates={takesFiles ? mentionTemplates : undefined}
+          searchMentions={takesFiles ? searchMentions : undefined}
+          onAttach={takesFiles ? () => void attach.pick() : undefined}
+          onFiles={takesFiles ? (pasted) => void attach.addFiles(pasted) : undefined}
+          onLongText={takesFiles ? (text) => void attach.addText(text) : undefined}
+          allowEmpty={reviews.length > 0 || files.length > 0}
+          attachments={
+            (reviews.length > 0 || files.length > 0 || attach.pending > 0) && (
+              <ul aria-label="To be sent" className="flex flex-wrap gap-1 px-3 pt-2">
+                {files.map((file) => (
+                  <FileChip
+                    key={file.path}
+                    workspaceId={workspace.id}
+                    file={file}
+                    onRemove={() => attach.remove(file)}
+                  />
+                ))}
+                {reviews.length > 0 && (
+                  <Chip
+                    icon={MessageSquare}
+                    label={`Review comments · ${reviews.length}`}
+                    remove="Remove review comments"
+                    onRemove={() => detachReviews(reviews)}
+                  />
+                )}
+                {attach.pending > 0 && <li className="py-0.5 text-xs text-fg-muted">Attaching…</li>}
+              </ul>
+            )
+          }
+          onSubmit={async (message, { alternate }) => {
+            // What's sent is to be seen, wherever the chat was scrolled to.
+            newest.toEnd()
+            // While a turn runs, ↵ follows the setting and ⌘↵ does the other.
+            const mode: FollowUpMode | undefined = running
+              ? alternate === (followUpMode === 'queue')
+                ? 'steer'
+                : 'queue'
+              : undefined
+            try {
+              const { sessionId } = await send.mutateAsync({
+                session,
+                message: message || (files.length > 0 ? LOOK_AT_FILES : ADDRESS_COMMENTS),
+                mode,
+                ...choice,
+                ...(files.length > 0 && { files: files.map((file) => file.path) }),
+                ...(reviews.length > 0 && { reviewThreadIds: reviews }),
+              })
+              setDraft(draftKey, '')
+              removeFiles(
+                draftKey,
+                files.map((file) => file.path),
+              )
+              detachReviews(reviews)
+              promote(draftKey, sessionId)
+              if (reviews.length > 0) {
+                void queryClient.invalidateQueries({ queryKey: ['reviews', workspace.id] })
+              }
+              return true
+            } catch {
+              return false // The error shows above the composer; the draft stays.
+            }
+          }}
+        />
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,22 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist/types/e2e",
+    "tsBuildInfoFile": "dist/tsconfig.e2e.tsbuildinfo",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "types": ["node"]
+  },
+  "include": ["e2e", "vitest.e2e.config.ts"],
+  "references": [
+    {
+      "path": "../../packages/protocol"
+    },
+    {
+      "path": "../../packages/backend"
+    },
+    {
+      "path": "../../plugins/jira"
+    }
+  ]
+}

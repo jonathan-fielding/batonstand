@@ -1,0 +1,1328 @@
+import { randomUUID } from 'node:crypto'
+import {
+  type AgentRunner,
+  type ApprovalRequest,
+  type ApprovalResponse,
+  abandonedResponse,
+  displayMessage,
+  type EffortLevel,
+  EXTENSION_SERVER_PREFIX,
+  type ExtensionMention,
+  FILE_REVERTED_SUBTYPE,
+  type FileReverted,
+  FOLLOW_UP_SETTING,
+  type FollowUpMode,
+  type MessageAttachment,
+  ProtocolError,
+  pendingMessages,
+  queuePosition,
+  type RunnerListeners,
+  runningTurn,
+  type Session,
+  type SessionStreamItem,
+  type StoredSessionEvent,
+} from '@batonstand/protocol'
+import type { AttentionEvent } from '../attention.ts'
+import {
+  CheckpointError,
+  checkpointTree,
+  restoreCheckpoint,
+  restorePaths,
+  saveCheckpoint,
+} from '../checkpoints/checkpointer.ts'
+import type { TurnCheckpointer } from '../checkpoints/turns.ts'
+import type { Database } from '../db/index.ts'
+import { requireGitIdle } from '../git/busy.ts'
+import { findRemote, githubRepo } from '../git/repository.ts'
+import { about, type Checkout, checkoutsOf, requireCheckout } from '../workspaces/checkouts.ts'
+import { enrichMessage, type WorkspaceContext } from './enrich.ts'
+import type { SessionLog } from './log.ts'
+import { isPlaceholderBranch } from './naming.ts'
+import { type ResumePoint, revertedSinceLastMessage, rewoundResume } from './rewind.ts'
+
+type SessionRow = NonNullable<ReturnType<Database['reads']['getSession']>>
+type WorkspaceRow = NonNullable<ReturnType<Database['reads']['getWorkspace']>>
+type RepoRow = NonNullable<ReturnType<Database['reads']['getRepo']>>
+
+/** Builds the runner for a session; throws `agent_unavailable` when the agent can't start. */
+export type RunnerFactory = (
+  context: {
+    session: SessionRow
+    workspace: WorkspaceRow
+    repo: RepoRow
+    /** Set after a rewind: where the agent's conversation carries on from. */
+    resume?: ResumePoint
+    /** Whether the agent asks before fetching a web page while planning, as things stand. */
+    askBeforeWeb: () => boolean
+  },
+  listeners: RunnerListeners,
+) => Promise<AgentRunner>
+
+export const BACKEND_RESTARTED =
+  'Batonstand’s backend restarted during this turn, so it was stopped. Send a message to continue.'
+
+/** Setting: the user's general instructions for agents, added to each session's first message. */
+export const GENERAL_PROMPT_SETTING = 'agent.generalPrompt'
+
+/** What the first-message block says about a workspace. */
+async function workspaceContext(
+  db: Database,
+  workspace: WorkspaceRow,
+  repo: RepoRow,
+): Promise<WorkspaceContext> {
+  if (repo.kind === 'project') {
+    const checkouts = await Promise.all(
+      checkoutsOf(db, workspace).map(async (checkout) => {
+        const remote = await findRemote(checkout.repo.rootPath)
+        return {
+          name: checkout.repo.name,
+          folder: checkout.folder,
+          repoRoot: checkout.repo.rootPath,
+          branch: checkout.branch,
+          targetBranch: checkout.targetBranch,
+          remote: remote?.remote,
+          githubRepo: githubRepo(remote?.url),
+        }
+      }),
+    )
+    return {
+      directory: workspace.directoryPath,
+      repoRoot: '',
+      branch: workspace.branch,
+      placeholderBranch: isPlaceholderBranch(workspace),
+      targetBranch: workspace.targetBranch,
+      checkouts,
+    }
+  }
+  const remote = await findRemote(repo.rootPath)
+  return {
+    directory: workspace.directoryPath,
+    repoRoot: repo.rootPath,
+    branch: workspace.branch,
+    placeholderBranch: isPlaceholderBranch(workspace),
+    targetBranch: workspace.targetBranch,
+    remote: remote?.remote,
+    githubRepo: githubRepo(remote?.url),
+  }
+}
+
+/** A turn is under way: running, or waiting for the user's approval. */
+const isBusy = (status: Session['status']) => status === 'running' || status === 'waiting_for_user'
+
+/** Whether an event brought an extension's words into its chat: a message, or a tool's use. */
+function fromExtension(event: StoredSessionEvent): boolean {
+  if (event.type === 'userMessage') return event.state === 'sent' && !!event.senderExtension
+  if (event.type !== 'agent') return false
+  const content = (event.rawPayload as { message?: { content?: unknown } } | null)?.message?.content
+  return (
+    Array.isArray(content) &&
+    content.some(
+      (block: { type?: unknown; name?: unknown } | null) =>
+        block?.type === 'tool_use' &&
+        typeof block.name === 'string' &&
+        block.name.startsWith(`mcp__${EXTENSION_SERVER_PREFIX}`),
+    )
+  )
+}
+
+export function toSession(row: SessionRow): Session {
+  const { id, workspaceId, agentType, model, title, status, createdAt, closedAt, unread } = row
+  return { id, workspaceId, agentType, model, title, status, createdAt, closedAt, unread }
+}
+
+/**
+ * Chat sessions: sends messages to agent runners, stores what they
+ * produce in the session log, and pushes stored events and status changes to subscribers.
+ */
+export function createSessionService({
+  db,
+  log,
+  createRunner,
+  artifactTemplate,
+  extensionMention,
+  typedMentions,
+  onFirstMessage,
+  checkpoint,
+  onAttention,
+  onTurnEnd,
+}: {
+  db: Database
+  log: SessionLog
+  createRunner: RunnerFactory
+  /** An artifact template a message mentions, while it can be used. */
+  artifactTemplate?: (id: string) => { name: string; instructions: string } | undefined
+  /** Saves what an extension's mention points at into a workspace; the file's path. */
+  extensionMention?: (
+    workspaceId: string,
+    mention: ExtensionMention,
+    typed?: boolean,
+  ) => Promise<string>
+  /** What a message's own words mention, for extensions to fetch. */
+  typedMentions?: (workspaceId: string, message: string) => Promise<ExtensionMention[]>
+  /** Called once a session's first message is sent: names the branch and chat. */
+  onFirstMessage?: (context: {
+    session: SessionRow
+    workspace: WorkspaceRow
+    repo: RepoRow
+    message: string
+  }) => void
+  /** Saves the files at the start and end of each turn. */
+  checkpoint?: TurnCheckpointer
+  /** A turn ended with nothing more to send, or one waits for the user. */
+  onAttention?: (event: AttentionEvent) => void
+  /**
+   * A turn was wrapped up; `text` is everything it stored, as JSON (pull request linking reads
+   * URLs from it).
+   */
+  onTurnEnd?: (context: { workspaceId: string; sessionId: string; text: string }) => void
+}) {
+  const runners = new Map<string, Promise<AgentRunner>>()
+  /** Sessions whose runner should be replaced before its next turn (sign-in changed). */
+  const stale = new Set<string>()
+  const subscribers = new Map<string, Set<(item: SessionStreamItem) => void>>()
+  /** Per session, so stored events keep the order the runner produced them in. */
+  const writes = new Map<string, Promise<unknown>>()
+  /** Per session, the turn that started last: only its end drains the queue. */
+  const latestTurn = new Map<string, string>()
+  /** Queued messages held back while the user edits them. */
+  const held = new Set<string>()
+  /** Turns the user stopped: their end leaves the queue waiting for the user. */
+  const stopped = new Set<string>()
+  /** Per turn, its start checkpoint being saved. */
+  const startCheckpoints = new Map<string, Promise<void>>()
+  /** Per session, a turn that has ended and is being wrapped up (its end checkpoint). */
+  const ending = new Map<string, Promise<void>>()
+  /** The backend is stopping: no more checkpoints. */
+  let closing = false
+  /** Sessions being rewound, and workspaces whose files are being put back: nothing is sent. */
+  const rewinding = new Set<string>()
+  const restoring = new Set<string>()
+  /** Runners a rewind dropped: whatever they still say is ignored. */
+  const dropped = new WeakSet<Promise<AgentRunner>>()
+  /** Per session, the drain in progress. */
+  const draining = new Map<string, Promise<boolean>>()
+  /** Per session, the message being sent: the next waits until it has its turn. */
+  const sending = new Map<string, Promise<unknown>>()
+  /** Per session, tool calls waiting for the user, in the order they came. */
+  const approvals = new Map<
+    string,
+    Map<
+      string,
+      {
+        request: ApprovalRequest
+        /** Abandons it. */
+        abandon: () => void
+        /** The user's answer. */
+        answer: (response: ApprovalResponse) => void
+      }
+    >
+  >()
+
+  const pendingApprovals = (sessionId: string): ApprovalRequest[] =>
+    [...(approvals.get(sessionId)?.values() ?? [])].map((entry) => entry.request)
+
+  /**
+   * Publishes the session's pending approvals, and its status: waiting while there are some.
+   * Approvals abandoned because the turn is ending leave the status to the turn's end.
+   */
+  async function approvalsChanged(sessionId: string, updateStatus = true) {
+    publish(sessionId, { kind: 'approvals', pending: pendingApprovals(sessionId) })
+    if (!updateStatus) return
+    const status = db.reads.getSession(sessionId)?.status
+    const waiting = pendingApprovals(sessionId).length > 0
+    if (waiting && status === 'running') await setStatus(sessionId, 'waiting_for_user')
+    if (!waiting && status === 'waiting_for_user') await setStatus(sessionId, 'running')
+  }
+
+  /** Answers every pending approval of a session (the turn stopped or ended): deny. */
+  function abandonApprovals(sessionId: string) {
+    const pending = approvals.get(sessionId)
+    if (!pending?.size) return
+    const entries = [...pending.values()]
+    pending.clear()
+    for (const { abandon } of entries) abandon()
+    void approvalsChanged(sessionId, false).catch(() => {})
+  }
+
+  const publish = (sessionId: string, item: SessionStreamItem) => {
+    for (const listener of subscribers.get(sessionId) ?? []) listener(item)
+  }
+
+  /** Appends events in order and publishes the ones that were stored. */
+  function append(sessionId: string, events: unknown[]): Promise<void> {
+    const previous = writes.get(sessionId) ?? Promise.resolve()
+    const next = previous.then(async () => {
+      const { appended } = await log.append(sessionId, events)
+      const first = appended[0]?.sessionIndex
+      if (first === undefined) return
+      for (const event of log.read(sessionId, { fromIndex: first, includeReverted: true })) {
+        publish(sessionId, { kind: 'event', event })
+      }
+    })
+    writes.set(
+      sessionId,
+      next.catch((error) =>
+        console.error(`[sessions] couldn’t store events for ${sessionId}:`, error),
+      ),
+    )
+    return next
+  }
+
+  async function setStatus(sessionId: string, status: Session['status']) {
+    await log.setStatus(sessionId, status)
+    publish(sessionId, { kind: 'status', status })
+  }
+
+  /** Takes a turn's checkpoint and records it; a turn goes on without one if it can't. */
+  async function takeCheckpoint(
+    sessionId: string,
+    workspace: WorkspaceRow,
+    turnId: string,
+    type: 'start' | 'end',
+  ): Promise<void> {
+    if (closing) return
+    try {
+      const folders = db.reads.listCheckouts(workspace.id).map((checkout) => checkout.folder)
+      const event = await checkpoint?.({
+        cwd: workspace.directoryPath,
+        ...(folders.length > 0 && { folders }),
+        sessionId,
+        turnId,
+        type,
+      })
+      if (event) await append(sessionId, [event])
+    } catch (error) {
+      console.error(`[sessions] ${type} checkpoint of turn ${turnId}:`, error)
+    }
+  }
+
+  /**
+   * Wraps up a finished turn: once its events are stored, the end checkpoint, then idle. The
+   * session counts as running until then, so the next turn can't change files meanwhile.
+   */
+  async function endTurn(session: SessionRow, turnId: string | undefined) {
+    await writes.get(session.id)
+    const workspace = db.reads.getWorkspace(session.workspaceId)
+    const started = turnId === undefined ? undefined : startCheckpoints.get(turnId)
+    if (turnId !== undefined && started && workspace) {
+      startCheckpoints.delete(turnId)
+      await started
+      await takeCheckpoint(session.id, workspace, turnId, 'end')
+    }
+    await setStatus(session.id, 'idle')
+    // A finished turn is news: unread until the user looks (the chat's tab, and the sidebar).
+    await db.write('updateSession', { id: session.id, unread: true })
+    await db.write('updateWorkspace', { id: session.workspaceId, lastActivityAt: Date.now() })
+    if (onTurnEnd && turnId !== undefined) {
+      const turn = log.turns(session.id).find((t) => t.turnId === turnId)
+      if (turn) {
+        const events = log.read(session.id, { fromIndex: turn.startIndex })
+        const text = JSON.stringify(
+          turn.endIndex === null
+            ? events
+            : events.filter((event) => event.sessionIndex <= (turn.endIndex ?? 0)),
+        )
+        onTurnEnd({ workspaceId: session.workspaceId, sessionId: session.id, text })
+      }
+    }
+  }
+
+  /** Says how a turn ended, unless another has started since. */
+  function announceEnd(sessionId: string, turnId: string) {
+    if (closing || latestTurn.get(sessionId) !== turnId) return
+    const turn = log.turns(sessionId).find((t) => t.turnId === turnId)
+    if (!turn || turn.outcome === 'running') return
+    onAttention?.({ sessionId, kind: turn.outcome === 'failed' ? 'failed' : 'finished' })
+  }
+
+  function runnerFor(session: SessionRow): Promise<AgentRunner> {
+    const existing = runners.get(session.id)
+    if (existing && stale.has(session.id) && !isBusy(session.status)) {
+      // Picks up new settings, such as an API key, by starting again (it resumes the session).
+      stale.delete(session.id)
+      runners.delete(session.id)
+      void existing.then((runner) => runner.close()).catch(() => {})
+    } else if (existing) {
+      return existing
+    }
+    const workspace = db.reads.getWorkspace(session.workspaceId)
+    const repo = workspace && db.reads.getRepo(workspace.repoId)
+    if (!workspace || !repo)
+      throw new ProtocolError('not_found', 'That workspace no longer exists.')
+    requireUnarchived(workspace.id)
+    const resume = rewoundResume(log.read(session.id, { includeReverted: true }))
+    // Once an extension has put words here, by a message or a tool of its, they stay.
+    const askBeforeWeb = () => log.read(session.id).some(fromExtension)
+    const created: Promise<AgentRunner> = createRunner(
+      { session, workspace, repo, askBeforeWeb, ...(resume && { resume }) },
+      {
+        onOutput: ({ rawPayload, turnId, userMessageId }) => {
+          if (dropped.has(created)) return
+          const uuid = (rawPayload as { uuid?: unknown } | null)?.uuid
+          void append(session.id, [
+            {
+              type: 'agent',
+              eventId: typeof uuid === 'string' ? uuid : randomUUID(),
+              rawPayload,
+              turnId,
+              userMessageId,
+            },
+          ]).catch(() => {})
+        },
+        onStatus: (status, endedTurnId) => {
+          if (status === 'idle' && !dropped.has(created)) {
+            // A turn the user stopped is no news to them.
+            const stoppedByUser = endedTurnId !== undefined && stopped.has(endedTurnId)
+            abandonApprovals(session.id)
+            const ended = endTurn(session, endedTurnId)
+            ending.set(
+              session.id,
+              ended.catch(() => {}),
+            )
+            void ended
+              // Then the next queued message, if this was the turn that ran last.
+              .then(async () => {
+                if (!endedTurnId) return
+                const more = await drain(session.id, endedTurnId)
+                // With nothing more to send, the chat is the user's again.
+                if (!more && !stoppedByUser) announceEnd(session.id, endedTurnId)
+              })
+              .catch((error) => console.error(`[sessions] after a turn in ${session.id}:`, error))
+          }
+        },
+        onHarnessSessionId: (harnessSessionId) => {
+          if (dropped.has(created)) return
+          void db.write('updateSession', { id: session.id, harnessSessionId })
+        },
+        requestApproval: (request, signal) =>
+          new Promise<ApprovalResponse>((resolve) => {
+            const pending = approvals.get(session.id) ?? new Map()
+            approvals.set(session.id, pending)
+            let settled = false
+            // The user answered (updates the status), or it was abandoned (leaves it).
+            const settle = (response: ApprovalResponse, answered: boolean) => {
+              if (settled) return
+              settled = true
+              pending.delete(request.requestId)
+              resolve(response)
+              void approvalsChanged(session.id, answered).catch(() => {})
+            }
+            const abandon = () => settle(abandonedResponse(request.kind), false)
+            pending.set(request.requestId, {
+              request,
+              abandon,
+              answer: (response: ApprovalResponse) => settle(response, true),
+            })
+            // Claude Code gave up on it (the turn was stopped): it's abandoned.
+            signal.addEventListener('abort', abandon)
+            void approvalsChanged(session.id).catch(() => {})
+            // Once, however many are waiting.
+            if (!settled && pending.size === 1) {
+              onAttention?.({ sessionId: session.id, kind: 'needs_input', request: request.kind })
+            }
+          }),
+      },
+    )
+    runners.set(session.id, created)
+    // A runner that couldn't start isn't kept, so the next send tries again.
+    created.catch(() => runners.delete(session.id))
+    return created
+  }
+
+  /** Throws for an archived workspace: nothing happens in its chats until it's back. */
+  function requireUnarchived(workspaceId: string) {
+    if (db.reads.getWorkspace(workspaceId)?.state === 'archived') {
+      throw new ProtocolError('invalid_input', 'Unarchive the workspace first.')
+    }
+  }
+
+  /** Throws while git is mid-operation in the workspace's files. */
+  async function requireWorkspaceGitIdle(workspaceId: string, before: string) {
+    for (const checkout of checkoutsIn(workspaceId)) {
+      await requireGitIdle(checkout.path, before)
+    }
+  }
+
+  /** Throws while files can't safely change: a chat in the workspace is working. */
+  function requireQuietWorkspace(workspaceId: string, except?: string) {
+    if (db.reads.getWorkspace(workspaceId)?.state !== 'ready') {
+      throw new ProtocolError('invalid_input', 'The workspace isn’t ready yet.')
+    }
+    if (restoring.has(workspaceId)) {
+      throw new ProtocolError('invalid_input', 'Files are already being put back.')
+    }
+    const busy = db.reads
+      .listSessions(workspaceId)
+      .some((other) => other.id !== except && isBusy(other.status))
+    if (busy) {
+      throw new ProtocolError(
+        'invalid_input',
+        'A chat in this workspace is working. Stop it before changing files.',
+      )
+    }
+  }
+
+  const checkoutsIn = (workspaceId: string) => {
+    const workspace = db.reads.getWorkspace(workspaceId)
+    return workspace ? checkoutsOf(db, workspace) : []
+  }
+
+  /** Changes files in checkouts, after saving every one of them as it is. */
+  async function changeFiles(
+    session: SessionRow,
+    why: 'rewind' | 'undo',
+    checkouts: readonly Checkout[],
+    change: (checkout: Checkout) => Promise<void>,
+  ) {
+    if (checkouts.length === 0) {
+      throw new ProtocolError('not_found', 'That workspace no longer exists.')
+    }
+    let current: Checkout | undefined
+    try {
+      // Nothing is overwritten or removed that isn't saved first.
+      const id = `session-${session.id}-before-${why}-${Date.now()}`
+      for (const checkout of checkouts) {
+        current = checkout
+        await saveCheckpoint(checkout.path, id)
+      }
+      console.log(`[sessions] saved ${id} before changing files`)
+      for (const checkout of checkouts) {
+        current = checkout
+        await change(checkout)
+      }
+    } catch (error) {
+      if (!(error instanceof CheckpointError)) throw error
+      const message = `The files couldn’t be put back. ${error.message}`
+      throw new ProtocolError('invalid_input', current ? about(current, message) : message)
+    }
+  }
+
+  /**
+   * Stops a session's agent and forgets it: its turn is wrapped up, then anything more it
+   * says is ignored. The next message starts a new one.
+   */
+  async function dropRunner(sessionId: string) {
+    const created = runners.get(sessionId)
+    // A turn stopped this way doesn't send what's queued.
+    const turn = latestTurn.get(sessionId)
+    const status = db.reads.getSession(sessionId)?.status
+    if (turn && status && isBusy(status)) stopped.add(turn)
+    abandonApprovals(sessionId)
+    runners.delete(sessionId)
+    stale.delete(sessionId)
+    const runner = await created?.catch(() => undefined)
+    runner?.close()
+    await ending.get(sessionId)
+    if (created) dropped.add(created)
+    await writes.get(sessionId)
+  }
+
+  /** A closed chat that's sent something is open again, where the user can see it. */
+  async function reopenIfClosed(session: SessionRow) {
+    if (session.closedAt !== null) {
+      await db.write('updateSession', { id: session.id, closedAt: null })
+    }
+  }
+
+  /** The session's queue, or an error if `id` isn't in it. */
+  function queuedMessage(sessionId: string, id: string) {
+    if (!db.reads.getSession(sessionId)) {
+      throw new ProtocolError('not_found', 'That session no longer exists.')
+    }
+    const queue = pendingMessages(log.read(sessionId))
+    const message = queue.find((m) => m.id === id)
+    if (!message) throw new ProtocolError('invalid_input', 'That message is no longer queued.')
+    return { queue, message }
+  }
+
+  async function setQueuePaused(sessionId: string, paused: boolean) {
+    await db.write('updateSession', { id: sessionId, queuePaused: paused })
+    publish(sessionId, { kind: 'queue', paused })
+  }
+
+  /** A pause is about the messages waiting: it ends with the last of them. */
+  async function unpauseEmptyQueue(sessionId: string) {
+    if (!db.reads.getSession(sessionId)?.queuePaused) return
+    if (pendingMessages(log.read(sessionId)).length === 0) await setQueuePaused(sessionId, false)
+  }
+
+  /** What the agent is given for a message with files or mentions, steered into a turn. */
+  async function steeredPrompt(
+    sessionId: string,
+    message: string,
+    attachments: MessageAttachment[] | undefined,
+    fromUser: boolean,
+  ): Promise<string> {
+    const session = db.reads.getSession(sessionId)
+    const workspace = session && db.reads.getWorkspace(session.workspaceId)
+    const repo = workspace && db.reads.getRepo(workspace.repoId)
+    if (!workspace || !repo) return message
+    const context = await workspaceContext(db, workspace, repo)
+    return enrichMessage({
+      message,
+      first: false,
+      workspace: context,
+      attachments,
+      template: artifactTemplate,
+      ...(fromUser && mentionsIn(workspace.id)),
+    })
+  }
+
+  /**
+   * What fetches the things a message mentions from extensions: for the user's own messages.
+   * An agent's or an extension's doesn't make an extension fetch anything.
+   */
+  const mentionsIn = (workspaceId: string) => ({
+    extensionMention:
+      extensionMention &&
+      ((mention: ExtensionMention, typed?: boolean) =>
+        extensionMention(workspaceId, mention, typed)),
+    typedMentions: typedMentions && ((text: string) => typedMentions(workspaceId, text)),
+  })
+
+  /** Records a queued message's new text or place (a later `queued` event with its id). */
+  async function requeue(
+    sessionId: string,
+    message: {
+      id: string
+      message: string
+      model?: string
+      effort?: EffortLevel
+      planMode?: boolean
+      attachments?: MessageAttachment[]
+      senderSessionId?: string
+      senderExtension?: string
+    },
+    position: number,
+  ) {
+    const { id, model, effort, planMode, attachments, senderSessionId, senderExtension } = message
+    await append(sessionId, [
+      {
+        type: 'userMessage',
+        eventId: randomUUID(),
+        id,
+        message: message.message,
+        state: 'queued',
+        position,
+        ...(model && { model }),
+        ...(effort && { effort }),
+        ...(planMode && { planMode }),
+        ...(attachments && { attachments }),
+        ...(senderSessionId && { senderSessionId }),
+        ...(senderExtension && { senderExtension }),
+      },
+    ])
+  }
+
+  /**
+   * After a turn ends: sends the first queued message that isn't held, as
+   * a new turn. An end that isn't the latest turn's is stale and ignored, so one ending never
+   * sends twice; a turn the user stopped sends nothing, and neither does a paused queue. If a
+   * message can't be sent it stays queued and the next one is tried.
+   */
+  function drain(sessionId: string, endedTurnId?: string): Promise<boolean> {
+    // One at a time per session, so two drains can't both send the same message.
+    const previous = draining.get(sessionId) ?? Promise.resolve(false)
+    const next = previous.catch(() => false).then(() => drainNow(sessionId, endedTurnId))
+    draining.set(sessionId, next)
+    return next
+  }
+
+  async function drainNow(sessionId: string, endedTurnId?: string): Promise<boolean> {
+    if (rewinding.has(sessionId)) return false
+    if (endedTurnId !== undefined && latestTurn.get(sessionId) !== endedTurnId) return false
+    if (endedTurnId !== undefined && stopped.delete(endedTurnId)) return false
+    const session = db.reads.getSession(sessionId)
+    if (!session || session.queuePaused || isBusy(session.status)) return false
+    // A closed chat's queue waits for it to be opened again.
+    if (session.closedAt !== null) return false
+    if (db.reads.getWorkspace(session.workspaceId)?.state !== 'ready') return false
+    for (const next of pendingMessages(log.read(sessionId))) {
+      if (held.has(next.id)) continue
+      try {
+        await service.send(
+          sessionId,
+          {
+            message: next.message,
+            model: next.model,
+            effort: next.effort,
+            planMode: next.planMode,
+            attachments: next.attachments,
+            senderSessionId: next.senderSessionId,
+            senderExtension: next.senderExtension,
+          },
+          next.id,
+        )
+        return true
+      } catch (error) {
+        console.error(`[sessions] couldn’t send queued message ${next.id}:`, error)
+      }
+    }
+    return false
+  }
+
+  /** Runs `send` after the session's earlier sends have finished. */
+  function inTurn<T>(sessionId: string, send: () => Promise<T>): Promise<T> {
+    const previous = sending.get(sessionId) ?? Promise.resolve()
+    const next = previous.catch(() => {}).then(send)
+    sending.set(sessionId, next)
+    return next
+  }
+
+  const service = {
+    /** A workspace's chats, oldest first, closed ones among them. */
+    list(workspaceId: string): Session[] {
+      return db.reads.listSessions(workspaceId).map(toSession)
+    },
+
+    /**
+     * Closes a chat: its agent stops and its tab goes, with its messages kept. With
+     * `discard`, a chat nothing was said in is removed altogether.
+     */
+    async close(sessionId: string, { discard = false }: { discard?: boolean } = {}) {
+      const session = db.reads.getSession(sessionId)
+      if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
+      requireUnarchived(session.workspaceId)
+      if (rewinding.has(sessionId)) {
+        throw new ProtocolError('invalid_input', 'The chat is being rewound. Try again shortly.')
+      }
+      await dropRunner(sessionId)
+      const status = db.reads.getSession(sessionId)?.status
+      if (status && isBusy(status)) await setStatus(sessionId, 'idle')
+      if (discard && log.read(sessionId, { includeReverted: true }).length === 0) {
+        await db.write('deleteSession', { id: sessionId })
+        return
+      }
+      await db.write('updateSession', { id: sessionId, closedAt: Date.now(), unread: false })
+    },
+
+    async reopen(sessionId: string) {
+      const session = db.reads.getSession(sessionId)
+      if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
+      requireUnarchived(session.workspaceId)
+      await reopenIfClosed(session)
+    },
+
+    async markViewed(sessionId: string) {
+      if (db.reads.getSession(sessionId)?.unread) {
+        await db.write('updateSession', { id: sessionId, unread: false })
+      }
+    },
+
+    async create(
+      workspaceId: string,
+      { id, title, model }: { id?: string; title?: string; model?: string } = {},
+    ): Promise<Session> {
+      if (!db.reads.getWorkspace(workspaceId)) {
+        throw new ProtocolError('not_found', 'That workspace no longer exists.')
+      }
+      requireUnarchived(workspaceId)
+      return toSession(
+        await db.write('createSession', {
+          workspaceId,
+          agentType: 'claude',
+          ...(id && { id }),
+          ...(title && { title }),
+          ...(model && { model }),
+        }),
+      )
+    },
+
+    /**
+     * Sends a message. Idle, it starts a turn; while a turn runs it queues or steers (`mode`,
+     * or the "Follow-up behavior" setting).
+     */
+    async send(
+      sessionId: string,
+      {
+        message,
+        model,
+        effort,
+        mode,
+        planMode,
+        attachments,
+        id,
+        senderSessionId,
+        senderExtension,
+      }: {
+        message: string
+        model?: string
+        effort?: EffortLevel
+        mode?: FollowUpMode
+        planMode?: boolean
+        attachments?: MessageAttachment[]
+        /** The message's id, chosen by the caller (an agent's SendSessionMessage). */
+        id?: string
+        /** Another agent's session sent it. */
+        senderSessionId?: string
+        /** An extension sent it: its package name. */
+        senderExtension?: string
+      },
+      /** A queued message being sent now: its `sent` event shares the queued one's id. */
+      queuedId?: string,
+    ): Promise<{ userMessageId: string; turnId?: string; state: 'sent' | 'queued' }> {
+      // One at a time: fetching what a message mentions takes a while, and another sent
+      // meanwhile must find this one's turn running.
+      return inTurn(sessionId, async () => {
+        const session = db.reads.getSession(sessionId)
+        if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
+        if (rewinding.has(sessionId) || restoring.has(session.workspaceId)) {
+          throw new ProtocolError(
+            'invalid_input',
+            'Files are being put back. Try again in a moment.',
+          )
+        }
+        requireUnarchived(session.workspaceId)
+        await reopenIfClosed(session)
+        // Still being set up: it waits for setup, like the workspace's first message.
+        const setup = db.reads.getWorkspace(session.workspaceId)?.state
+        if (!queuedId && (setup === 'initializing' || setup === 'setting_up')) {
+          const queued = await service.queue(sessionId, {
+            message,
+            model,
+            effort,
+            planMode,
+            attachments,
+            id,
+            senderSessionId,
+            senderExtension,
+          })
+          return { ...queued, state: 'queued' }
+        }
+        if (isBusy(session.status) && !queuedId) {
+          const setting = db.reads.getSetting(FOLLOW_UP_SETTING)?.value
+          const chosen = mode ?? (setting === 'steer' ? 'steer' : 'queue')
+          if (chosen === 'steer') {
+            const steered = await service.steer(
+              sessionId,
+              { message, model, effort, attachments, senderSessionId, senderExtension },
+              id,
+            )
+            if (steered) return { ...steered, state: 'sent' }
+          }
+          // Waits for the turn to end, behind anything queued before it.
+          const queued = await service.queue(sessionId, {
+            message,
+            model,
+            effort,
+            planMode,
+            attachments,
+            id,
+            senderSessionId,
+            senderExtension,
+          })
+          // The turn may have ended (and drained an empty queue) while this was stored.
+          void drain(sessionId).catch(() => {})
+          return { ...queued, state: 'queued' }
+        }
+        const workspace = db.reads.getWorkspace(session.workspaceId)
+        if (workspace?.state !== 'ready') {
+          throw new ProtocolError('invalid_input', 'The workspace isn’t ready yet.')
+        }
+        const repo = db.reads.getRepo(workspace.repoId)
+        if (!repo) throw new ProtocolError('not_found', 'That repository no longer exists.')
+        // The agent sees the message with its context; the log keeps it as typed.
+        const first = !log
+          .read(sessionId)
+          .some((event) => event.type === 'userMessage' && event.state === 'sent')
+        const preferences = db.reads.getSetting(GENERAL_PROMPT_SETTING)?.value
+        const prompt = await enrichMessage({
+          message,
+          first,
+          workspace: await workspaceContext(db, workspace, repo),
+          preferences: typeof preferences === 'string' ? preferences : undefined,
+          attachments,
+          revertedFiles: revertedSinceLastMessage(log.read(sessionId)),
+          template: artifactTemplate,
+          ...(!senderSessionId && !senderExtension && mentionsIn(workspace.id)),
+        })
+        // A turn that just ended finishes first (a queued message can be promoted meanwhile).
+        await ending.get(sessionId)
+        // Starts the agent first: if it can't run, the message isn't stored.
+        const runner = await runnerFor(session)
+        const turnId = randomUUID()
+        const userMessageId = queuedId ?? id ?? randomUUID()
+        latestTurn.set(sessionId, turnId)
+        held.delete(userMessageId)
+        await append(sessionId, [
+          {
+            type: 'userMessage',
+            eventId: randomUUID(),
+            id: userMessageId,
+            message,
+            state: 'sent',
+            turnId,
+            ...(model && { model }),
+            ...(effort && { effort }),
+            ...(planMode && { planMode }),
+            ...(attachments && { attachments }),
+            ...(senderSessionId && { senderSessionId }),
+            ...(senderExtension && { senderExtension }),
+          },
+        ])
+        await setStatus(sessionId, 'running')
+        // The user is here, so this activity is seen.
+        const now = Date.now()
+        await db.write('updateWorkspace', {
+          id: workspace.id,
+          lastActivityAt: now,
+          lastViewedAt: now,
+        })
+        // The session shows the model its latest turn asked for.
+        if (model && model !== session.model)
+          await db.write('updateSession', { id: sessionId, model })
+        // The turn starts now; its tools wait for the checkpoint before changing anything.
+        let writesAllowed: Promise<void> | undefined
+        if (checkpoint) {
+          writesAllowed = takeCheckpoint(sessionId, workspace, turnId, 'start')
+          startCheckpoints.set(turnId, writesAllowed)
+        }
+        runner.send({ turnId, userMessageId, prompt, model, effort, planMode, writesAllowed })
+        if (first) {
+          onFirstMessage?.({ session, workspace, repo, message: displayMessage(message) })
+        }
+        return { userMessageId, turnId, state: 'sent' }
+      })
+    },
+
+    /**
+     * Adds a message to the running turn; it's stored as `sent` in
+     * that turn. Undefined when no turn is running: the caller starts or queues one instead.
+     */
+    async steer(
+      sessionId: string,
+      {
+        message,
+        model,
+        effort,
+        attachments,
+        senderSessionId,
+        senderExtension,
+      }: {
+        message: string
+        model?: string
+        effort?: EffortLevel
+        attachments?: MessageAttachment[]
+        senderSessionId?: string
+        senderExtension?: string
+      },
+      id: string = randomUUID(),
+    ): Promise<{ userMessageId: string; turnId: string } | undefined> {
+      const runner = await runners.get(sessionId)?.catch(() => undefined)
+      const fromUser = !senderSessionId && !senderExtension
+      // Files and mentions need naming; anything else goes in as typed.
+      const workspaceId = db.reads.getSession(sessionId)?.workspaceId ?? ''
+      const mentions =
+        message.includes('⟦') ||
+        (fromUser && !!(await typedMentions?.(workspaceId, message))?.length)
+      const prompt =
+        attachments || mentions
+          ? await steeredPrompt(sessionId, message, attachments, fromUser)
+          : message
+      const turnId = runner?.steer({ userMessageId: id, prompt })
+      if (!turnId) return undefined
+      held.delete(id)
+      await append(sessionId, [
+        {
+          type: 'userMessage',
+          eventId: randomUUID(),
+          id,
+          message,
+          state: 'sent',
+          turnId,
+          steered: true,
+          ...(model && { model }),
+          ...(effort && { effort }),
+          ...(attachments && { attachments }),
+          ...(senderSessionId && { senderSessionId }),
+          ...(senderExtension && { senderExtension }),
+        },
+      ])
+      return { userMessageId: id, turnId }
+    },
+
+    async editQueued(sessionId: string, id: string, text: string) {
+      const { message } = queuedMessage(sessionId, id)
+      // Rewritten by the user, it's theirs.
+      const { senderSessionId: _s, senderExtension: _e, ...rest } = message
+      await requeue(sessionId, { ...rest, message: text }, message.position)
+    },
+
+    async moveQueued(sessionId: string, id: string, before: string | undefined) {
+      const { queue, message } = queuedMessage(sessionId, id)
+      await requeue(sessionId, message, queuePosition(queue, id, before))
+    },
+
+    async cancelQueued(sessionId: string, id: string) {
+      const { message } = queuedMessage(sessionId, id)
+      held.delete(id)
+      await append(sessionId, [
+        {
+          type: 'userMessage',
+          eventId: randomUUID(),
+          id,
+          message: message.message,
+          state: 'cancelled',
+        },
+      ])
+      await unpauseEmptyQueue(sessionId)
+    },
+
+    /**
+     * Rewinds to just before a message that started a turn: stops the agent,
+     * puts the files back if asked (saving them first), and reverts the message and all after
+     * it. The next message carries the conversation on from there.
+     */
+    async rewind(
+      sessionId: string,
+      userMessageId: string,
+      { resetFiles }: { resetFiles: boolean },
+    ): Promise<{ message: string; attachments?: MessageAttachment[] }> {
+      const session = db.reads.getSession(sessionId)
+      if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
+      requireUnarchived(session.workspaceId)
+      // Checked before anything is stopped.
+      if (resetFiles) await requireWorkspaceGitIdle(session.workspaceId, 'resetting its files')
+      const events = log.read(sessionId)
+      const target = events.find(
+        (e) => e.type === 'userMessage' && e.state === 'sent' && e.id === userMessageId,
+      )
+      if (target?.type !== 'userMessage' || !target.turnId || target.steered) {
+        throw new ProtocolError('invalid_input', 'The chat can’t be rewound to that message.')
+      }
+      if (rewinding.has(sessionId)) {
+        throw new ProtocolError('invalid_input', 'The chat is already being rewound.')
+      }
+      const start = events.find(
+        (e) =>
+          e.type === 'checkpointCreated' &&
+          e.turnId === target.turnId &&
+          e.checkpointType === 'start',
+      )
+      const checkpointId = start?.type === 'checkpointCreated' ? start.checkpointId : undefined
+      if (resetFiles && !checkpointId) {
+        throw new ProtocolError(
+          'invalid_input',
+          'The files from before that message weren’t saved. Rewind without resetting files.',
+        )
+      }
+      if (resetFiles) requireQuietWorkspace(session.workspaceId, sessionId)
+      rewinding.add(sessionId)
+      if (resetFiles) restoring.add(session.workspaceId)
+      try {
+        await dropRunner(sessionId)
+        if (resetFiles && checkpointId) {
+          const checkouts = checkoutsIn(session.workspaceId)
+          // All are there before any is changed.
+          for (const checkout of checkouts) {
+            await checkpointTree(checkout.path, checkpointId).catch((error) => {
+              if (!(error instanceof CheckpointError)) throw error
+              throw new ProtocolError(
+                'invalid_input',
+                about(checkout, `The files couldn’t be put back. ${error.message}`),
+              )
+            })
+          }
+          await changeFiles(session, 'rewind', checkouts, (checkout) =>
+            restoreCheckpoint(checkout.path, checkpointId),
+          )
+        }
+        // The message, everything after it, and the messages that were queued among those.
+        const all = log.read(sessionId)
+        const after = all.filter((e) => e.sessionIndex >= target.sessionIndex)
+        const messages = new Set(after.flatMap((e) => (e.type === 'userMessage' ? [e.id] : [])))
+        const indexes = all
+          .filter(
+            (e) =>
+              e.sessionIndex >= target.sessionIndex ||
+              (e.type === 'userMessage' && messages.has(e.id)),
+          )
+          .map((e) => e.sessionIndex)
+        const { revertedAt } = await db.write('revertSessionEvents', { sessionId, indexes })
+        publish(sessionId, {
+          kind: 'reverted',
+          events: indexes.map((sessionIndex) => ({ sessionIndex, revertedAt })),
+        })
+        await setStatus(sessionId, 'idle')
+        return {
+          message: target.message,
+          ...(target.attachments && { attachments: target.attachments }),
+        }
+      } finally {
+        rewinding.delete(sessionId)
+        restoring.delete(session.workspaceId)
+      }
+    },
+
+    /**
+     * Puts one file back as it was before a turn changed it, saving the
+     * files first, and records it so the agent hears with the next message.
+     */
+    async undoFileChanges(sessionId: string, turnId: string, path: string) {
+      const session = db.reads.getSession(sessionId)
+      if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
+      const checkpoints = log
+        .read(sessionId)
+        .flatMap((e) => (e.type === 'checkpointCreated' && e.turnId === turnId ? [e] : []))
+      const start = checkpoints.find((e) => e.checkpointType === 'start')?.checkpointId
+      const change = checkpoints
+        .find((e) => e.checkpointType === 'end')
+        ?.diff?.find((file) => file.path === path)
+      if (!start || !change) {
+        throw new ProtocolError('invalid_input', 'That turn’s change to the file wasn’t saved.')
+      }
+      await requireWorkspaceGitIdle(session.workspaceId, 'undoing changes')
+      requireQuietWorkspace(session.workspaceId)
+      restoring.add(session.workspaceId)
+      try {
+        const checkouts = checkoutsIn(session.workspaceId)
+        const found = requireCheckout(checkouts, path)
+        const old = change.oldPath && requireCheckout(checkouts, change.oldPath).path
+        const paths = old ? [found.path, old] : [found.path]
+        await changeFiles(session, 'undo', [found.checkout], (checkout) =>
+          restorePaths(checkout.path, start, paths),
+        )
+        const reverted: FileReverted = {
+          type: 'system',
+          subtype: FILE_REVERTED_SUBTYPE,
+          path,
+          reverted_turn_id: turnId,
+        }
+        await append(sessionId, [
+          { type: 'agent', eventId: randomUUID(), rawPayload: { ...reverted } },
+        ])
+      } finally {
+        restoring.delete(session.workspaceId)
+      }
+    },
+
+    /** The user's answer to a pending approval, plan or question. */
+    resolveApproval(sessionId: string, requestId: string, response: ApprovalResponse) {
+      const entry = approvals.get(sessionId)?.get(requestId)
+      if (!entry) throw new ProtocolError('invalid_input', 'That request is no longer pending.')
+      if (entry.request.kind !== response.kind) {
+        throw new ProtocolError(
+          'invalid_input',
+          `That request needs a ${entry.request.kind} answer.`,
+        )
+      }
+      entry.answer(response)
+    },
+
+    /** Promotes a queued message: steers it into the running turn, or sends it now. */
+    async steerQueued(sessionId: string, id: string): Promise<{ turnId: string }> {
+      const { message } = queuedMessage(sessionId, id)
+      const steered = await service.steer(sessionId, message, id)
+      const turnId = steered?.turnId ?? (await service.send(sessionId, message, id)).turnId
+      await unpauseEmptyQueue(sessionId)
+      return { turnId: turnId ?? '' }
+    },
+
+    async pauseQueue(sessionId: string, paused: boolean) {
+      const session = db.reads.getSession(sessionId)
+      if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
+      requireUnarchived(session.workspaceId)
+      if (paused && pendingMessages(log.read(sessionId)).length === 0) return
+      await setQueuePaused(sessionId, paused)
+      if (!paused) await drain(sessionId)
+    },
+
+    /** Holds a queued message while it's edited; releasing it sends it if nothing runs. */
+    async holdQueued(sessionId: string, id: string, hold: boolean) {
+      queuedMessage(sessionId, id)
+      if (hold) held.add(id)
+      else {
+        held.delete(id)
+        await drain(sessionId)
+      }
+    },
+
+    /**
+     * Stores a message to send later (a new workspace's first message, sent once setup ends).
+     * It shows as queued until `sendQueued` sends it.
+     */
+    async queue(
+      sessionId: string,
+      {
+        message,
+        model,
+        effort,
+        planMode,
+        attachments,
+        id,
+        senderSessionId,
+        senderExtension,
+      }: {
+        message: string
+        model?: string
+        effort?: EffortLevel
+        planMode?: boolean
+        attachments?: MessageAttachment[]
+        id?: string
+        senderSessionId?: string
+        senderExtension?: string
+      },
+    ): Promise<{ userMessageId: string }> {
+      const session = db.reads.getSession(sessionId)
+      if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
+      requireUnarchived(session.workspaceId)
+      await reopenIfClosed(session)
+      const userMessageId = id ?? randomUUID()
+      await append(sessionId, [
+        {
+          type: 'userMessage',
+          eventId: randomUUID(),
+          id: userMessageId,
+          message,
+          state: 'queued',
+          ...(model && { model }),
+          ...(effort && { effort }),
+          ...(planMode && { planMode }),
+          ...(attachments && { attachments }),
+          ...(senderSessionId && { senderSessionId }),
+          ...(senderExtension && { senderExtension }),
+        },
+      ])
+      return { userMessageId }
+    },
+
+    /**
+     * Sends each idle session's oldest queued message in a workspace that is now ready. Returns
+     * how many were sent; one that can't be sent (no agent) stays queued.
+     */
+    async sendQueued(workspaceId: string): Promise<number> {
+      let sent = 0
+      for (const session of db.reads.listSessions(workspaceId)) {
+        if (await drain(session.id)) sent++
+      }
+      return sent
+    },
+
+    /** Stops the running turn; anything queued then waits until the user sends it. */
+    async interrupt(sessionId: string) {
+      const turnId = latestTurn.get(sessionId)
+      const status = db.reads.getSession(sessionId)?.status
+      if (turnId && status && isBusy(status)) stopped.add(turnId)
+      // Pending approvals are abandoned on cancel.
+      abandonApprovals(sessionId)
+      await (await runners.get(sessionId))?.interrupt()
+    },
+
+    /**
+     * Stored events after `afterIndex`, then each new one, and status changes: one place to
+     * replay and stream, so a subscriber sees no gap and no repeat.
+     */
+    subscribe(
+      sessionId: string,
+      afterIndex: number,
+      listener: (item: SessionStreamItem) => void,
+    ): () => void {
+      const session = db.reads.getSession(sessionId)
+      if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
+      let last = afterIndex
+      const deliver = (item: SessionStreamItem) => {
+        if (item.kind === 'event') {
+          if (item.event.sessionIndex <= last) return
+          last = item.event.sessionIndex
+        }
+        listener(item)
+      }
+      // Listen first, so nothing stored during the replay is missed; `deliver` drops repeats.
+      const listeners = subscribers.get(sessionId) ?? new Set()
+      subscribers.set(sessionId, listeners)
+      listeners.add(deliver)
+      listener({ kind: 'status', status: session.status })
+      listener({ kind: 'approvals', pending: pendingApprovals(sessionId) })
+      listener({ kind: 'queue', paused: session.queuePaused })
+      // What the subscriber already holds may have been reverted since.
+      const reverted = log
+        .read(sessionId, { includeReverted: true })
+        .flatMap(({ sessionIndex, revertedAt }) =>
+          revertedAt !== null && sessionIndex <= afterIndex ? [{ sessionIndex, revertedAt }] : [],
+        )
+      if (reverted.length > 0) listener({ kind: 'reverted', events: reverted })
+      for (const event of log.read(sessionId, {
+        fromIndex: afterIndex + 1,
+        includeReverted: true,
+      })) {
+        deliver({ kind: 'event', event: event as StoredSessionEvent })
+      }
+      return () => listeners.delete(deliver)
+    },
+
+    /**
+     * After a restart no runner is alive: a turn left running is ended with an error result,
+     * and the session goes back to idle.
+     */
+    async recoverInterrupted(): Promise<number> {
+      const interrupted = db.reads.sessionsWithStatus(['running', 'waiting_for_user'])
+      for (const session of interrupted) {
+        const turn = runningTurn(log.turns(session.id))
+        if (turn) {
+          await append(session.id, [
+            {
+              type: 'agent',
+              eventId: randomUUID(),
+              turnId: turn.turnId,
+              userMessageId: turn.userMessageId,
+              rawPayload: {
+                type: 'result',
+                subtype: 'error_during_execution',
+                is_error: true,
+                errors: [BACKEND_RESTARTED],
+                batonstand_runner_error: true,
+              },
+            },
+          ])
+        }
+        await setStatus(session.id, 'idle')
+      }
+      return interrupted.length
+    },
+
+    /**
+     * The files the chat's messages hold: those sent or waiting, and those a rewind took back
+     * (they're offered again). A cancelled message holds none.
+     */
+    attachmentPaths(sessionId: string): string[] {
+      const latest = new Map<string, readonly MessageAttachment[]>()
+      for (const event of log.read(sessionId, { includeReverted: true })) {
+        if (event.type !== 'userMessage') continue
+        latest.set(event.id, event.state === 'cancelled' ? [] : (event.attachments ?? []))
+      }
+      return [...latest.values()].flat().map((attachment) => attachment.path)
+    },
+
+    /** Whether any chat in the workspace is working. */
+    workspaceBusy(workspaceId: string): boolean {
+      return db.reads.listSessions(workspaceId).some((session) => isBusy(session.status))
+    },
+
+    /** Stops every agent in the workspace (it's being archived); queued messages stay. */
+    async stopWorkspace(workspaceId: string): Promise<void> {
+      if (restoring.has(workspaceId)) {
+        throw new ProtocolError('invalid_input', 'Files are being put back. Try again shortly.')
+      }
+      for (const session of db.reads.listSessions(workspaceId)) {
+        await dropRunner(session.id)
+        const status = db.reads.getSession(session.id)?.status
+        if (status && isBusy(status)) await setStatus(session.id, 'idle')
+      }
+    },
+
+    /** Runners start again before their next turn, for a sign-in change. */
+    refreshRunners(): void {
+      for (const sessionId of runners.keys()) stale.add(sessionId)
+    },
+
+    /** Ends every harness process (the backend is stopping). */
+    async closeAll(): Promise<void> {
+      closing = true
+      for (const runner of runners.values()) (await runner.catch(() => undefined))?.close()
+      runners.clear()
+    },
+  }
+  return service
+}
+
+export type SessionService = ReturnType<typeof createSessionService>

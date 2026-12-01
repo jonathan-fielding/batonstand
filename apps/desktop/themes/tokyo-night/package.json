@@ -1,0 +1,24 @@
+{
+  "name": "@batonstand/theme-tokyo-night",
+  "version": "1.0.0",
+  "description": "Tokyo Night for Batonstand",
+  "license": "MIT",
+  "private": true,
+  "keywords": [
+    "batonstand-plugin"
+  ],
+  "engines": {
+    "batonstand": "^1.0.0"
+  },
+  "batonstand": {
+    "kind": "theme",
+    "themes": [
+      {
+        "id": "tokyo-night",
+        "label": "Tokyo Night",
+        "appearance": "dark",
+        "tokens": "./tokyo-night.json"
+      }
+    ]
+  }
+}

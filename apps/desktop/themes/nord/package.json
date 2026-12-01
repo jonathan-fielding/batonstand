@@ -1,0 +1,24 @@
+{
+  "name": "@batonstand/theme-nord",
+  "version": "1.0.0",
+  "description": "Nord for Batonstand",
+  "license": "MIT",
+  "private": true,
+  "keywords": [
+    "batonstand-plugin"
+  ],
+  "engines": {
+    "batonstand": "^1.0.0"
+  },
+  "batonstand": {
+    "kind": "theme",
+    "themes": [
+      {
+        "id": "nord",
+        "label": "Nord",
+        "appearance": "dark",
+        "tokens": "./nord.json"
+      }
+    ]
+  }
+}

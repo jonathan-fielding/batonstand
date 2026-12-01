@@ -1,0 +1,59 @@
+name: Publish plugins
+
+# Publishes the packages in themes/ and plugins/ whose versions npm doesn't have, with
+# provenance. A normal
+# run stages them through npm's trusted publishing (no token), and a maintainer approves each on
+# npm. A package's first release needs the NPM_TOKEN secret instead. Steps: plugins/README.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      first_release:
+        description: Publish at once with the NPM_TOKEN secret (for packages npm doesn't have yet)
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: ["themes/**", "plugins/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-plugins
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # npm gives provenance only to what a public repository builds, so nothing goes before then.
+    if: github.event.repository.private == false && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Signs the provenance, and signs in to npm as the trusted publisher.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      # Neither the checks nor the builds need native modules built: no install scripts run here.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Check each package installs as the app would
+        run: pnpm plugins:check
+      # Staged publishing needs npm 11.15 or later.
+      - run: npm install --global npm@12.2.3
+      - name: Sign in with the token (first release only)
+        if: inputs.first_release
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "::error::Add the NPM_TOKEN secret first (plugins/README.md)"
+            exit 1
+          fi
+          npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"
+      - name: Publish
+        run: node scripts/publish-plugins.mjs ${{ inputs.first_release && '--direct' || '' }}

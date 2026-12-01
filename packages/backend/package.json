@@ -1,0 +1,45 @@
+{
+  "name": "@batonstand/backend",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    "./artifact-templates": "./src/artifacts/built-in.ts",
+    "./fake-github": "./src/github/fake-github.ts",
+    "./fake-mcp": "./src/mcp/fake-server.ts",
+    "./fake-npm": "./src/plugins/fake-registry.ts"
+  },
+  "scripts": {
+    "postinstall": "node scripts/fix-node-pty.mjs",
+    "typecheck": "tsc -b",
+    "test": "vitest run --passWithNoTests",
+    "clean": "rm -rf dist *.tsbuildinfo",
+    "db:generate": "drizzle-kit generate"
+  },
+  "dependencies": {
+    "@batonstand/agent-claude": "workspace:*",
+    "@batonstand/extension-api": "workspace:*",
+    "@batonstand/logger": "workspace:*",
+    "@batonstand/protocol": "workspace:*",
+    "@batonstand/theme-schema": "workspace:*",
+    "@parcel/watcher": "2.6.0",
+    "@sigstore/bundle": "5.0.1",
+    "@sigstore/core": "4.0.2",
+    "@sigstore/protobuf-specs": "0.5.2",
+    "@sigstore/verify": "4.1.4",
+    "@xterm/addon-serialize": "0.14.0",
+    "@xterm/headless": "6.0.0",
+    "better-sqlite3": "13.2.0",
+    "drizzle-orm": "0.45.4",
+    "fuzzysort": "4.0.2",
+    "node-pty": "1.1.0",
+    "semver": "7.8.6",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0",
+    "@types/semver": "7.8.0",
+    "drizzle-kit": "0.31.11"
+  }
+}

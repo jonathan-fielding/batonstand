@@ -1,0 +1,1 @@
+ALTER TABLE `repos` ADD `archive_on_merge` integer;

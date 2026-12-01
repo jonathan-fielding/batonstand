@@ -1,0 +1,313 @@
+{
+  "description": "Status of an open pull request in cli/cli, with checks and review threads",
+  "recorded": "2026-11-29",
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/graphql",
+        "body": {
+          "query": "query ($o0: String!, $n0: String!, $p0: Int!) {\n  pr0: repository(owner: $o0, name: $n0) {\n    pullRequest(number: $p0) {\n      id\n      number\n      title\n      state\n      isDraft\n      url\n      headRefName\n      baseRefName\n      headRefOid\n      mergeable\n      mergeStateStatus\n      reviewDecision\n      autoMergeRequest { enabledAt }\n      mergeQueueEntry { state }\n      reviewThreads(first: 100) {\n        nodes {\n          id\n          isResolved\n          isOutdated\n          path\n          diffSide\n          startLine\n          line\n          originalLine\n          comments(first: 30) {\n            totalCount\n            nodes { id author { login } body createdAt url }\n          }\n        }\n      }\n      commits(last: 1) {\n        nodes {\n          commit {\n            statusCheckRollup {\n              state\n              contexts(first: 100) {\n                nodes {\n                  __typename\n                  ... on CheckRun { name status conclusion detailsUrl }\n                  ... on StatusContext { context state targetUrl }\n                }\n              }\n            }\n          }\n        }\n      }\n    }\n  }\n}",
+          "variables": {
+            "o0": "cli",
+            "n0": "cli",
+            "p0": 15178
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-ratelimit-limit": "5000",
+          "x-ratelimit-remaining": "4968",
+          "x-ratelimit-reset": "1795973316",
+          "x-ratelimit-resource": "graphql",
+          "x-ratelimit-used": "32"
+        },
+        "body": {
+          "data": {
+            "pr0": {
+              "pullRequest": {
+                "id": "PR_kwDODKw3uc8AAAABSWDR8w",
+                "number": 15178,
+                "title": "Report credential storage failures during token refresh",
+                "state": "OPEN",
+                "isDraft": false,
+                "url": "https://github.com/cli/cli/pull/15178",
+                "headRefName": "babakks/refresh-storage-errors",
+                "baseRefName": "trunk",
+                "headRefOid": "a25c62c7829eea8e59ef4216741e1edf707298be",
+                "mergeable": "MERGEABLE",
+                "mergeStateStatus": "BLOCKED",
+                "reviewDecision": "REVIEW_REQUIRED",
+                "autoMergeRequest": null,
+                "mergeQueueEntry": null,
+                "reviewThreads": {
+                  "nodes": [
+                    {
+                      "id": "PRRT_kwDODKw3uc68xBi5",
+                      "isResolved": true,
+                      "isOutdated": false,
+                      "path": "internal/config/refreshable.go",
+                      "diffSide": "RIGHT",
+                      "startLine": 558,
+                      "line": 558,
+                      "originalLine": 558,
+                      "comments": {
+                        "totalCount": 2,
+                        "nodes": [
+                          {
+                            "id": "PRRC_kwDODKw3uc8AAAABGUYtKw",
+                            "author": {
+                              "login": "reviewer-1"
+                            },
+                            "body": "A review comment on internal/config/refreshable.go.",
+                            "createdAt": "2026-11-27T11:48:11Z",
+                            "url": "https://github.com/cli/cli/pull/15178#discussion_r4718996779"
+                          },
+                          {
+                            "id": "PRRC_kwDODKw3uc8AAAABGUseow",
+                            "author": {
+                              "login": "reviewer-2"
+                            },
+                            "body": "A reply.",
+                            "createdAt": "2026-11-27T12:21:39Z",
+                            "url": "https://github.com/cli/cli/pull/15178#discussion_r4719320739"
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "id": "PRRT_kwDODKw3uc68xBjN",
+                      "isResolved": true,
+                      "isOutdated": true,
+                      "path": "internal/config/refreshable.go",
+                      "diffSide": "RIGHT",
+                      "startLine": null,
+                      "line": null,
+                      "originalLine": 653,
+                      "comments": {
+                        "totalCount": 2,
+                        "nodes": [
+                          {
+                            "id": "PRRC_kwDODKw3uc8AAAABGUYtUw",
+                            "author": {
+                              "login": "reviewer-1"
+                            },
+                            "body": "A review comment on internal/config/refreshable.go.",
+                            "createdAt": "2026-11-27T11:48:11Z",
+                            "url": "https://github.com/cli/cli/pull/15178#discussion_r4718996819"
+                          },
+                          {
+                            "id": "PRRC_kwDODKw3uc8AAAABGUsdHw",
+                            "author": {
+                              "login": "reviewer-2"
+                            },
+                            "body": "A reply.",
+                            "createdAt": "2026-11-27T12:21:37Z",
+                            "url": "https://github.com/cli/cli/pull/15178#discussion_r4719320351"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                "commits": {
+                  "nodes": [
+                    {
+                      "commit": {
+                        "statusCheckRollup": {
+                          "state": "SUCCESS",
+                          "contexts": {
+                            "nodes": [
+                              {
+                                "__typename": "CheckRun",
+                                "name": "label-external",
+                                "status": "COMPLETED",
+                                "conclusion": "SKIPPED",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45998309860/job/140503297021"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "label-external",
+                                "status": "COMPLETED",
+                                "conclusion": "SKIPPED",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45998772061/job/140504788576"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "CodeQL-Build (go, manual, ./.github/codeql/codeql-config.yml)",
+                                "status": "COMPLETED",
+                                "conclusion": "SUCCESS",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45997977717/job/140502089936"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "lint",
+                                "status": "COMPLETED",
+                                "conclusion": "SUCCESS",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45997977762/job/140502090596"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "build (ubuntu-latest)",
+                                "status": "COMPLETED",
+                                "conclusion": "SUCCESS",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45997977892/job/140502090771"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "CodeQL-Build (actions, none, security-and-quality)",
+                                "status": "COMPLETED",
+                                "conclusion": "SUCCESS",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45997977717/job/140502090228"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "build (windows-latest)",
+                                "status": "COMPLETED",
+                                "conclusion": "SUCCESS",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45997977892/job/140502090842"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "build (macos-latest)",
+                                "status": "COMPLETED",
+                                "conclusion": "SUCCESS",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45997977892/job/140502090604"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "close-from-default-branch",
+                                "status": "COMPLETED",
+                                "conclusion": "SKIPPED",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45998309860/job/140503228531"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "close-from-default-branch",
+                                "status": "COMPLETED",
+                                "conclusion": "SKIPPED",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45998772061/job/140504866719"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "govulncheck",
+                                "status": "COMPLETED",
+                                "conclusion": "SUCCESS",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45997977762/job/140502091056"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "integration-tests (ubuntu-latest)",
+                                "status": "COMPLETED",
+                                "conclusion": "SUCCESS",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45997977892/job/140502090867"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "integration-tests (windows-latest)",
+                                "status": "COMPLETED",
+                                "conclusion": "SUCCESS",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45997977892/job/140502090727"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "integration-tests (macos-latest)",
+                                "status": "COMPLETED",
+                                "conclusion": "SUCCESS",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45997977892/job/140502091027"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "check-requirements / check-requirements",
+                                "status": "COMPLETED",
+                                "conclusion": "SKIPPED",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45998309860/job/140503229224"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "check-requirements / check-requirements",
+                                "status": "COMPLETED",
+                                "conclusion": "SKIPPED",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45998772061/job/140504866348"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "check-requirements / close-unmet-requirements",
+                                "status": "COMPLETED",
+                                "conclusion": "SKIPPED",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45998309860/job/140503228011"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "check-requirements / close-unmet-requirements",
+                                "status": "COMPLETED",
+                                "conclusion": "SKIPPED",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45998772061/job/140504858999"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "close-unmet-requirements",
+                                "status": "COMPLETED",
+                                "conclusion": "SKIPPED",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45998309860/job/140503287339"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "close-unmet-requirements",
+                                "status": "COMPLETED",
+                                "conclusion": "SKIPPED",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45998772061/job/140504789299"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "close-no-help-wanted",
+                                "status": "COMPLETED",
+                                "conclusion": "SKIPPED",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45998309860/job/140503272902"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "close-no-help-wanted",
+                                "status": "COMPLETED",
+                                "conclusion": "SKIPPED",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45998772061/job/140504789341"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "ready-for-review",
+                                "status": "COMPLETED",
+                                "conclusion": "SKIPPED",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45998309860/job/140503229116"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "ready-for-review",
+                                "status": "COMPLETED",
+                                "conclusion": "SKIPPED",
+                                "detailsUrl": "https://github.com/cli/cli/actions/runs/45998772061/job/140504839659"
+                              },
+                              {
+                                "__typename": "CheckRun",
+                                "name": "CodeQL",
+                                "status": "COMPLETED",
+                                "conclusion": "SUCCESS",
+                                "detailsUrl": "https://github.com/cli/cli/runs/140502409938"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

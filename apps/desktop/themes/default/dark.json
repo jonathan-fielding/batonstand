@@ -1,0 +1,43 @@
+{
+  "ui": {
+    "bg": "#16171b",
+    "bg-elevated": "#1e2025",
+    "fg": "#e4e5e9",
+    "fg-muted": "#9a9ca6",
+    "border": "#2d3037",
+    "accent": "#6e9bff",
+    "danger": "#f06a6a",
+    "warning": "#e9b44c",
+    "success": "#4fc47f"
+  },
+  "diff": {
+    "added-bg": "#4fc47f26",
+    "removed-bg": "#f06a6a26",
+    "added-fg": "#4fc47f",
+    "removed-fg": "#f06a6a"
+  },
+  "terminal": {
+    "background": "#16171b",
+    "foreground": "#e4e5e9",
+    "cursor": "#e4e5e9",
+    "ansi": [
+      "#2e3436",
+      "#cc0000",
+      "#4e9a06",
+      "#c4a000",
+      "#3465a4",
+      "#75507b",
+      "#06989a",
+      "#d3d7cf",
+      "#555753",
+      "#ef2929",
+      "#8ae234",
+      "#fce94f",
+      "#729fcf",
+      "#ad7fa8",
+      "#34e2e2",
+      "#eeeeec"
+    ]
+  },
+  "syntax": "./syntax/dark.json"
+}

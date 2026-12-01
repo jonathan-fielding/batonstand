@@ -1,0 +1,75 @@
+# @batonstand/extension-api
+
+The types of Batonstand's extension API, version 1.1.0. Not published yet. An extension that
+uses workspaces, sessions, events, boards, mentions, agent tools or dialogs sets
+`engines.batonstand` to `^1.1.0`.
+
+## A package
+
+```jsonc
+{
+  "name": "@acme/batonstand-hello",
+  "version": "1.0.0",
+  "type": "module",
+  "keywords": ["batonstand-plugin"],
+  "engines": { "batonstand": "^1.0.0" },
+  "batonstand": {
+    "kind": "extension",
+    "main": "./host.js",
+    "ui": "./ui",
+    "activationEvents": ["onStartup"],
+    "permissions": { "network": ["https://api.example.com"], "secrets": true },
+    "contributes": {
+      "pages": [{ "id": "hello", "title": "Hello" }],
+      "sidebar": [{ "page": "hello" }],
+      "commands": [{ "id": "greet", "title": "Hello: Greet" }],
+      "settings": { "name": { "type": "string", "default": "you" } }
+    }
+  }
+}
+```
+
+- Ship the package bundled: `dependencies` are refused. While developing, load its folder with
+  **Settings → Plugins → Load from folder**, and press **Reload** after a change.
+- A dialog field's `type` is `text`, `password`, `multiline` or `select`.
+- The extension starts when one of its commands is run or its pages opened, or with the app if it
+  lists `onStartup`.
+- `chosenAddresses: true` lets it call `ctx.http.requestAccess(address)`: the app asks the user
+  to allow that origin (https, or http on this Mac), for an address `network` can't name.
+- Permissions: `network` (addresses), `chosenAddresses`, `secrets`, `workspaces` (`read`, `create`, `update`),
+  `sessions` (`create`, `send`), `events` (their names), `workspaceContext` and `agentTools`.
+- A page listed in `contributes.boards` (`{ "id": "<page id>", "provider": "<name>" }`) is drawn
+  by the app from `ctx.boards.registerProvider`, and needs no `ui`.
+- `contributes.mentions` (`{ "trigger": "#", "provider": "<name>" }`) makes `#` in a message
+  search `ctx.mentions.registerProvider`; it needs `workspaceContext`. What a mention points
+  at is fetched only for messages the user sends.
+- A mention may have a `pattern`, such as `[A-Z]+-\\d+`: whole words of a message that match
+  it are mentions without being picked, and `resolve` gets the word as its id. Return
+  `undefined` for one you don't have. The user is asked to allow the pattern.
+- `contributes.agentTools` gives agents tools, answered with `ctx.agentTools.register`. Each
+  needs a `name` (30 characters), a `description` for the agent, and, if it takes arguments, an
+  `inputSchema`, JSON Schema with `type: "object"`:
+
+  ```jsonc
+  {
+    "name": "get_issue",
+    "description": "Read a ticket by its key.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "key": { "type": "string" } },
+      "required": ["key"]
+    },
+    "readOnly": true
+  }
+  ```
+
+  Claude knows it as `mcp__ext_<package>_<6 characters>__get_issue`. A tool without
+  `readOnly: true` is asked about before every use. The user sees each tool when installing, so
+  a new one, or one that stops asking, needs approval in an update.
+- The user can turn an extension off in a repository: it's then left out of what you're given,
+  asked to change nothing there, and its mentions and tools aren't offered in its chats.
+- Messages the extension sends are planned by the agent and wait for the user's approval,
+  unless the user turned that off.
+- A page is `ui/index.html`, opened with `?page=<id>`, and loads
+  `<script src="/__baton/bridge.js"></script>` first. It's sandboxed: no network, no forms (use
+  buttons), no `localStorage`, no inline scripts. It asks its extension for what it needs.

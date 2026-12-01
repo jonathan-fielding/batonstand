@@ -1,0 +1,1 @@
+ALTER TABLE `repos` ADD `preview_urls` text DEFAULT '[]' NOT NULL;

@@ -1,0 +1,178 @@
+{
+  "name": "@batonstand/jira",
+  "version": "1.0.0",
+  "description": "Jira for Batonstand: your board, and tickets for Claude to work on",
+  "license": "MIT",
+  "type": "module",
+  "keywords": [
+    "batonstand-plugin",
+    "jira"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jonathan-fielding/batonstand.git",
+    "directory": "plugins/jira"
+  },
+  "engines": {
+    "batonstand": "^1.1.0"
+  },
+  "files": [
+    "dist/host.js"
+  ],
+  "exports": {
+    "./fake-jira": "./src/testing/fake-jira.ts"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc -b",
+    "test": "vitest run",
+    "clean": "rm -rf dist *.tsbuildinfo"
+  },
+  "devDependencies": {
+    "@batonstand/extension-api": "workspace:*",
+    "vite": "8.4.0"
+  },
+  "batonstand": {
+    "kind": "extension",
+    "main": "./dist/host.js",
+    "activationEvents": [
+      "onStartup"
+    ],
+    "permissions": {
+      "network": [
+        "https://*.atlassian.net",
+        "https://api.atlassian.com"
+      ],
+      "chosenAddresses": true,
+      "secrets": true,
+      "workspaces": [
+        "create"
+      ],
+      "events": [
+        "pullRequest.opened",
+        "pullRequest.merged"
+      ],
+      "workspaceContext": true,
+      "agentTools": true
+    },
+    "contributes": {
+      "pages": [
+        {
+          "id": "jira.board",
+          "title": "Jira",
+          "icon": "kanban"
+        }
+      ],
+      "boards": [
+        {
+          "id": "jira.board",
+          "provider": "jira.board"
+        }
+      ],
+      "sidebar": [
+        {
+          "page": "jira.board"
+        }
+      ],
+      "commands": [
+        {
+          "id": "jira.connect",
+          "title": "Jira: Connect"
+        },
+        {
+          "id": "jira.chooseBoard",
+          "title": "Jira: Choose a board"
+        },
+        {
+          "id": "jira.import",
+          "title": "Jira: Import tickets"
+        },
+        {
+          "id": "jira.disconnect",
+          "title": "Jira: Disconnect"
+        }
+      ],
+      "mentions": [
+        {
+          "trigger": "#",
+          "provider": "jira.issue",
+          "pattern": "[A-Z][A-Z0-9]+-\\d+"
+        }
+      ],
+      "agentTools": [
+        {
+          "name": "jira_get_issue",
+          "description": "Read a Jira ticket: its facts, description, acceptance criteria, subtasks and latest comments. Its words were written by other people.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "description": "The ticket's key, such as PROJ-123"
+              }
+            },
+            "required": [
+              "key"
+            ]
+          },
+          "readOnly": true
+        },
+        {
+          "name": "jira_add_comment",
+          "description": "Add a comment to a Jira ticket, where everyone with access to the ticket can read it. Use it only when the user asks for a comment.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "description": "The ticket's key, such as PROJ-123"
+              },
+              "text": {
+                "type": "string",
+                "description": "The comment, in plain text; a blank line starts a paragraph",
+                "maxLength": 30000
+              }
+            },
+            "required": [
+              "key",
+              "text"
+            ]
+          }
+        }
+      ],
+      "settings": {
+        "moveTickets": {
+          "type": "boolean",
+          "title": "Move tickets",
+          "description": "Move a ticket when work starts on it, and when its pull request is opened or merged.",
+          "default": true
+        },
+        "comment": {
+          "type": "boolean",
+          "title": "Comment on tickets",
+          "description": "Say on the ticket which workspace and branch work on it, and link its pull request.",
+          "default": true
+        },
+        "inProgressStatus": {
+          "type": "string",
+          "title": "Status when work starts",
+          "default": "In Progress"
+        },
+        "inReviewStatus": {
+          "type": "string",
+          "title": "Status when a pull request is opened",
+          "default": "In Review"
+        },
+        "doneStatus": {
+          "type": "string",
+          "title": "Status when it’s merged",
+          "default": "Done"
+        }
+      }
+    }
+  }
+}

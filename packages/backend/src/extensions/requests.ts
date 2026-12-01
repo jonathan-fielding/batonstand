@@ -1,0 +1,295 @@
+import {
+  CHOSEN_ADDRESSES,
+  ContributionId,
+  describeZodError,
+  ExtensionDialog,
+  type ExtensionEvent,
+  type ExtensionManifest,
+  grantedNetwork,
+  networkAllows,
+  requestableOrigin,
+  storageKey,
+  WORKSPACE_STATUSES,
+} from '@batonstand/protocol'
+import { z } from 'zod'
+import type { Notices } from '../notices.ts'
+import type { Secrets } from '../secrets.ts'
+import { createRateLimiter } from '../sessions/control-tools.ts'
+import type { ExtensionApp } from './app.ts'
+import { ContextFile, contextDirectory } from './context-files.ts'
+import { guardedFetch, HttpRequestParams } from './http.ts'
+import type { ExtensionStore } from './store.ts'
+
+/**
+ * What an extension asks of the app from its process, each checked against what it was allowed.
+ * This is where permissions are enforced.
+ */
+
+/** Who's asking. */
+export interface Asking {
+  name: string
+  id: string
+  manifest: ExtensionManifest | undefined
+  permissionsGranted: string[]
+}
+
+export interface RequestContext {
+  store: ExtensionStore
+  secrets: Secrets
+  notices?: Notices
+  fetch?: typeof fetch
+  /** The app's workspaces and chats, once it can be asked. */
+  app: () => ExtensionApp | undefined
+  emit: (event: ExtensionEvent) => void
+  /**
+   * Shows a dialog for the extension, its own or the app's about it, and waits for the answer;
+   * null if it was cancelled.
+   */
+  ask: (
+    extension: Asking,
+    dialog: ExtensionDialog,
+    fromApp?: boolean,
+  ) => Promise<Record<string, string> | null>
+}
+
+export const secretName = (id: string, key: string) => `ext.${id}.${key}`
+
+const id = z.string().min(1).max(100)
+const text = z.string().trim().min(1).max(100_000)
+const model = z.string().max(100).optional()
+const title = z.string().trim().min(1).max(200).optional()
+const status = z.enum(WORKSPACE_STATUSES)
+
+const SecretKey = z.object({ key: storageKey.max(100) })
+const KvKey = z.object({ key: z.string().min(1).max(200) })
+const Params = {
+  'secrets.get': SecretKey,
+  'secrets.set': SecretKey.extend({
+    value: z
+      .string()
+      .min(1)
+      .max(64 * 1024),
+  }),
+  'secrets.delete': SecretKey,
+  'kv.get': KvKey,
+  'kv.set': KvKey.extend({ value: z.json() }),
+  'kv.delete': KvKey,
+  'kv.keys': z.object({}),
+  'http.fetch': HttpRequestParams,
+  'http.requestAccess': z.object({ address: z.string().min(1).max(2000) }),
+  'ui.toast': z.object({
+    text: z.string().min(1).max(500),
+    tone: z.enum(['info', 'success', 'warning']).default('info'),
+  }),
+  'ui.openPage': z.object({ page: ContributionId }),
+  'ui.openWorkspace': z.object({ workspaceId: id }),
+  'ui.showDialog': ExtensionDialog,
+  'pages.post': z.object({ page: ContributionId, message: z.json() }),
+  'boards.changed': z.object({ provider: ContributionId }),
+  'repositories.list': z.object({}),
+  'workspaces.list': z.object({
+    repositoryId: id.optional(),
+    statuses: z.array(status).optional(),
+    includeArchived: z.boolean().optional(),
+  }),
+  'workspaces.get': z.object({ ids: z.array(id).max(100) }),
+  'workspaces.create': z.object({
+    repositoryId: id,
+    name: z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$/, 'letters, digits, ".", "_" and "-"')
+      .optional(),
+    branch: z.string().min(1).max(200).optional(),
+    baseBranch: z.string().min(1).max(255).optional(),
+    firstSession: z.object({ message: text, model, title }),
+    files: z.array(ContextFile).max(20).default([]),
+  }),
+  'workspaces.setStatus': z.object({ workspaceId: id, status }),
+  'sessions.create': z.object({ workspaceId: id, title, message: text.optional(), model }),
+  'sessions.send': z.object({
+    sessionId: id,
+    text,
+    mode: z.enum(['queue', 'steer']).optional(),
+  }),
+  'context.write': ContextFile.extend({ workspaceId: id }),
+}
+type Method = keyof typeof Params
+
+export function createRequestHandler(context: RequestContext) {
+  const { store, secrets, notices, emit } = context
+  /** The same limits agents' tools have, for each extension. */
+  const limit = createRateLimiter()
+
+  return async function handle(extension: Asking, method: string, raw: unknown): Promise<unknown> {
+    if (!Object.hasOwn(Params, method)) throw new Error(`This version has no ${method}.`)
+    const parsed = Params[method as Method].safeParse(raw)
+    if (!parsed.success) throw new Error(`${method}: ${describeZodError(parsed.error)}`)
+    const params = parsed.data as never
+    const { id, manifest, name, permissionsGranted: granted } = extension
+
+    /** One of these permissions, or the request is refused. */
+    const needs = (...permissions: string[]) => {
+      if (!permissions.some((permission) => granted.includes(permission))) {
+        throw new Error(`This extension didn’t ask for the ${permissions[0]} permission.`)
+      }
+    }
+    const ownPage = (page: string) => {
+      if (!manifest?.contributes.pages.some((p) => p.id === page)) {
+        throw new Error(`It has no page ${page}.`)
+      }
+    }
+    const app = () => {
+      const found = context.app()
+      if (!found) throw new Error('Workspaces aren’t available.')
+      return found
+    }
+    const directory = contextDirectory(name, id)
+    /** Where it may connect: what it was installed with, and what the user has allowed since. */
+    const reachable = async () => [
+      ...grantedNetwork(granted),
+      ...(granted.includes(CHOSEN_ADDRESSES) ? (await store.read(id)).addresses : []),
+    ]
+
+    const handlers: { [M in Method]: (input: z.output<(typeof Params)[M]>) => unknown } = {
+      'secrets.get': async ({ key }) => {
+        needs('secrets')
+        return (await secrets.get(secretName(id, key))) ?? null
+      },
+      'secrets.set': async ({ key, value }) => {
+        needs('secrets')
+        // Noted first, so it can't be left behind when the extension is removed.
+        await store.update(id, (state) => ({
+          ...state,
+          secretKeys: [...new Set([...state.secretKeys, key])],
+        }))
+        await secrets.set(secretName(id, key), value)
+        return null
+      },
+      'secrets.delete': async ({ key }) => {
+        needs('secrets')
+        await secrets.delete(secretName(id, key))
+        return null
+      },
+      'kv.get': async ({ key }) => {
+        const { kv } = await store.read(id)
+        const found = Object.hasOwn(kv, key) ? kv[key] : undefined
+        return found === undefined ? null : { value: JSON.parse(found) }
+      },
+      'kv.set': async ({ key, value }) => {
+        await store.update(id, (state) => ({
+          ...state,
+          kv: { ...state.kv, [key]: JSON.stringify(value) },
+        }))
+        return null
+      },
+      'kv.delete': async ({ key }) => {
+        await store.update(id, (state) => {
+          const { [key]: _gone, ...kv } = state.kv
+          return { ...state, kv }
+        })
+        return null
+      },
+      'kv.keys': async () => Object.keys((await store.read(id)).kv),
+      'http.fetch': async (request) => guardedFetch(await reachable(), request, context.fetch),
+      'http.requestAccess': async ({ address }) => {
+        needs(CHOSEN_ADDRESSES)
+        const origin = requestableOrigin(address)
+        if (!origin) {
+          throw new Error('Only an https address, or http on this Mac, can be asked for.')
+        }
+        if (networkAllows(await reachable(), origin)) return true
+        const dialog = ExtensionDialog.parse({
+          title: 'Allow a connection?',
+          message: `${name} asks to connect to ${origin}\n\nIt could send that address anything it has access to. Allow it only if you know the address.`,
+          confirmLabel: 'Allow',
+        })
+        if ((await context.ask(extension, dialog, true)) === null) return false
+        await store.update(id, (state) => ({
+          ...state,
+          addresses: [...new Set([...state.addresses, origin])],
+        }))
+        emit({ type: 'changed' })
+        return true
+      },
+      'ui.toast': ({ text, tone }) => {
+        // Named, so it can't pass for the app's own words.
+        notices?.post({ tone, text: `${name}: ${text}` })
+        return null
+      },
+      'ui.openPage': ({ page }) => {
+        ownPage(page)
+        emit({ type: 'openPage', name, page })
+        return null
+      },
+      'ui.openWorkspace': async ({ workspaceId }) => {
+        await app().workspace(name, workspaceId)
+        emit({ type: 'openWorkspace', name, workspaceId })
+        return null
+      },
+      'ui.showDialog': (dialog) => context.ask(extension, dialog),
+      'pages.post': ({ page, message }) => {
+        ownPage(page)
+        emit({ type: 'pageMessage', name, page, message })
+        return null
+      },
+      'boards.changed': ({ provider }) => {
+        if (!manifest?.contributes.boards.some((board) => board.provider === provider)) {
+          throw new Error(`It has no board from ${provider}.`)
+        }
+        emit({ type: 'boardChanged', name, provider })
+        return null
+      },
+      'repositories.list': () => {
+        needs('workspaces:read', 'workspaces:create')
+        return app().repositories(name)
+      },
+      'workspaces.list': async ({ repositoryId, statuses, includeArchived = false }) => {
+        needs('workspaces:read')
+        limit(id, 'ListWorkspaces')
+        return (await app().workspaces(name, includeArchived)).filter(
+          (workspace) =>
+            (!repositoryId || workspace.repositoryId === repositoryId) &&
+            (!statuses || statuses.includes(workspace.status)),
+        )
+      },
+      'workspaces.get': async ({ ids }) => {
+        needs('workspaces:read')
+        limit(id, 'GetWorkspaces')
+        return (await app().workspaces(name, true)).filter((workspace) =>
+          ids.includes(workspace.id),
+        )
+      },
+      'workspaces.create': (input) => {
+        needs('workspaces:create')
+        if (input.files.length > 0) needs('workspaceContext')
+        limit(id, 'CreateWorkspace')
+        return app().createWorkspace(name, directory, input)
+      },
+      'workspaces.setStatus': async ({ workspaceId, status }) => {
+        needs('workspaces:update')
+        await app().setStatus(name, workspaceId, status)
+        return null
+      },
+      'sessions.create': (input) => {
+        needs('sessions:create')
+        if (input.message !== undefined) {
+          needs('sessions:send')
+          limit(id, 'SendSessionMessage')
+        }
+        limit(id, 'CreateSession')
+        return app().createSession(name, input)
+      },
+      'sessions.send': async ({ sessionId, text, mode }) => {
+        needs('sessions:send')
+        limit(id, 'SendSessionMessage')
+        await app().send(name, sessionId, text, mode)
+        return null
+      },
+      'context.write': ({ workspaceId, path, contents }) => {
+        needs('workspaceContext')
+        return app().writeContext(name, directory, workspaceId, { path, contents })
+      },
+    }
+    return (handlers[method as Method] as (input: unknown) => unknown)(params)
+  }
+}

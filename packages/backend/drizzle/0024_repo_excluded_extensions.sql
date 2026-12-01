@@ -1,0 +1,1 @@
+ALTER TABLE `repos` ADD `excluded_extensions` text DEFAULT '[]' NOT NULL;

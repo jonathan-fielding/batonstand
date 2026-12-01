@@ -1,0 +1,43 @@
+{
+  "ui": {
+    "bg": "#24273a",
+    "bg-elevated": "#1e2030",
+    "fg": "#cad3f5",
+    "fg-muted": "#a5adcb",
+    "border": "#363a4f",
+    "accent": "#c6a0f6",
+    "danger": "#ed8796",
+    "warning": "#eed49f",
+    "success": "#a6da95"
+  },
+  "diff": {
+    "added-bg": "#a6da9526",
+    "removed-bg": "#ed879626",
+    "added-fg": "#a6da95",
+    "removed-fg": "#ed8796"
+  },
+  "terminal": {
+    "background": "#24273a",
+    "foreground": "#cad3f5",
+    "cursor": "#f4dbd6",
+    "ansi": [
+      "#494d64",
+      "#ed8796",
+      "#a6da95",
+      "#eed49f",
+      "#8aadf4",
+      "#f5bde6",
+      "#8bd5ca",
+      "#a5adcb",
+      "#5b6078",
+      "#ec7486",
+      "#8ccf7f",
+      "#e1c682",
+      "#78a1f6",
+      "#f2a9dd",
+      "#63cbc0",
+      "#b8c0e0"
+    ]
+  },
+  "syntax": "./syntax/macchiato.json"
+}

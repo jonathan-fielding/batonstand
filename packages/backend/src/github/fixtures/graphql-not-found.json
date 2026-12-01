@@ -1,0 +1,55 @@
+{
+  "description": "GraphQL answers 200 with errors for a missing pull request",
+  "recorded": "2026-11-29",
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/graphql",
+        "body": {
+          "query": "query ($owner: String!, $name: String!, $number: Int!) {\n  repository(owner: $owner, name: $name) {\n    squashMergeAllowed\n    rebaseMergeAllowed\n    mergeCommitAllowed\n    autoMergeAllowed\n    pullRequest(number: $number) {\n      id\n      state\n      headRefOid\n      mergeable\n    }\n  }\n}",
+          "variables": {
+            "owner": "octocat",
+            "name": "Hello-World",
+            "number": 999999999
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-ratelimit-limit": "5000",
+          "x-ratelimit-remaining": "4995",
+          "x-ratelimit-reset": "1795965015",
+          "x-ratelimit-resource": "graphql",
+          "x-ratelimit-used": "5"
+        },
+        "body": {
+          "data": {
+            "repository": {
+              "squashMergeAllowed": true,
+              "rebaseMergeAllowed": true,
+              "mergeCommitAllowed": true,
+              "autoMergeAllowed": false,
+              "pullRequest": null
+            }
+          },
+          "errors": [
+            {
+              "type": "NOT_FOUND",
+              "path": ["repository", "pullRequest"],
+              "locations": [
+                {
+                  "line": 7,
+                  "column": 5
+                }
+              ],
+              "message": "Could not resolve to a PullRequest with the number of 999999999."
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

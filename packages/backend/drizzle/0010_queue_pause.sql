@@ -1,0 +1,1 @@
+ALTER TABLE `sessions` ADD `queue_paused` integer DEFAULT false NOT NULL;

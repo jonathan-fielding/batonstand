@@ -1,0 +1,460 @@
+import type {
+  AgentAction,
+  Checkout,
+  MergeMethod,
+  PullRequest,
+  PullRequestCheck,
+  Repo,
+  Workspace,
+} from '@batonstand/protocol'
+import {
+  ChevronDown,
+  CircleCheck,
+  CircleDashed,
+  CircleMinus,
+  CircleX,
+  GitPullRequest,
+  Link2,
+  X,
+} from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { useArchiveRequests } from './archive-requests.ts'
+import { ConfirmDialog } from './ConfirmDialog.tsx'
+import { useCommands } from './commands.ts'
+import { type PrButtonAction, type PrButtonTone, prButton } from './pr-button.ts'
+import {
+  shownPullRequest,
+  useAgentAction,
+  useAgentActionRequests,
+  useBranchStatus,
+  useMergeActions,
+  useMergeOptions,
+  usePullRequestLinks,
+  usePullRequests,
+} from './pull-requests.ts'
+import { useShortcuts } from './shortcuts.ts'
+import { BUTTON, PRIMARY } from './ui.tsx'
+
+const TONES: Record<PrButtonTone, string> = {
+  success: 'text-success',
+  action: 'text-fg-muted',
+  merged: 'text-accent',
+  muted: 'text-fg-muted',
+  danger: 'text-danger',
+}
+
+const METHOD_LABELS: Record<MergeMethod, string> = {
+  squash: 'Squash and merge',
+  rebase: 'Rebase and merge',
+  merge: 'Create a merge commit',
+}
+
+/** `owner/name` of a remote URL on GitHub (https or ssh), in lower case. */
+const gitHubName = (url: string | null | undefined) =>
+  /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([^/]+\/[^/]+?)(?:\.git)?\/?$/
+    .exec(url ?? '')?.[1]
+    ?.toLowerCase()
+
+/** What the pull request's badge says, and its colour. */
+function stateOf(pr: PullRequest): { label: string; className: string } {
+  if (pr.state === 'merged') return { label: 'Merged', className: 'text-accent' }
+  if (pr.state === 'closed') return { label: 'Closed', className: 'text-fg-muted' }
+  if (pr.draft) return { label: 'Draft', className: 'text-fg-muted' }
+  if (pr.state === 'open') return { label: 'Open', className: 'text-success' }
+  return { label: 'Linked', className: 'text-fg-muted' }
+}
+
+function PullRequestBadge({ pr, onUnlink }: { pr: PullRequest; onUnlink: () => void }) {
+  const { label, className } = stateOf(pr)
+  return (
+    <span
+      data-testid="pull-request"
+      data-state={pr.state ?? 'unknown'}
+      className="flex max-w-full min-w-0 items-center rounded-md border border-border"
+    >
+      <button
+        type="button"
+        title={`Open #${pr.number} on GitHub`}
+        onClick={() => window.open(pr.url)}
+        className="flex min-w-0 items-center gap-1.5 px-2 py-1 text-sm hover:bg-fg/5"
+      >
+        <GitPullRequest className={`size-3.5 shrink-0 ${className}`} aria-hidden />
+        <span className="font-medium">#{pr.number}</span>
+        <span className={`shrink-0 ${className}`}>{label}</span>
+        {pr.title && <span className="truncate text-fg-muted">{pr.title}</span>}
+      </button>
+      <button
+        type="button"
+        aria-label={`Unlink #${pr.number}`}
+        title="Unlink from this workspace"
+        onClick={onUnlink}
+        className="rounded-r-md px-1.5 py-1 text-fg-muted hover:bg-fg/5 hover:text-fg"
+      >
+        <X className="size-3" aria-hidden />
+      </button>
+    </span>
+  )
+}
+
+const CHECK_ICONS = {
+  success: { Icon: CircleCheck, className: 'text-success', label: 'Passed' },
+  failure: { Icon: CircleX, className: 'text-danger', label: 'Failed' },
+  pending: { Icon: CircleDashed, className: 'text-warning', label: 'Running' },
+  skipped: { Icon: CircleMinus, className: 'text-fg-muted', label: 'Skipped' },
+  neutral: { Icon: CircleMinus, className: 'text-fg-muted', label: 'Neutral' },
+} as const
+
+/** The pull request's checks, failed ones first, each linking to its details. */
+function ChecksList({ checks }: { checks: PullRequestCheck[] }) {
+  const order = ['failure', 'pending', 'success', 'neutral', 'skipped']
+  const sorted = [...checks].sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state))
+  return (
+    <ul
+      aria-label="Checks"
+      className="max-h-64 w-96 overflow-y-auto rounded-md border border-border bg-bg-elevated p-1 text-sm"
+    >
+      {sorted.map((check) => {
+        const { Icon, className, label } = CHECK_ICONS[check.state]
+        return (
+          <li key={`${check.name}:${check.url}`} data-check-state={check.state}>
+            <button
+              type="button"
+              disabled={!check.url}
+              onClick={() => check.url && window.open(check.url)}
+              className="flex w-full items-center gap-2 rounded px-1.5 py-1 text-left enabled:hover:bg-fg/5"
+            >
+              <Icon className={`size-3.5 shrink-0 ${className}`} aria-label={label} />
+              <span className="truncate">{check.name}</span>
+            </button>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+/**
+ * A workspace's git header: one line, or for a project's workspace one for each repository.
+ * The menu's git commands go to the first line with an open pull request.
+ */
+export function WorkspaceGitActions({ workspace, repos }: { workspace: Workspace; repos: Repo[] }) {
+  const pullRequests = usePullRequests(workspace.id)
+  const [first, ...others] = workspace.checkouts
+  const repoOf = (checkout: Checkout | undefined) => repos.find((r) => r.id === checkout?.repoId)
+  if (others.length === 0 && !first?.folder) {
+    return (
+      <GitActions workspace={workspace} repo={repoOf(first)} pullRequests={pullRequests} primary />
+    )
+  }
+  const rows = workspace.checkouts.map((checkout) => ({ checkout, repo: repoOf(checkout) }))
+  const owner = (pr: PullRequest) =>
+    rows.find((row) => gitHubName(row.repo?.remoteUrl) === pr.githubRepo.toLowerCase()) ?? rows[0]
+  const lines = rows.map((row) => ({
+    ...row,
+    pullRequests: pullRequests?.filter((pr) => owner(pr) === row),
+  }))
+  const primary = lines.find((line) => line.pullRequests?.some((pr) => pr.state === 'open'))
+  return (
+    <div className="flex flex-col gap-2">
+      {lines.map((line) => (
+        <GitActions
+          key={line.checkout.folder}
+          workspace={workspace}
+          repo={line.repo}
+          checkout={line.checkout}
+          pullRequests={line.pullRequests}
+          primary={line === (primary ?? lines[0])}
+        />
+      ))}
+    </div>
+  )
+}
+
+/**
+ * The git header: the linked pull request, a status that names
+ * its state with the one button that moves it on, its checks, Commit and push, and linking a
+ * pull request by URL.
+ */
+function GitActions({
+  workspace,
+  repo,
+  checkout,
+  pullRequests,
+  primary,
+}: {
+  workspace: Workspace
+  repo: Repo | undefined
+  /** In a project's workspace, the one this line is about. */
+  checkout?: Checkout
+  pullRequests: PullRequest[] | undefined
+  /** The line that answers the menu, and that links pull requests. */
+  primary: boolean
+}) {
+  const folder = checkout?.folder
+  const shown = shownPullRequest(pullRequests)
+  const ready = workspace.state === 'ready'
+  const branch = useBranchStatus(workspace.id, ready, folder)
+  const action = useAgentAction(workspace.id)
+  const { link, unlink, markReady } = usePullRequestLinks(workspace.id)
+  const [linking, setLinking] = useState(false)
+  const [showChecks, setShowChecks] = useState(false)
+  const [url, setUrl] = useState('')
+  const mergeActions = useMergeActions()
+  const open = shown?.state === 'open'
+  const options = useMergeOptions(shown?.id, open && ready)
+  const [chosen, setChosen] = useState<MergeMethod>()
+  const method =
+    chosen && options.data?.methods.includes(chosen) ? chosen : (options.data?.method ?? undefined)
+  const state = prButton({
+    pullRequest: shown,
+    branch: branch.data,
+    working: workspace.activity === 'working',
+    onGitHub: gitHubName(repo?.remoteUrl) !== undefined,
+    autoMergeAllowed: options.data?.autoMergeAllowed,
+  })
+  const checks = shown?.state === 'open' ? (shown.status?.checks ?? []) : []
+  const shortcut = useShortcuts()
+
+  /** From the menu, about the whole workspace; from a button, about this line's repository. */
+  const run = (name: AgentAction, draft?: boolean, whole?: boolean) => {
+    if (!ready || action.isPending) return
+    action.mutate({ action: name, ...(draft && { draft }), ...(!whole && { folder }) })
+  }
+  const act = (what: PrButtonAction) => {
+    if (what === 'archive') useArchiveRequests.getState().archive(workspace.id)
+    else if (what === 'openOnGitHub') shown && window.open(shown.url)
+    else if (what === 'markReady') shown && markReady.mutate(shown.id)
+    else if (what === 'merge' || what === 'autoMerge') {
+      if (shown && method) {
+        mergeActions.merge.mutate({ id: shown.id, method, auto: what === 'autoMerge' })
+      }
+    } else if (what === 'disableAutoMerge') shown && mergeActions.disableAutoMerge.mutate(shown.id)
+    else run(what)
+  }
+
+  // ⇧⌘Y and ⇧⌘P from the menu.
+  const request = useAgentActionRequests((s) => s.request)
+  const handled = useRef(request?.at)
+  useEffect(() => {
+    if (!request || request.at === handled.current) return
+    handled.current = request.at
+    if (!primary || request.workspaceId !== workspace.id) return
+    // Another repository of a project may still need one.
+    if (request.action === 'createPullRequest' && !checkout && shown?.state === 'open') return
+    run(request.action, false, true)
+  })
+
+  // ⇧⌘G, ⇧⌘M and ⇧⌘X from the menu. A key press asks before it merges.
+  const [confirming, setConfirming] = useState(false)
+  const [nothing, setNothing] = useState<{ text: string }>()
+  useEffect(() => {
+    if (!nothing) return
+    const timer = setTimeout(() => setNothing(undefined), 4000)
+    return () => clearTimeout(timer)
+  }, [nothing])
+  const mergeable =
+    state.button?.action === 'merge' || state.button?.action === 'autoMerge'
+      ? method !== undefined
+      : false
+  useCommands((command) => {
+    if (!primary || document.querySelector('dialog[open]')) return
+    const say = (text: string) => setNothing({ text })
+    if (command === 'open-pull-request') {
+      if (shown) window.open(shown.url)
+      else say('No pull request is linked.')
+    } else if (command === 'merge-pull-request') {
+      if (mergeable) setConfirming(true)
+      else say('There’s nothing ready to merge.')
+    } else if (command === 'fix-errors') {
+      if (state.button?.action === 'fixChecks') act('fixChecks')
+      else say('No failing checks to fix.')
+    }
+  })
+
+  const error =
+    action.error ??
+    link.error ??
+    unlink.error ??
+    markReady.error ??
+    mergeActions.merge.error ??
+    mergeActions.disableAutoMerge.error ??
+    mergeActions.approve.error ??
+    options.error
+  const merging = mergeActions.merge.isPending
+  const busy =
+    !ready ||
+    action.isPending ||
+    markReady.isPending ||
+    merging ||
+    mergeActions.disableAutoMerge.isPending
+  const merges = state.button?.action === 'merge' || state.button?.action === 'autoMerge'
+  const methods = options.data?.methods ?? []
+
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <div
+        data-testid="git-actions"
+        data-repository={folder}
+        className="flex w-full flex-wrap items-center justify-end gap-2"
+      >
+        {checkout && (
+          <span className={`truncate text-sm font-medium ${shown || state.label ? '' : 'mr-auto'}`}>
+            {checkout.folder}
+          </span>
+        )}
+        {/* What state the branch is in, on the left; what to do about it, on the right. */}
+        {(shown || state.label) && (
+          // The pull request's title gives way before the buttons move to a line of their own.
+          <span className="flex min-w-0 flex-[1_1_16rem] items-center gap-2">
+            {shown && <PullRequestBadge pr={shown} onUnlink={() => unlink.mutate(shown.id)} />}
+            {state.label && (
+              <span
+                data-testid="git-status"
+                data-kind={state.kind}
+                className={`text-sm whitespace-nowrap ${TONES[state.tone]}`}
+              >
+                {state.label}
+              </span>
+            )}
+          </span>
+        )}
+        {checks.length > 0 && (
+          <button
+            type="button"
+            aria-expanded={showChecks}
+            className={`${BUTTON} flex items-center gap-1 text-fg-muted`}
+            onClick={() => setShowChecks(!showChecks)}
+          >
+            Checks
+            <ChevronDown className="size-3.5" aria-hidden />
+          </button>
+        )}
+        {state.button && (
+          <span className="flex">
+            <button
+              type="button"
+              data-testid="git-status-button"
+              className={`${PRIMARY} ${state.button.action === 'createPullRequest' || (merges && methods.length > 0) ? 'rounded-r-none' : ''}`}
+              disabled={busy || (merges && !method)}
+              title={merges && method ? METHOD_LABELS[method] : undefined}
+              onClick={() => state.button && act(state.button.action)}
+            >
+              {merging ? 'Merging…' : state.button.text}
+            </button>
+            {merges && methods.length > 0 && (
+              <select
+                aria-label="Merge method"
+                value={method}
+                disabled={busy || methods.length < 2}
+                onChange={(event) => setChosen(event.target.value as MergeMethod)}
+                className={`${BUTTON} -ml-px rounded-l-none bg-bg text-fg-muted`}
+              >
+                {methods.map((option) => (
+                  <option key={option} value={option}>
+                    {METHOD_LABELS[option]}
+                  </option>
+                ))}
+              </select>
+            )}
+            {state.button.action === 'createPullRequest' && (
+              <button
+                type="button"
+                className={`${BUTTON} -ml-px rounded-l-none text-fg-muted`}
+                disabled={busy}
+                title="Ask the agent to open a draft pull request"
+                onClick={() => run('createPullRequest', true)}
+              >
+                Draft
+              </button>
+            )}
+          </span>
+        )}
+        {state.kind === 'blocked' && shown?.status?.reviewDecision === 'REVIEW_REQUIRED' && (
+          <button
+            type="button"
+            className={BUTTON}
+            disabled={busy || mergeActions.approve.isPending}
+            title="Approve the pull request on GitHub (not your own)"
+            onClick={() => shown && mergeActions.approve.mutate(shown.id)}
+          >
+            Approve
+          </button>
+        )}
+        {state.button?.action !== 'commitAndPush' && (
+          <button
+            type="button"
+            className={BUTTON}
+            disabled={busy}
+            title={`Ask the agent to commit and push (${shortcut('commit-and-push')})`}
+            onClick={() => run('commitAndPush')}
+          >
+            Commit and push
+          </button>
+        )}
+        <button
+          type="button"
+          aria-label="Link a pull request"
+          aria-expanded={linking}
+          title="Link a pull request by its URL"
+          // Kept in place on the other lines, so their buttons line up.
+          className={`${BUTTON} text-fg-muted ${primary ? '' : 'invisible'}`}
+          onClick={() => setLinking(!linking)}
+        >
+          <Link2 className="size-4" aria-hidden />
+        </button>
+      </div>
+      {showChecks && checks.length > 0 && <ChecksList checks={checks} />}
+      {linking && (
+        <form
+          className="flex items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (!url.trim()) return
+            link.mutate(url.trim(), {
+              onSuccess: () => {
+                setUrl('')
+                setLinking(false)
+              },
+            })
+          }}
+        >
+          <input
+            // biome-ignore lint/a11y/noAutofocus: opened on purpose to type into
+            autoFocus
+            aria-label="Pull request URL"
+            placeholder="https://github.com/owner/repo/pull/123"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+            className="w-80 rounded-md border border-border bg-bg px-2 py-1 text-sm"
+          />
+          <button type="submit" className={BUTTON} disabled={link.isPending}>
+            Link
+          </button>
+        </form>
+      )}
+      {nothing && (
+        <p role="status" className="text-right text-sm text-fg-muted">
+          {nothing.text}
+        </p>
+      )}
+      {confirming && mergeable && state.button && shown && (
+        <ConfirmDialog
+          title={`${state.button.action === 'autoMerge' ? 'Auto-merge' : 'Merge'} pull request #${shown.number}?`}
+          confirmLabel={state.button.text}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false)
+            if (state.button) act(state.button.action)
+          }}
+        >
+          <p>{method && METHOD_LABELS[method]}</p>
+        </ConfirmDialog>
+      )}
+      {error && (
+        <p role="alert" className="max-w-md text-right text-sm text-danger">
+          {error.message}
+        </p>
+      )}
+    </div>
+  )
+}

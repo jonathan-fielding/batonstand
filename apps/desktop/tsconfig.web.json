@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src/renderer",
+    "outDir": "dist/types/web",
+    "tsBuildInfoFile": "dist/tsconfig.web.tsbuildinfo",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "jsx": "react-jsx",
+    "types": ["vite/client"]
+  },
+  "include": ["src/renderer"],
+  "references": [{ "path": "../../packages/protocol" }, { "path": "../../packages/ui" }]
+}

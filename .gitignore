@@ -1,0 +1,18 @@
+node_modules/
+dist/
+out/
+release/
+release-debug/
+.turbo/
+*.tsbuildinfo
+coverage/
+.DS_Store
+*.log
+.env
+.env.*
+apps/desktop/e2e/output/
+# Downloaded by apps/desktop/scripts/fetch-gh.mjs and fetch-rg.mjs
+resources/gh/
+resources/rg/
+# State that command line tools leave when HOME points here
+.local/

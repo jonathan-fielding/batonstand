@@ -1,0 +1,181 @@
+- main:
+  - region "Messages, Markdown and thinking":
+    - heading "Messages, Markdown and thinking" [level=2]
+    - list:
+      - listitem: What does this project do? Keep it short.
+      - listitem:
+        - button "Thinking The user wants a short summary. The README should say what the project is for."
+      - listitem:
+        - button "Read 3 lines README.md"
+      - listitem:
+        - paragraph:
+          - text: It's a
+          - strong: tiny maths library
+          - text: . It exports two functions from
+          - code: src/math.ts
+          - text: ":"
+        - table:
+          - rowgroup:
+            - row "Function Does":
+              - columnheader "Function"
+              - columnheader "Does"
+          - rowgroup:
+            - row "add adds two numbers":
+              - cell "add":
+                - code: add
+              - cell "adds two numbers"
+            - row "sub subtracts the second from the first":
+              - cell "sub":
+                - code: sub
+              - cell "subtracts the second from the first"
+        - paragraph: "Use it like this:"
+        - code: "import { add } from './math' add(1, 2) // 3"
+        - list:
+          - listitem:
+            - text: Install with
+            - code: pnpm add demo
+            - text: .
+          - listitem:
+            - text: See
+            - link "the docs":
+              - /url: https://example.com/docs
+            - text: for more.
+        - blockquote:
+          - paragraph: Nothing else is in the repository yet.
+      - listitem:
+        - paragraph:
+          - text: 4.9s ·
+          - time: 09:30
+  - region "Every tool card":
+    - heading "Every tool card" [level=2]
+    - list:
+      - listitem: Add a comment to sub, write some notes and check the tests.
+      - listitem:
+        - button "Todo list created 3 todos"
+      - listitem:
+        - 'button "Search for ''function'' in src (include: *.ts) 2 matches"'
+      - listitem:
+        - button "Glob **/*.test.ts"
+      - listitem:
+        - button "Read 3 lines math.ts"
+      - listitem:
+        - button "Todo completed 1. Find the functions"
+      - listitem:
+        - button "Edit math.ts +1 −0"
+      - listitem:
+        - button "Edit README.md +1 −1"
+      - listitem:
+        - button "Write 4 lines NOTES.md"
+      - listitem:
+        - button "Write 122 lines CHANGELOG.md"
+      - listitem:
+        - button "Run the tests pnpm test"
+      - listitem:
+        - button "Bash Failed cat missing.txt"
+        - alert: "Exit code 1 cat: missing.txt: No such file or directory"
+      - listitem:
+        - button "Todo list completed 3/3 completed"
+      - listitem:
+        - button "websearch vitest coverage thresholds"
+      - listitem:
+        - 'button "List issues {\"owner\":\"example\",\"repo\":\"demo\",\"state\":\"open\"}"'
+      - listitem:
+        - paragraph:
+          - text: Done.
+          - code: sub
+          - text: has a comment, the notes are written and the tests pass.
+      - listitem:
+        - paragraph:
+          - text: 1m 23s ·
+          - time: 09:30
+  - region "Errors, a running call and compaction":
+    - heading "Errors, a running call and compaction" [level=2]
+    - list:
+      - listitem: Read the config.
+      - listitem:
+        - text: Read Failed config.json
+        - alert: File does not exist.
+      - listitem: Read image logo.png
+      - listitem:
+        - button "Wait for the server sleep 600"
+      - listitem: Conversation compacted
+      - listitem:
+        - alert: The turn was interrupted because the backend restarted.
+      - listitem:
+        - paragraph:
+          - text: 12s ·
+          - time: 09:30
+  - region "A turn the user stopped":
+    - heading "A turn the user stopped" [level=2]
+    - list:
+      - listitem: Run the slow tests.
+      - listitem:
+        - button "Run the slow tests Stopped pnpm test:slow"
+      - listitem:
+        - paragraph: Stopped
+      - listitem:
+        - paragraph:
+          - text: 3.1s ·
+          - time: 09:30
+  - region "Claude Code isn’t signed in":
+    - heading "Claude Code isn’t signed in" [level=2]
+    - list:
+      - listitem: Hello?
+      - listitem:
+        - alert: "Claude Code couldn’t sign in (Not logged in · Please run /login). To fix it, run `claude` in Terminal and sign in with /login, or add an Anthropic API key in Settings."
+      - listitem:
+        - paragraph:
+          - text: 0.4s ·
+          - time: 09:30
+  - region "Plans and questions":
+    - heading "Plans and questions" [level=2]
+    - list:
+      - listitem: Add a greeting file. Plan first.
+      - listitem:
+        - button "Propose plan Changes requested" [expanded]
+        - button "Copy plan"
+        - 'heading "Plan: add a greeting file" [level=1]'
+        - heading "Approach" [level=2]
+        - list:
+          - listitem:
+            - text: Create
+            - code: hello.txt
+            - text: with the line
+            - code: hi
+            - text: .
+          - listitem:
+            - text: Check it with
+            - code: cat hello.txt
+            - text: .
+        - paragraph: "Your feedback: Call it greeting.txt instead."
+      - listitem:
+        - button "Propose plan Approved" [expanded]
+        - button "Copy plan"
+        - 'heading "Plan: add a greeting file" [level=1]'
+        - heading "Approach" [level=2]
+        - list:
+          - listitem:
+            - text: Create
+            - code: greeting.txt
+            - text: with the line
+            - code: hi
+            - text: .
+          - listitem:
+            - text: Check it with
+            - code: cat greeting.txt
+            - text: .
+      - listitem:
+        - button "User input Answered ✓ Which greeting should the file contain?"
+      - listitem: User input Not answered Which greeting should the file contain?
+      - listitem:
+        - paragraph:
+          - text: 9.0s ·
+          - time: 09:30
+      - listitem: Now plan the tests.
+      - listitem:
+        - button "Propose plan Awaiting approval" [expanded]
+        - button "Copy plan"
+        - 'heading "Plan: tests" [level=1]'
+        - list:
+          - listitem: Add a test for the greeting.
+      - listitem: User input Awaiting response Which greeting should the file contain?

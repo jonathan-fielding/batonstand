@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+/* The window shell lives in @batonstand/ui. */
+@source "../../../../../packages/ui/src";
+
+/*
+ * Theme tokens become `--baton-*` variables at runtime (applyTheme); Tailwind colours
+ * point at them, so `bg-bg`, `text-fg-muted`, `border-border` and so on follow the theme.
+ */
+@theme inline {
+  --color-bg: var(--baton-bg);
+  --color-bg-elevated: var(--baton-bg-elevated);
+  --color-fg: var(--baton-fg);
+  --color-fg-muted: var(--baton-fg-muted);
+  --color-border: var(--baton-border);
+  --color-accent: var(--baton-accent);
+  --color-danger: var(--baton-danger);
+  --color-warning: var(--baton-warning);
+  --color-success: var(--baton-success);
+  --color-on-accent: var(--baton-on-accent);
+  --color-diff-added: var(--baton-diff-added-bg);
+  --color-diff-removed: var(--baton-diff-removed-bg);
+  --color-diff-added-fg: var(--baton-diff-added-fg);
+  --color-diff-removed-fg: var(--baton-diff-removed-fg);
+  --font-sans: var(--baton-font-ui, -apple-system, BlinkMacSystemFont, system-ui, sans-serif);
+  --font-mono: var(--baton-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+}
+
+/* The pointer stays with a panel's edge being dragged across a browser preview. */
+/* biome-ignore lint/correctness/noUnknownTypeSelector: Electron's element */
+html[data-resizing] webview {
+  pointer-events: none;
+}
+
+/* Areas that drag the window; anything clickable inside one opts out with `app-no-drag`. */
+@utility app-drag {
+  app-region: drag;
+}
+@utility app-no-drag {
+  app-region: no-drag;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    @apply h-full overflow-hidden bg-bg font-sans text-fg antialiased select-none;
+  }
+}
+
+/* A file mention, in the composer and in sent messages. */
+.baton-mention {
+  border-radius: 0.25rem;
+  padding: 0 0.2rem;
+  background: color-mix(in srgb, var(--baton-accent) 15%, transparent);
+  color: var(--baton-accent);
+}
+
+/* The diff view: a drag that starts on one side selects that side only. */
+.baton-diff[data-selecting="left"] [data-side="right"],
+.baton-diff[data-selecting="right"] [data-side="left"] {
+  user-select: none;
+}
+
+/* The composer's editor (Tiptap, which doesn't inject its CSS here: the CSP blocks it). */
+.baton-composer {
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+.baton-composer p {
+  margin: 0;
+}
+.baton-composer p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: var(--baton-fg-muted);
+}

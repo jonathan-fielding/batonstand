@@ -1,0 +1,794 @@
+import { z } from 'zod'
+import { ApprovalResponse } from './approvals.ts'
+import { artifactCommands } from './artifacts.ts'
+import {
+  attachmentCommands,
+  FileAttachment,
+  MAX_ATTACHMENTS,
+  MessageAttachment,
+} from './attachments.ts'
+import { diffCommands } from './diff.ts'
+import { ExtensionEvent, extensionCommands } from './extensions.ts'
+import { fileCommands } from './files.ts'
+import {
+  agentActionCommand,
+  BranchStatus,
+  GitHubStatus,
+  githubCommands,
+  IssueChoice,
+  PullRequest,
+  PullRequestChoice,
+  pullRequestCommands,
+  WorkspaceSource,
+} from './github.ts'
+import { McpSignIn, mcpCommands } from './mcp.ts'
+import { EFFORT_LEVELS } from './models.ts'
+import { Notice } from './notices.ts'
+import { openInCommands } from './open-in.ts'
+import { pluginCommands } from './plugins.ts'
+import { MAX_PREVIEW_URLS, PreviewUrl } from './preview.ts'
+import { Checkout, projectCommands } from './projects.ts'
+import { FOLLOW_UP_MODES } from './queue.ts'
+import { reviewCommands } from './review.ts'
+import { MAX_ACTIONS, RunAction, RunMode, Script } from './scripts.ts'
+import { Session, SessionStreamItem } from './session-events.ts'
+import { SpotlightStatus, spotlightCommands } from './spotlight.ts'
+import { TerminalOutput, TerminalSize, TerminalTab } from './terminals.ts'
+import { themeCommands } from './themes.ts'
+import { WorkspaceStatus } from './workspace-status.ts'
+
+/** A request/response command. */
+export interface CommandDefinition<
+  I extends z.ZodType = z.ZodType,
+  O extends z.ZodType = z.ZodType,
+> {
+  input: I
+  output: O
+}
+
+/** A stream: one input, then zero or more items, then an end marker. */
+export interface StreamDefinition<
+  I extends z.ZodType = z.ZodType,
+  T extends z.ZodType = z.ZodType,
+> {
+  input: I
+  item: T
+}
+
+export const defineCommand = <I extends z.ZodType, O extends z.ZodType>(
+  definition: CommandDefinition<I, O>,
+) => definition
+
+const defineStream = <I extends z.ZodType, T extends z.ZodType>(
+  definition: StreamDefinition<I, T>,
+) => definition
+
+/** Keys for settings and secrets: `github.token`, `ui.theme`. */
+export const storageKey = z
+  .string()
+  .min(1)
+  .max(200)
+  .regex(/^[a-zA-Z0-9_.-]+$/, 'letters, digits, ".", "_" and "-" only')
+
+const secretValue = z
+  .string()
+  .min(1)
+  .max(64 * 1024)
+
+export const SecretStatus = z.enum(['set', 'unset', 'unreadable'])
+export type SecretStatus = z.infer<typeof SecretStatus>
+
+/**
+ * Writing and checking secrets. Windows send these as commands; the backend passes them on to
+ * main as host calls (see host-calls.ts), so both use these same definitions.
+ */
+export const secretCommands = {
+  /** Stores a secret, encrypted with the Keychain-held key. */
+  'secrets.set': defineCommand({
+    input: z.object({ key: storageKey, value: secretValue }),
+    output: z.object({}),
+  }),
+  'secrets.delete': defineCommand({
+    input: z.object({ key: storageKey }),
+    output: z.object({}),
+  }),
+  /** `unreadable`: stored, but it no longer decrypts (for example, the Keychain item was reset). */
+  'secrets.status': defineCommand({
+    input: z.object({ key: storageKey }),
+    output: z.object({ status: SecretStatus }),
+  }),
+} satisfies Record<string, CommandDefinition>
+
+/** A repository the app knows about. */
+/** A message's text: up to 1 MiB. */
+const MessageText = z
+  .string()
+  .min(1)
+  .max(1024 * 1024)
+
+export const Repo = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** A project has no folder of its own: it groups the repositories in `memberRepoIds`. */
+  kind: z.enum(['repository', 'project']),
+  memberRepoIds: z.array(z.string()),
+  /** The repository's top-level folder. */
+  rootPath: z.string(),
+  remoteUrl: z.string().nullable(),
+  defaultBranch: z.string(),
+  /** Runs in each new workspace once its worktree exists; null when there is none. */
+  setupScript: z.string().nullable(),
+  /** Runs in a workspace before it's archived. */
+  archiveScript: z.string().nullable(),
+  /** What "Run" starts in a workspace, such as its dev server. */
+  runScript: z.string().nullable(),
+  runMode: RunMode,
+  /** Whether archiving deletes the branch; null follows the user's setting. */
+  deleteBranchOnArchive: z.boolean().nullable(),
+  /** Overrides the Archive on merge setting; null: as set there. */
+  archiveOnMerge: z.boolean().nullable(),
+  actions: z.array(RunAction),
+  /** What the preview opens, the first by default, and the sites besides this Mac it may. */
+  previewUrls: z.array(z.string()),
+  /** Spotlight testing takes the run script's place in the Run tab. */
+  spotlightTesting: z.boolean(),
+  /** The user's MCP servers (by id) that chats here don't get. */
+  excludedMcpServers: z.array(z.string()),
+  /** Extensions (by package name) turned off here: they see and do nothing in it. */
+  excludedExtensions: z.array(z.string()),
+  createdAt: z.number(),
+})
+export type Repo = z.infer<typeof Repo>
+
+export const WorkspaceState = z.enum(['initializing', 'setting_up', 'ready', 'failed', 'archived'])
+export type WorkspaceState = z.infer<typeof WorkspaceState>
+
+/** A workspace: one git worktree of a repository. */
+/**
+ * What a workspace's chats are doing: `working` while any turn runs, then `waiting` (for the
+ * user), `error`, or `idle`.
+ */
+export const WorkspaceActivity = z.enum(['working', 'waiting', 'error', 'idle'])
+export type WorkspaceActivity = z.infer<typeof WorkspaceActivity>
+
+export const Workspace = z.object({
+  id: z.string(),
+  repoId: z.string(),
+  name: z.string(),
+  branch: z.string(),
+  targetBranch: z.string(),
+  directoryPath: z.string(),
+  /** Its repositories' checkouts: one, or for a project's workspace one for each. */
+  checkouts: z.array(Checkout),
+  state: WorkspaceState,
+  /** The first of the ports set aside for it (`BATONSTAND_PORT`). */
+  port: z.number().nullable(),
+  /** Why it failed, for the user. */
+  error: z.string().nullable(),
+  /** Problems that didn't stop it, such as creating it offline. */
+  warnings: z.array(z.string()),
+  createdAt: z.number(),
+  /** When it was archived; null while it isn't. */
+  archivedAt: z.number().nullable(),
+  // Sidebar.
+  pinned: z.boolean(),
+  /** The custom section it's in, if any. */
+  sectionId: z.string().nullable(),
+  /** Position among the pinned workspaces or within its section. */
+  sortOrder: z.number(),
+  /** When a turn last started or ended. */
+  lastActivityAt: z.number().nullable(),
+  /** What its chats are doing: from the busiest session. */
+  activity: WorkspaceActivity,
+  /** A turn ended since the user last looked. */
+  unread: z.boolean(),
+  /** The chats with a tab; closed ones are left out. */
+  sessionIds: z.array(z.string()),
+  /** The numbers of the pull requests linked to it. */
+  pullRequestNumbers: z.array(z.int()),
+  /** Where its work stands: the user's choice, or else worked out (`derivedStatus`). */
+  status: WorkspaceStatus,
+})
+export type Workspace = z.infer<typeof Workspace>
+
+/** What archiving a workspace would stop, or can't keep. */
+export const ArchiveCheck = z.object({
+  agentsRunning: z.boolean(),
+  actionsRunning: z.boolean(),
+  /** A merge, rebase, cherry-pick or revert in progress, which has to be discarded. */
+  gitOperation: z.string().nullable(),
+  /** Submodules and nested repositories with work that would be deleted. */
+  unsaved: z.array(z.string()),
+})
+export type ArchiveCheck = z.infer<typeof ArchiveCheck>
+
+/** Why a workspace can't come back on its branch. */
+export const RestoreConflict = z.object({
+  reason: z.enum(['branchTaken', 'branchDiverged', 'branchDeleted']),
+  branch: z.string(),
+  /** In a project's workspace, the checkout it's about. */
+  repository: z.string().optional(),
+})
+export type RestoreConflict = z.infer<typeof RestoreConflict>
+
+/** A user-made sidebar section. */
+export const SidebarSection = z.object({
+  id: z.string(),
+  name: z.string(),
+  icon: z.string().nullable(),
+  sortOrder: z.number(),
+  collapsed: z.boolean(),
+})
+export type SidebarSection = z.infer<typeof SidebarSection>
+
+const sectionName = z.string().trim().min(1).max(100)
+const sectionIcon = z.string().max(16).nullable()
+
+/** Every command the backend serves. */
+export const commands = {
+  /** Round trip check: echoes the message back. */
+  ping: defineCommand({
+    input: z.object({ message: z.string().max(1000) }),
+    output: z.object({ message: z.string(), receivedAt: z.number() }),
+  }),
+  /** A stored setting; `version` is 0 and `value` null if it was never set. */
+  'settings.get': defineCommand({
+    input: z.object({ key: storageKey }),
+    output: z.object({ value: z.json().nullable(), version: z.int().nonnegative() }),
+  }),
+  /** Stores a setting and returns its new version. */
+  'settings.set': defineCommand({
+    input: z.object({ key: storageKey, value: z.json() }),
+    output: z.object({ version: z.int().positive() }),
+  }),
+  /**
+   * Windows can store, delete and check secrets, but there is deliberately no command to read
+   * one back: secrets are for the backend, and the UI only needs their status.
+   */
+  ...secretCommands,
+  /** Repositories in sidebar order. */
+  'repos.list': defineCommand({
+    input: z.object({}),
+    output: z.object({ repos: z.array(Repo) }),
+  }),
+  /**
+   * Adds the git repository that contains `path`. Fails with
+   * `no_git_repository` (a plain folder), `not_a_git_repository` (a bare one), `not_found` or
+   * `already_exists`, each with a message for the user. With `init`, a plain folder is made into
+   * a repository first, with its files as the first commit.
+   */
+  'repos.add': defineCommand({
+    input: z.object({ path: z.string().min(1).max(4096), init: z.boolean().optional() }),
+    output: z.object({ repo: Repo }),
+  }),
+  /** Groups repositories into a project, listed with them. */
+  'projects.create': defineCommand({
+    input: projectCommands.create.input,
+    output: z.object({ repo: Repo }),
+  }),
+  'projects.update': defineCommand({
+    input: projectCommands.update.input,
+    output: z.object({ repo: Repo }),
+  }),
+  /** Changes a repository's or project's settings. */
+  'repos.update': defineCommand({
+    input: z.object({
+      id: z.string(),
+      setupScript: Script.nullable().optional(),
+      archiveScript: Script.nullable().optional(),
+      runScript: Script.nullable().optional(),
+      runMode: RunMode.optional(),
+      deleteBranchOnArchive: z.boolean().nullable().optional(),
+      archiveOnMerge: z.boolean().nullable().optional(),
+      previewUrls: z.array(PreviewUrl).max(MAX_PREVIEW_URLS).optional(),
+      /** Turning it off stops a Spotlight that's on, putting the folder back. */
+      spotlightTesting: z.boolean().optional(),
+      excludedMcpServers: z.array(z.string()).max(1000).optional(),
+      excludedExtensions: z.array(z.string().max(214)).max(1000).optional(),
+      actions: z
+        .array(RunAction)
+        .max(MAX_ACTIONS)
+        .refine((list) => new Set(list.map((a) => a.id)).size === list.length, 'ids repeat')
+        .optional(),
+    }),
+    output: z.object({ repo: Repo }),
+  }),
+  /** Workspaces oldest first; or, with `archived`, the archived ones, newest first. */
+  'workspaces.list': defineCommand({
+    input: z.object({ archived: z.boolean().optional() }),
+    output: z.object({ workspaces: z.array(Workspace) }),
+  }),
+  /** What to tell or ask the user before archiving. */
+  'workspaces.archiveCheck': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: ArchiveCheck,
+  }),
+  /**
+   * Saves a workspace's files and `.context/`, stops what runs in it and removes its worktree,
+   * keeping the branch and the chats. A git operation in progress, or work in nested
+   * repositories, is an error unless agreed to be discarded. Returns once it's saved; the
+   * archive script and the removal follow.
+   */
+  'workspaces.archive': defineCommand({
+    input: z.object({
+      id: z.string(),
+      discardGitState: z.boolean().optional(),
+      discardUnsaved: z.boolean().optional(),
+    }),
+    output: z.object({ workspace: Workspace }),
+  }),
+  /**
+   * Brings an archived workspace back. If its branch isn't as it was left,
+   * returns why in `conflict`; with `newBranch` it comes back on a new one.
+   */
+  'workspaces.restore': defineCommand({
+    input: z.object({ id: z.string(), newBranch: z.boolean().optional() }),
+    output: z.object({ workspace: Workspace.optional(), conflict: RestoreConflict.optional() }),
+  }),
+  /**
+   * Creates a workspace. Returns it in `initializing` straight away; the worktree
+   * is set up in the background and the state moves to `ready` or `failed`.
+   */
+  'workspaces.create': defineCommand({
+    input: z.object({
+      repoId: z.string(),
+      targetBranch: z.string().min(1).max(255).optional(),
+      /** Start from a branch, a pull request (whose base it then targets) or an issue. */
+      from: WorkspaceSource.optional(),
+      /**
+       * The first message (the New workspace dialog): queued in a new chat and sent once the
+       * workspace is set up.
+       */
+      initialMessage: z
+        .object({
+          message: z
+            .string()
+            .min(1)
+            .max(1024 * 1024),
+          model: z.string().max(100).optional(),
+          effort: z.enum(EFFORT_LEVELS).optional(),
+          planMode: z.boolean().optional(),
+          /** Files saved with `attachments.add` for no workspace yet; they move into it. */
+          files: z.array(z.string().max(4096)).max(MAX_ATTACHMENTS).optional(),
+        })
+        .optional(),
+    }),
+    output: z.object({ workspace: Workspace, sessionId: z.string().optional() }),
+  }),
+  /** The repository's pull requests on GitHub, for creating a workspace from one. */
+  'repos.pullRequests': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({ pullRequests: z.array(PullRequestChoice) }),
+  }),
+  /** The repository's open GitHub issues, for creating a workspace from one. */
+  'repos.issues': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({ issues: z.array(IssueChoice) }),
+  }),
+  /** A repository's branches for the target branch picker: remote ones first, then local. */
+  'repos.branches': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({ branches: z.array(z.string()), defaultBranch: z.string() }),
+  }),
+  /** Marks a workspace's chat as seen now, clearing its unread mark. */
+  /**
+   * Sets where a workspace's work stands. Null, or the status it would have anyway, leaves it
+   * to follow its pull requests and chats again.
+   */
+  'workspaces.setStatus': defineCommand({
+    input: z.object({ id: z.string(), status: WorkspaceStatus.nullable() }),
+    output: z.object({}),
+  }),
+  'workspaces.markViewed': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({}),
+  }),
+  /**
+   * Moves a workspace in the sidebar: pin or unpin it, put it in a section (null for the main
+   * list), and set its position there.
+   */
+  'workspaces.place': defineCommand({
+    input: z.object({
+      id: z.string(),
+      pinned: z.boolean().optional(),
+      sectionId: z.string().nullable().optional(),
+      sortOrder: z.number().optional(),
+    }),
+    output: z.object({}),
+  }),
+  'sections.list': defineCommand({
+    input: z.object({}),
+    output: z.object({ sections: z.array(SidebarSection) }),
+  }),
+  'sections.create': defineCommand({
+    input: z.object({ name: sectionName, icon: sectionIcon.optional() }),
+    output: z.object({ section: SidebarSection }),
+  }),
+  'sections.update': defineCommand({
+    input: z.object({
+      id: z.string(),
+      name: sectionName.optional(),
+      icon: sectionIcon.optional(),
+      collapsed: z.boolean().optional(),
+      sortOrder: z.number().optional(),
+    }),
+    output: z.object({ section: SidebarSection }),
+  }),
+  /** Deletes a section; its workspaces go back to the main list. */
+  'sections.delete': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({}),
+  }),
+  /** Runs the setup script again (retry after a failure, or "run again"). Returns at once. */
+  'workspaces.runSetup': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({ workspace: Workspace }),
+  }),
+  /** Stops a running setup script; the workspace becomes `failed` ("Setup was cancelled."). */
+  'workspaces.cancelSetup': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({ cancelled: z.boolean() }),
+  }),
+  /** The end of a workspace log (at most 256 KB); null if it hasn't been written. */
+  'workspaces.readLog': defineCommand({
+    input: z.object({ id: z.string(), log: z.enum(['initialization', 'setup', 'archive']) }),
+    output: z.object({ text: z.string().nullable(), truncated: z.boolean() }),
+  }),
+  /** A workspace's chat sessions, oldest first. */
+  'sessions.list': defineCommand({
+    input: z.object({ workspaceId: z.string() }),
+    output: z.object({ sessions: z.array(Session) }),
+  }),
+  /** Starts a new chat session in a workspace, with Claude Code. */
+  'sessions.create': defineCommand({
+    input: z.object({ workspaceId: z.string() }),
+    output: z.object({ session: Session }),
+  }),
+  /**
+   * Closes a chat's tab, stopping its agent; its messages are kept and it can be reopened.
+   * With `discard`, a chat nothing was said in is removed instead.
+   */
+  'sessions.close': defineCommand({
+    input: z.object({ sessionId: z.string(), discard: z.boolean().optional() }),
+    output: z.object({}),
+  }),
+  'sessions.reopen': defineCommand({
+    input: z.object({ sessionId: z.string() }),
+    output: z.object({}),
+  }),
+  /** The chat is on screen. */
+  'sessions.markViewed': defineCommand({
+    input: z.object({ sessionId: z.string() }),
+    output: z.object({}),
+  }),
+  /**
+   * Starts a new chat from this one: its conversation, or up to the end of
+   * `turnId`, saved as a transcript for the new chat's first message to carry.
+   */
+  'sessions.fork': defineCommand({
+    input: z.object({ sessionId: z.string(), turnId: z.string().optional() }),
+    output: z.object({ session: Session, file: FileAttachment }),
+  }),
+  /**
+   * Sends a message: it starts a turn when the session is idle. While a turn runs it waits in
+   * the queue or steers that turn: `mode`, or the "Follow-up behavior" setting. The events
+   * arrive on the session's stream.
+   */
+  'sessions.send': defineCommand({
+    input: z.object({
+      sessionId: z.string(),
+      message: MessageText,
+      model: z.string().max(100).optional(),
+      effort: z.enum(EFFORT_LEVELS).optional(),
+      mode: z.enum(FOLLOW_UP_MODES).optional(),
+      /** Plan mode (⇧Tab) for the turn this message starts. */
+      planMode: z.boolean().optional(),
+      /** Files saved with `attachments.add` to send along. */
+      files: z.array(z.string().max(4096)).max(MAX_ATTACHMENTS).optional(),
+      /** Review comment threads to attach: the agent gets them as a file. */
+      reviewThreadIds: z.array(z.string()).max(200).optional(),
+    }),
+    output: z.object({
+      userMessageId: z.string(),
+      /** The turn it started or joined; none while it waits in the queue. */
+      turnId: z.string().optional(),
+      state: z.enum(['sent', 'queued']),
+    }),
+  }),
+  /** Answers a tool approval, a plan or questions. */
+  'sessions.resolveApproval': defineCommand({
+    input: z.object({
+      sessionId: z.string(),
+      requestId: z.string(),
+      response: ApprovalResponse,
+    }),
+    output: z.object({}),
+  }),
+  /**
+   * Rewinds a chat to just before one of the user's messages: that message and
+   * everything after it are reverted, and with `resetFiles` the workspace's files go back to
+   * how that turn found them. Stops a running turn. Returns the message's text.
+   */
+  'sessions.rewind': defineCommand({
+    input: z.object({ sessionId: z.string(), userMessageId: z.string(), resetFiles: z.boolean() }),
+    output: z.object({ message: z.string(), attachments: z.array(MessageAttachment).optional() }),
+  }),
+  /** Puts one file back as it was before a turn changed it, and tells the agent. */
+  'sessions.undoFileChanges': defineCommand({
+    input: z.object({ sessionId: z.string(), turnId: z.string(), path: z.string().min(1) }),
+    output: z.object({}),
+  }),
+  /**
+   * The files a workspace changed: against its target branch, or only what isn't
+   * committed. Untracked files count; ignored ones don't.
+   */
+  'diff.list': defineCommand(diffCommands.list),
+  /** The turns of a workspace's chats whose changes can be listed on their own. */
+  'diff.turns': defineCommand(diffCommands.turns),
+  /** One of those files' changes, line by line. */
+  'diff.file': defineCommand(diffCommands.file),
+  /** Marks a file as looked at, or not. */
+  'diff.setViewed': defineCommand(diffCommands.setViewed),
+  /**
+   * A workspace's review comments, placed against the two trees of its diff: where their lines
+   * are now, or that they're outdated.
+   */
+  'reviews.list': defineCommand(reviewCommands.list),
+  /** Comments on some lines of the diff. */
+  'reviews.add': defineCommand(reviewCommands.add),
+  'reviews.reply': defineCommand(reviewCommands.reply),
+  'reviews.edit': defineCommand(reviewCommands.edit),
+  'reviews.delete': defineCommand(reviewCommands.delete),
+  'reviews.resolve': defineCommand(reviewCommands.resolve),
+  'reviews.applySuggestion': defineCommand(reviewCommands.applySuggestion),
+  'reviews.prompt': defineCommand(reviewCommands.prompt),
+  'github.signIn': defineCommand(githubCommands.signIn),
+  'github.cancelSignIn': defineCommand(githubCommands.cancelSignIn),
+  'github.signOut': defineCommand(githubCommands.signOut),
+  'github.useSource': defineCommand(githubCommands.useSource),
+  'github.saveToken': defineCommand(githubCommands.saveToken),
+  'github.recheck': defineCommand(githubCommands.recheck),
+  'github.access': defineCommand(githubCommands.access),
+  'pullRequests.link': defineCommand(pullRequestCommands.link),
+  'pullRequests.unlink': defineCommand(pullRequestCommands.unlink),
+  'pullRequests.refresh': defineCommand(pullRequestCommands.refresh),
+  'pullRequests.markReady': defineCommand(pullRequestCommands.markReady),
+  'pullRequests.mergeOptions': defineCommand(pullRequestCommands.mergeOptions),
+  'pullRequests.merge': defineCommand(pullRequestCommands.merge),
+  'pullRequests.disableAutoMerge': defineCommand(pullRequestCommands.disableAutoMerge),
+  'pullRequests.approve': defineCommand(pullRequestCommands.approve),
+  'pullRequests.replyToThread': defineCommand(pullRequestCommands.replyToThread),
+  'pullRequests.resolveThread': defineCommand(pullRequestCommands.resolveThread),
+  /** Where the workspace's branch stands: uncommitted files, ahead and behind. */
+  'git.branchStatus': defineCommand({
+    /** `folder`: which checkout of a project's workspace; the first when left out. */
+    input: z.object({ workspaceId: z.string(), folder: z.string().optional() }),
+    output: BranchStatus,
+  }),
+  /** Sends one of the git header's prompts to the workspace's chat. */
+  'workspaces.agentAction': defineCommand(agentActionCommand),
+  'attachments.add': defineCommand(attachmentCommands.add),
+  'attachments.discard': defineCommand(attachmentCommands.discard),
+  'attachments.preview': defineCommand(attachmentCommands.preview),
+  'attachments.prune': defineCommand(attachmentCommands.prune),
+  /** A workspace's files and folders, for `@` mentions: tracked and untracked, not ignored. */
+  'files.search': defineCommand(attachmentCommands.search),
+  'files.grep': defineCommand(fileCommands.grep),
+  'artifacts.list': defineCommand(artifactCommands.list),
+  'artifacts.get': defineCommand(artifactCommands.get),
+  'artifacts.publish': defineCommand(artifactCommands.publish),
+  'artifacts.listAll': defineCommand(artifactCommands.listAll),
+  'artifacts.delete': defineCommand(artifactCommands.delete),
+  'artifacts.templates': defineCommand(artifactCommands.templates),
+  'artifacts.template': defineCommand(artifactCommands.template),
+  'artifacts.saveTemplate': defineCommand(artifactCommands.saveTemplate),
+  'artifacts.duplicateTemplate': defineCommand(artifactCommands.duplicateTemplate),
+  'artifacts.restoreTemplate': defineCommand(artifactCommands.restoreTemplate),
+  'artifacts.deleteTemplate': defineCommand(artifactCommands.deleteTemplate),
+  'artifacts.setTemplateEnabled': defineCommand(artifactCommands.setTemplateEnabled),
+  'artifacts.exportTemplate': defineCommand(artifactCommands.exportTemplate),
+  'artifacts.importTemplates': defineCommand(artifactCommands.importTemplates),
+  'apps.list': defineCommand(openInCommands.apps),
+  'workspaces.openIn': defineCommand(openInCommands.open),
+  'files.list': defineCommand(fileCommands.list),
+  'files.read': defineCommand(fileCommands.read),
+  /**
+   * Runs the repository's run script or one of its actions in a workspace, in a terminal of its
+   * own, stopping it first if it's running. In `nonconcurrent` run mode, the same action is
+   * stopped in the repository's other workspaces before it starts.
+   */
+  'runs.start': defineCommand({
+    input: z.object({ workspaceId: z.string(), actionId: z.string(), ...TerminalSize.shape }),
+    output: z.object({ terminal: TerminalTab }),
+  }),
+  /** Stops a running action and everything it started. Returns once it has ended. */
+  'runs.stop': defineCommand({
+    input: z.object({ terminalId: z.string() }),
+    output: z.object({}),
+  }),
+  'plugins.list': defineCommand(pluginCommands.list),
+  'plugins.search': defineCommand(pluginCommands.search),
+  'plugins.prepareFolder': defineCommand(pluginCommands.prepareFolder),
+  'plugins.prepare': defineCommand(pluginCommands.prepare),
+  'plugins.confirm': defineCommand(pluginCommands.confirm),
+  'plugins.cancel': defineCommand(pluginCommands.cancel),
+  'plugins.setEnabled': defineCommand(pluginCommands.setEnabled),
+  'plugins.remove': defineCommand(pluginCommands.remove),
+  'plugins.checkUpdates': defineCommand(pluginCommands.checkUpdates),
+  'extensions.list': defineCommand(extensionCommands.list),
+  'extensions.openPage': defineCommand(extensionCommands.openPage),
+  'extensions.runCommand': defineCommand(extensionCommands.runCommand),
+  'extensions.pageRequest': defineCommand(extensionCommands.pageRequest),
+  'extensions.setSetting': defineCommand(extensionCommands.setSetting),
+  'extensions.restart': defineCommand(extensionCommands.restart),
+  'extensions.forgetAddress': defineCommand(extensionCommands.forgetAddress),
+  'extensions.board': defineCommand(extensionCommands.board),
+  'extensions.moveCard': defineCommand(extensionCommands.moveCard),
+  'extensions.cardAction': defineCommand(extensionCommands.cardAction),
+  'extensions.answerDialog': defineCommand(extensionCommands.answerDialog),
+  'extensions.searchMentions': defineCommand(extensionCommands.searchMentions),
+  'themes.list': defineCommand(themeCommands.list),
+  'themes.syntax': defineCommand(themeCommands.syntax),
+  'mcp.list': defineCommand(mcpCommands.list),
+  'mcp.save': defineCommand(mcpCommands.save),
+  'mcp.setEnabled': defineCommand(mcpCommands.setEnabled),
+  'mcp.delete': defineCommand(mcpCommands.delete),
+  'mcp.check': defineCommand(mcpCommands.check),
+  'mcp.signOut': defineCommand(mcpCommands.signOut),
+  'spotlight.start': defineCommand(spotlightCommands.start),
+  'spotlight.stop': defineCommand(spotlightCommands.stop),
+  /** Opens a new terminal in a workspace; at most `MAX_TERMINALS`. */
+  'terminals.create': defineCommand({
+    input: z.object({ workspaceId: z.string(), ...TerminalSize.shape }),
+    output: z.object({ terminal: TerminalTab }),
+  }),
+  /** Ends a terminal's shell and removes it, with its history. */
+  'terminals.close': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({}),
+  }),
+  /** The local ports that what runs in a workspace's terminals listens on, its own first. */
+  'terminals.ports': defineCommand({
+    input: z.object({ workspaceId: z.string() }),
+    output: z.object({ ports: z.array(z.int().min(1).max(65535)) }),
+  }),
+  /** Keys typed or text pasted. After the shell has exited, ↵ starts a new one. */
+  'terminals.write': defineCommand({
+    input: z.object({ id: z.string(), data: z.string().max(1024 * 1024) }),
+    output: z.object({}),
+  }),
+  'terminals.resize': defineCommand({
+    input: z.object({ id: z.string(), ...TerminalSize.shape }),
+    output: z.object({}),
+  }),
+  /** Changes a queued message's text. */
+  'sessions.editQueued': defineCommand({
+    input: z.object({ sessionId: z.string(), id: z.string(), message: MessageText }),
+    output: z.object({}),
+  }),
+  /** Moves a queued message before another one, or to the end. */
+  'sessions.moveQueued': defineCommand({
+    input: z.object({ sessionId: z.string(), id: z.string(), before: z.string().optional() }),
+    output: z.object({}),
+  }),
+  /** Takes a message off the queue. */
+  'sessions.cancelQueued': defineCommand({
+    input: z.object({ sessionId: z.string(), id: z.string() }),
+    output: z.object({}),
+  }),
+  /** Sends a queued message now: into the running turn, or as a new turn when idle. */
+  'sessions.steerQueued': defineCommand({
+    input: z.object({ sessionId: z.string(), id: z.string() }),
+    output: z.object({ turnId: z.string() }),
+  }),
+  /** Holds a queued message back while the user edits it; releasing it may send it. */
+  'sessions.holdQueued': defineCommand({
+    input: z.object({ sessionId: z.string(), id: z.string(), held: z.boolean() }),
+    output: z.object({}),
+  }),
+  /**
+   * Pauses a session's queue, or resumes it: while paused nothing is sent from it unless the
+   * user sends that message. Resuming an idle session sends the first one.
+   */
+  'sessions.pauseQueue': defineCommand({
+    input: z.object({ sessionId: z.string(), paused: z.boolean() }),
+    output: z.object({}),
+  }),
+  /** Stops the running turn. */
+  'sessions.interrupt': defineCommand({
+    input: z.object({ sessionId: z.string() }),
+    output: z.object({}),
+  }),
+} satisfies Record<string, CommandDefinition>
+
+/** Every stream the backend serves. */
+export const streams = {
+  /** Stream check: emits `from`…`to` inclusive, `intervalMs` apart. */
+  count: defineStream({
+    input: z
+      .object({
+        from: z.int(),
+        to: z.int(),
+        intervalMs: z.int().min(0).max(1000).default(0),
+      })
+      .refine((input) => input.to >= input.from && input.to - input.from <= 10_000, {
+        message: 'to must be between from and from + 10000',
+      }),
+    item: z.object({ n: z.int() }),
+  }),
+  /**
+   * A session's events after `afterIndex` (-1 for all), then new ones as they are stored, and
+   * its status. Resubscribe from the last index seen to catch up after a reconnect.
+   */
+  'sessions.events': defineStream({
+    input: z.object({ sessionId: z.string(), afterIndex: z.int().min(-1).default(-1) }),
+    item: SessionStreamItem,
+  }),
+  /**
+   * A terminal's output: what it shows so far, then what follows. Starts a shell if it has
+   * none yet (after a restart).
+   */
+  'terminals.output': defineStream({
+    input: z.object({ id: z.string(), ...TerminalSize.shape }),
+    item: TerminalOutput,
+  }),
+  /**
+   * A signal whenever a workspace's files, commits or target branch may have changed: list its
+   * diff again. Sent once on subscribing too.
+   */
+  'diff.changes': defineStream({
+    input: z.object({ workspaceId: z.string() }),
+    item: z.object({ at: z.number() }),
+  }),
+  /** A workspace's terminals, whenever they change (and on subscribing). */
+  'terminals.list': defineStream({
+    input: z.object({ workspaceId: z.string() }),
+    item: z.object({ terminals: z.array(TerminalTab) }),
+  }),
+  /**
+   * Signs in to an MCP server that uses OAuth: says where the user approves it, then that
+   * it's done. Ending the stream gives up.
+   */
+  'mcp.signIn': defineStream({ input: z.object({ id: z.string() }), item: McpSignIn }),
+  /** A repository's Spotlight, on subscribing and whenever it changes or logs something. */
+  'spotlight.watch': defineStream({
+    input: z.object({ repoId: z.string() }),
+    item: SpotlightStatus,
+  }),
+  /**
+   * A signal whenever workspaces, their chats' status or the sidebar sections change: list
+   * them again. Sent once on subscribing too, so a reconnect catches up.
+   */
+  'workspaces.changes': defineStream({
+    input: z.object({}),
+    item: z.object({ at: z.number() }),
+  }),
+  /** The GitHub account's status, on subscribing and whenever it changes. */
+  'github.status': defineStream({
+    input: z.object({}),
+    item: GitHubStatus,
+  }),
+  /** A workspace's linked pull requests, on subscribing and whenever they change. */
+  'pullRequests.list': defineStream({
+    input: z.object({ workspaceId: z.string() }),
+    item: z.object({ pullRequests: z.array(PullRequest) }),
+  }),
+  /** Notices from now on (archived on merge). */
+  'notices.watch': defineStream({ input: z.object({}), item: Notice }),
+  /** What extensions do that windows should know of, from now on. */
+  'extensions.events': defineStream({ input: z.object({}), item: ExtensionEvent }),
+} satisfies Record<string, StreamDefinition>
+
+type Commands = typeof commands
+type Streams = typeof streams
+export type CommandName = keyof Commands
+export type StreamName = keyof Streams
+
+/** What callers pass (defaults may be omitted). */
+export type CommandInput<N extends CommandName> = z.input<Commands[N]['input']>
+export type CommandOutput<N extends CommandName> = z.output<Commands[N]['output']>
+export type StreamInput<N extends StreamName> = z.input<Streams[N]['input']>
+export type StreamItem<N extends StreamName> = z.output<Streams[N]['item']>
+/** What handlers receive, after parsing and defaults. */
+export type ParsedCommandInput<N extends CommandName> = z.output<Commands[N]['input']>
+export type ParsedStreamInput<N extends StreamName> = z.output<Streams[N]['input']>

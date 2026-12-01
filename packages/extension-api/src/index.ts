@@ -1,0 +1,361 @@
+/**
+ * What an extension is given. Types only: the app provides the implementation, in
+ * the process it runs for the extension. A package says which version it needs with
+ * `engines.batonstand`.
+ *
+ * An extension is a module that exports `activate`, and optionally `deactivate`:
+ *
+ * ```ts
+ * export function activate(ctx: ExtensionContext) {
+ *   ctx.commands.register('hello', () => ctx.ui.toast('Hello'))
+ * }
+ * ```
+ *
+ * Values that cross to the app (storage, page messages) must be JSON.
+ */
+import type { DatabaseSync } from 'node:sqlite'
+
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
+
+export interface Disposable {
+  dispose(): void
+}
+
+export type SettingValue = string | number | boolean
+
+export interface Commands {
+  /** Handles a command the manifest contributes. */
+  register(id: string, handler: () => unknown): Disposable
+}
+
+export interface Settings {
+  /** The user's value, or the manifest's default; undefined without either. */
+  get(key: string): SettingValue | undefined
+  onDidChange(handler: (key: string) => void): Disposable
+}
+
+/** Needs the `secrets` permission. Encrypted, and this extension's own. */
+export interface Secrets {
+  get(key: string): Promise<string | undefined>
+  set(key: string, value: string): Promise<void>
+  delete(key: string): Promise<void>
+}
+
+export interface KeyValueStore {
+  get<T extends Json = Json>(key: string): Promise<T | undefined>
+  set(key: string, value: Json): Promise<void>
+  delete(key: string): Promise<void>
+  keys(): Promise<string[]>
+}
+
+export interface Storage {
+  /** Up to 1 MB a value and 5 MB in all. */
+  kv: KeyValueStore
+  /** The extension's own database file, opened once. */
+  sqlite(): Promise<DatabaseSync>
+}
+
+export interface HttpRequest {
+  method?: string
+  headers?: Record<string, string> | [string, string][]
+  body?: string | Uint8Array | URLSearchParams
+}
+
+export interface Http {
+  /**
+   * A request made by the app, to an address `permissions.network` covers; every redirect must
+   * be covered too. Up to 10 MB each way, and 30 seconds.
+   */
+  fetch(url: string, init?: HttpRequest): Promise<Response>
+  /**
+   * Needs `permissions.chosenAddresses`. Asks the user to let it connect to an address's
+   * origin, https or http on this Mac, such as one they've typed. True once they have, or if
+   * it was allowed already. The app words the question, and the user can take it back.
+   */
+  requestAccess(address: string): Promise<boolean>
+}
+
+export interface DialogField {
+  id: string
+  label: string
+  /** `text` unless said. A password's text isn't shown. */
+  type?: 'text' | 'password' | 'multiline' | 'select'
+  /** A select's choices. */
+  options?: { value: string; label: string }[]
+  /** What it holds to begin with. */
+  value?: string
+  required?: boolean
+}
+
+export interface Dialog {
+  title: string
+  message?: string
+  confirmLabel?: string
+  fields?: DialogField[]
+}
+
+export interface Ui {
+  /** A short message in the app's corner, with the extension's name. */
+  toast(text: string, options?: { tone?: 'info' | 'success' | 'warning' }): Promise<void>
+  /** Shows one of the extension's pages. */
+  openPage(id: string): Promise<void>
+  openWorkspace(id: string): Promise<void>
+  /**
+   * Asks the user. Resolves with what the fields held, or undefined if it was cancelled. One
+   * at a time; time spent waiting for the user doesn't count against the call that asked.
+   */
+  showDialog(dialog: Dialog): Promise<Record<string, string> | undefined>
+}
+
+export type WorkspaceStatus = 'backlog' | 'in-progress' | 'in-review' | 'done' | 'canceled'
+
+export interface Repository {
+  id: string
+  name: string
+  /** A project groups repositories, and has no branches to choose. */
+  kind: 'repository' | 'project'
+  defaultBranch: string
+  remoteUrl: string | null
+}
+
+export interface Workspace {
+  id: string
+  name: string
+  repositoryId: string
+  branch: string | null
+  targetBranch: string
+  /** Its folder. */
+  path: string
+  state: 'initializing' | 'setting_up' | 'ready' | 'failed' | 'archived'
+  status: WorkspaceStatus
+  /** Its open chats. */
+  sessionIds: string[]
+  createdAt: number
+  lastActivityAt: number | null
+}
+
+/**
+ * Needs `workspaces:read` (or `create`). Repositories the user has turned the extension off in
+ * are left out, with their workspaces, and no event about them is heard.
+ */
+export interface Repositories {
+  list(): Promise<Repository[]>
+}
+
+export interface NewWorkspace {
+  repositoryId: string
+  /** Letters, digits, `.`, `_` and `-`; one is chosen if left out, or if it's taken. */
+  name?: string
+  /** The new branch's name; not for a project. */
+  branch?: string
+  /** What it starts from; the repository's default branch if left out. */
+  baseBranch?: string
+  /** The first message to its agent, sent once the workspace is set up. */
+  firstSession: { message: string; model?: string; title?: string }
+  /**
+   * Files put in `ctx.workspaceContext.directory` before the agent starts; needs the
+   * `workspaceContext` permission.
+   */
+  files?: { path: string; contents: string }[]
+}
+
+export interface Workspaces {
+  /** Needs `workspaces:read`. Archived ones are left out unless asked for. */
+  list(filter?: {
+    repositoryId?: string
+    statuses?: WorkspaceStatus[]
+    includeArchived?: boolean
+  }): Promise<Workspace[]>
+  /** Needs `workspaces:read`. Those that don't exist are left out. */
+  get(ids: string[]): Promise<Workspace[]>
+  /** Needs `workspaces:create`. */
+  create(workspace: NewWorkspace): Promise<{ workspace: Workspace; sessionId: string }>
+  /** Needs `workspaces:update`. */
+  setStatus(id: string, status: WorkspaceStatus): Promise<void>
+}
+
+export interface Sessions {
+  /** Needs `sessions:create`, and `sessions:send` for a message. */
+  create(session: {
+    workspaceId: string
+    title?: string
+    message?: string
+    model?: string
+  }): Promise<{ sessionId: string }>
+  /**
+   * Needs `sessions:send`. While a turn runs, `queue` waits for it to end and `steer` adds to
+   * it; left out, the user's setting decides. The agent plans for the message and waits for
+   * the user's approval, and it's always queued, unless the user turned that off.
+   */
+  send(sessionId: string, text: string, options?: { mode?: 'queue' | 'steer' }): Promise<void>
+}
+
+export interface AppEvents {
+  'workspace.status': { workspaceId: string; status: WorkspaceStatus; previous: WorkspaceStatus }
+  'session.state': {
+    sessionId: string
+    workspaceId: string
+    state: 'idle' | 'running' | 'waiting_for_user' | 'error'
+    previous: 'idle' | 'running' | 'waiting_for_user' | 'error'
+  }
+  'pullRequest.opened': PullRequestEvent
+  'pullRequest.merged': PullRequestEvent
+}
+
+export interface PullRequestEvent {
+  workspaceId: string
+  /** `owner/name`. */
+  repository: string
+  number: number
+  url: string
+  title: string | null
+}
+
+export interface Events {
+  /**
+   * Needs `events:<name>`. Heard only while the extension is running: list `onStartup` in
+   * `activationEvents` to hear what happens from the start.
+   */
+  on<N extends keyof AppEvents>(name: N, handler: (event: AppEvents[N]) => unknown): Disposable
+}
+
+/** Needs the `workspaceContext` permission. */
+export interface WorkspaceContext {
+  /** Where this extension's files go, from the workspace's folder: `.context/ext/<id>`. */
+  directory: string
+  /** Writes a file there, up to 5 MB. Returns its path from the workspace's folder. */
+  writeFile(workspaceId: string, path: string, contents: string): Promise<string>
+}
+
+export interface BoardColumn {
+  id: string
+  title: string
+  /** More cards than this are pointed out. */
+  wipLimit?: number
+}
+
+export interface BoardCard {
+  id: string
+  columnId: string
+  title: string
+  subtitle?: string
+  badges?: string[]
+  assignee?: string
+  /** An http or https address, opened in the browser. */
+  url?: string
+  /** The workspace working on it: the card shows how it's doing, and opens it. */
+  linkedWorkspaceId?: string
+}
+
+/** A board's data; the app draws it. */
+export interface BoardProvider {
+  getColumns(): BoardColumn[] | Promise<BoardColumn[]>
+  /** Up to 2000. */
+  getCards(): BoardCard[] | Promise<BoardCard[]>
+  /** With it, cards can be dragged between columns. */
+  moveCard?(cardId: string, toColumnId: string): unknown
+  /** What's offered on each card. */
+  actions?: { id: string; title: string }[]
+  runAction?(actionId: string, cardId: string): unknown
+  /** Calls `listener` when the board should be read again. */
+  onDidChange?(listener: () => void): Disposable | undefined
+}
+
+export interface Boards {
+  /** For a board the manifest contributes, by its `provider`. */
+  registerProvider(id: string, provider: BoardProvider): Disposable
+}
+
+export interface MentionProvider {
+  /** What `#query` finds; the first 20 are shown. 5 seconds. */
+  search(
+    query: string,
+  ):
+    | { id: string; label: string; detail?: string }[]
+    | Promise<{ id: string; label: string; detail?: string }[]>
+  /**
+   * What a mentioned item holds, saved as a file for the agent to read when the message is
+   * sent. 15 seconds, or 5 for words that matched the mention's `pattern`, whose `id` is the
+   * matched text. Undefined if there's no such item.
+   */
+  resolve(
+    id: string,
+  ):
+    | { filename: string; contents: string }
+    | undefined
+    | Promise<{ filename: string; contents: string } | undefined>
+}
+
+export interface Mentions {
+  /** For a mention the manifest contributes, by its `provider`. */
+  registerProvider(id: string, provider: MentionProvider): Disposable
+}
+
+/** Which chat's agent is calling. */
+export interface AgentToolCall {
+  workspaceId: string
+  sessionId: string
+}
+
+/** Needs the `agentTools` permission. */
+export interface AgentTools {
+  /**
+   * Answers a tool the manifest contributes, with text for the agent. `input` has been checked
+   * against the tool's `inputSchema`. What's thrown is told to the agent as the tool's error.
+   * 60 seconds; text over 100,000 characters is cut.
+   */
+  register(
+    name: string,
+    handler: (input: Record<string, Json>, call: AgentToolCall) => string | Promise<string>,
+  ): Disposable
+}
+
+export interface Pages {
+  /** Answers what a page asks with `batonstand.request`. */
+  register(
+    id: string,
+    handler: (message: Json) => Json | undefined | Promise<Json | undefined>,
+  ): Disposable
+  /** Sends to a page that's open: `batonstand.onMessage`. */
+  post(id: string, message: Json): Promise<void>
+}
+
+export interface ExtensionContext {
+  /** The package's name. */
+  name: string
+  version: string
+  commands: Commands
+  settings: Settings
+  secrets: Secrets
+  storage: Storage
+  http: Http
+  ui: Ui
+  pages: Pages
+  repositories: Repositories
+  workspaces: Workspaces
+  sessions: Sessions
+  events: Events
+  workspaceContext: WorkspaceContext
+  boards: Boards
+  mentions: Mentions
+  agentTools: AgentTools
+}
+
+export interface Extension {
+  activate(ctx: ExtensionContext): unknown
+  /** Called when the extension is turned off, updated or removed, and on quit; 5 seconds. */
+  deactivate?(): unknown
+}
+
+/**
+ * `window.batonstand` in a page, once it has loaded `/__baton/bridge.js`. The theme's colours
+ * are CSS variables on the page's root, `--baton-*`.
+ */
+export interface BatonstandPage {
+  /** The id of the page being shown. */
+  page: string
+  /** Asks the extension, which answers through `ctx.pages.register`. */
+  request(message: Json): Promise<Json>
+  /** What the extension sends with `ctx.pages.post`. Returns a function that stops listening. */
+  onMessage(handler: (message: Json) => void): () => void
+}

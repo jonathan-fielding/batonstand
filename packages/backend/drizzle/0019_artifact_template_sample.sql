@@ -1,0 +1,1 @@
+ALTER TABLE `artifact_template_versions` ADD `sample` text;

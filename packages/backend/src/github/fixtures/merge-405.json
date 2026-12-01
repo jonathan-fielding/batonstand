@@ -1,0 +1,29 @@
+{
+  "description": "Merging a pull request with conflicts: 405",
+  "recorded": "2026-11-29",
+  "exchanges": [
+    {
+      "request": {
+        "method": "PUT",
+        "path": "/repos/acme/widgets/pulls/3/merge",
+        "body": {
+          "merge_method": "rebase",
+          "sha": "1227991da9ca8625af1b00794321afea33c782ee"
+        }
+      },
+      "response": {
+        "status": 405,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-ratelimit-limit": "5000",
+          "x-ratelimit-remaining": "4986"
+        },
+        "body": {
+          "message": "Pull Request has merge conflicts",
+          "documentation_url": "https://docs.github.com/rest/pulls/pulls#merge-a-pull-request",
+          "status": "405"
+        }
+      }
+    }
+  ]
+}

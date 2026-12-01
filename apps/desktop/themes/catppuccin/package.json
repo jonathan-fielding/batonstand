@@ -1,0 +1,24 @@
+{
+  "name": "@batonstand/theme-catppuccin",
+  "version": "1.0.0",
+  "description": "Catppuccin for Batonstand",
+  "license": "MIT",
+  "private": true,
+  "keywords": [
+    "batonstand-plugin"
+  ],
+  "engines": {
+    "batonstand": "^1.0.0"
+  },
+  "batonstand": {
+    "kind": "theme",
+    "themes": [
+      {
+        "id": "latte",
+        "label": "Catppuccin Latte",
+        "appearance": "light",
+        "tokens": "./latte.json"
+      }
+    ]
+  }
+}

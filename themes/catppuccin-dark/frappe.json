@@ -1,0 +1,43 @@
+{
+  "ui": {
+    "bg": "#303446",
+    "bg-elevated": "#292c3c",
+    "fg": "#c6d0f5",
+    "fg-muted": "#a5adce",
+    "border": "#414559",
+    "accent": "#ca9ee6",
+    "danger": "#e78284",
+    "warning": "#e5c890",
+    "success": "#a6d189"
+  },
+  "diff": {
+    "added-bg": "#a6d18926",
+    "removed-bg": "#e7828426",
+    "added-fg": "#a6d189",
+    "removed-fg": "#e78284"
+  },
+  "terminal": {
+    "background": "#303446",
+    "foreground": "#c6d0f5",
+    "cursor": "#f2d5cf",
+    "ansi": [
+      "#51576d",
+      "#e78284",
+      "#a6d189",
+      "#e5c890",
+      "#8caaee",
+      "#f4b8e4",
+      "#81c8be",
+      "#a5adce",
+      "#626880",
+      "#e67172",
+      "#8ec772",
+      "#d9ba73",
+      "#7b9ef0",
+      "#f2a4db",
+      "#5abfb5",
+      "#b5bfe2"
+    ]
+  },
+  "syntax": "./syntax/frappe.json"
+}

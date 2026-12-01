@@ -1,0 +1,43 @@
+{
+  "ui": {
+    "bg": "#1a1b26",
+    "bg-elevated": "#16161e",
+    "fg": "#c0caf5",
+    "fg-muted": "#878caa",
+    "border": "#292e42",
+    "accent": "#7aa2f7",
+    "danger": "#f7768e",
+    "warning": "#e0af68",
+    "success": "#9ece6a"
+  },
+  "diff": {
+    "added-bg": "#9ece6a26",
+    "removed-bg": "#f7768e26",
+    "added-fg": "#9ece6a",
+    "removed-fg": "#f7768e"
+  },
+  "terminal": {
+    "background": "#1a1b26",
+    "foreground": "#c0caf5",
+    "cursor": "#c0caf5",
+    "ansi": [
+      "#363b54",
+      "#f7768e",
+      "#73daca",
+      "#e0af68",
+      "#7aa2f7",
+      "#bb9af7",
+      "#7dcfff",
+      "#787c99",
+      "#363b54",
+      "#f7768e",
+      "#73daca",
+      "#e0af68",
+      "#7aa2f7",
+      "#bb9af7",
+      "#7dcfff",
+      "#acb0d0"
+    ]
+  },
+  "syntax": "./syntax/tokyo-night.json"
+}

@@ -1,0 +1,190 @@
+import {
+  type CommandInput,
+  type ProtocolError,
+  type SidebarSection,
+  unwrap,
+  type Workspace,
+} from '@batonstand/protocol'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useSyncExternalStore } from 'react'
+import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
+
+const sectionsKey = ['sections'] as const
+
+/**
+ * Keeps the sidebar live: every `workspaces.changes` signal refetches workspaces, repositories,
+ * sections, session lists and review comments. After the stream drops (a backend restart) it waits for the
+ * backend and subscribes again; the first item then refreshes everything.
+ */
+export function useSidebarChanges() {
+  const queryClient = useQueryClient()
+  useEffect(() => {
+    let stopped = false
+    let unsubscribe: (() => void) | undefined
+    let retry: ReturnType<typeof setTimeout> | undefined
+    let attempt = 0
+    const refresh = () => {
+      // Review comments too: an agent's DiffComment signals a change.
+      for (const queryKey of [
+        ['workspaces'],
+        ['repos'],
+        sectionsKey,
+        ['sessions'],
+        ['reviews'],
+        // The Artifacts page.
+        ['artifacts-all'],
+      ]) {
+        void queryClient.invalidateQueries({ queryKey })
+      }
+    }
+    const reconnect = () => {
+      unsubscribe?.()
+      unsubscribe = undefined
+      retry = setTimeout(() => void connect(), Math.min(250 * 2 ** attempt++, 4000))
+    }
+    const connect = async () => {
+      if (stopped) return
+      if ((await window.api.backend.getStatus()).state !== 'running') return reconnect()
+      unsubscribe = window.api.subscribe(
+        'workspaces.changes',
+        {},
+        {
+          onItem: () => {
+            attempt = 0
+            refresh()
+          },
+          onEnd: () => {
+            if (!stopped) reconnect()
+          },
+        },
+      )
+    }
+    void connect()
+    return () => {
+      stopped = true
+      clearTimeout(retry)
+      unsubscribe?.()
+    }
+  }, [queryClient])
+}
+
+export function useSections() {
+  return useQuery({
+    queryKey: sectionsKey,
+    queryFn: async () => unwrap(await window.api.invoke('sections.list', {})).sections,
+  })
+}
+
+/** Sidebar edits. The change stream refreshes the lists; these also refetch at once. */
+export function useSidebarActions() {
+  const queryClient = useQueryClient()
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ['workspaces'] })
+    void queryClient.invalidateQueries({ queryKey: sectionsKey })
+  }
+  const place = useMutation<void, ProtocolError, CommandInput<'workspaces.place'>>({
+    mutationFn: async (input) => {
+      unwrap(await window.api.invoke('workspaces.place', input))
+    },
+    onSuccess: refresh,
+  })
+  const createSection = useMutation<SidebarSection, ProtocolError, { name: string; icon?: string }>(
+    {
+      mutationFn: async (input) =>
+        unwrap(await window.api.invoke('sections.create', input)).section,
+      onSuccess: refresh,
+    },
+  )
+  const updateSection = useMutation<void, ProtocolError, CommandInput<'sections.update'>>({
+    mutationFn: async (input) => {
+      unwrap(await window.api.invoke('sections.update', input))
+    },
+    onSuccess: refresh,
+  })
+  const deleteSection = useMutation<void, ProtocolError, string>({
+    mutationFn: async (id) => {
+      unwrap(await window.api.invoke('sections.delete', { id }))
+    },
+    onSuccess: refresh,
+  })
+  return { place, createSection, updateSection, deleteSection }
+}
+
+const subscribeFocus = (onChange: () => void) => {
+  window.addEventListener('focus', onChange)
+  window.addEventListener('blur', onChange)
+  return () => {
+    window.removeEventListener('focus', onChange)
+    window.removeEventListener('blur', onChange)
+  }
+}
+
+/** Clears a workspace's unread mark while its chat is on screen and the window has the focus. */
+export function useMarkViewed(workspace: Workspace | undefined) {
+  const queryClient = useQueryClient()
+  const id = workspace?.id
+  const unread = workspace?.unread
+  const focused = useSyncExternalStore(subscribeFocus, () => document.hasFocus())
+  useEffect(() => {
+    if (!id || !unread || !focused) return
+    void window.api
+      .invoke('workspaces.markViewed', { id })
+      .then(() => queryClient.invalidateQueries({ queryKey: ['workspaces'] }))
+  }, [id, unread, focused, queryClient])
+}
+
+/** What of the sidebar's passing state others can ask for: naming a new section. */
+export const useSidebarUi = create<{
+  creatingSection: boolean
+  setCreatingSection(creatingSection: boolean): void
+}>()((set) => ({
+  creatingSection: false,
+  setCreatingSection: (creatingSection) => set({ creatingSection }),
+}))
+
+export type GroupBy = 'project' | 'status' | 'none'
+export type SortBy = 'updated' | 'created'
+export type ShowWorkspaces = 'active' | 'archived' | 'all'
+
+/** The workspace list's view menu, remembered across restarts. */
+export const useSidebarView = create<{
+  groupBy: GroupBy
+  sortBy: SortBy
+  show: ShowWorkspaces
+  /** A repository id, or null for all projects. */
+  project: string | null
+  set: (
+    view: Partial<{
+      groupBy: GroupBy
+      sortBy: SortBy
+      show: ShowWorkspaces
+      project: string | null
+    }>,
+  ) => void
+}>()(
+  persist(
+    (set) => ({
+      groupBy: 'project',
+      sortBy: 'updated',
+      show: 'active',
+      project: null,
+      set: (view) => set(view),
+    }),
+    { name: 'batonstand.sidebar-view', version: 1 },
+  ),
+)
+
+/** Where a dropped workspace goes in a group ordered by `sortOrder`: before `before`, or last. */
+export function sortOrderFor(
+  group: readonly Workspace[],
+  moving: string,
+  before: string | undefined,
+): number {
+  const others = group.filter((w) => w.id !== moving)
+  const at = before ? others.findIndex((w) => w.id === before) : -1
+  if (at === -1) return (others.at(-1)?.sortOrder ?? 0) + 1
+  const next = others[at]?.sortOrder ?? 0
+  const previous = at > 0 ? others[at - 1]?.sortOrder : undefined
+  return previous === undefined ? next - 1 : (previous + next) / 2
+}

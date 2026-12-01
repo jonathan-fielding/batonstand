@@ -1,0 +1,739 @@
+import { randomUUID } from 'node:crypto'
+import { existsSync, readFileSync, symlinkSync } from 'node:fs'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { MessageChannel, type MessagePort } from 'node:worker_threads'
+import {
+  type AgentRunner,
+  awaitsExtensionPlan,
+  EXTENSION_PLAN_SETTING,
+  type ExtensionEvent,
+  formatExtensionMention,
+  messagePermission,
+  pendingMessages,
+  type RunnerListeners,
+  type TurnRequest,
+  toolPermission,
+} from '@batonstand/protocol'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { createChanges, SIDEBAR_WRITES } from '../changes.ts'
+import { type Database, openDatabase } from '../db/index.ts'
+import { inspectRepository } from '../git/repository.ts'
+import { fixtureDir, initRepo, runGit } from '../git/test-repos.ts'
+import { createCommandHandlers } from '../handlers.ts'
+import type { Secrets } from '../secrets.ts'
+import { createSessionLog, type SessionLog } from '../sessions/log.ts'
+import { createSessionService, type SessionService } from '../sessions/service.ts'
+import type { MessagePortLike } from '../transport.ts'
+import { createExtensionApp, type ExtensionApp } from './app.ts'
+import { offIn, offInWorkspace } from './enabled.ts'
+import { createAppEvents } from './events.ts'
+import { runExtensionHost } from './host/runtime.ts'
+import { createExtensionManager, type ExtensionManager, extensionId } from './manager.ts'
+import { createExtensionStore } from './store.ts'
+
+/**
+ * What an extension may do to the app: a real extension in the real host,
+ * against a real repository, the app's own commands and sessions, and a scripted agent.
+ */
+
+const like = (port: MessagePort): MessagePortLike => ({
+  postMessage: (message) => port.postMessage(message),
+  on: ((event: 'message' | 'close', listener: (value: never) => void) => {
+    if (event === 'message') port.on('message', (data) => listener({ data } as never))
+    else port.on('close', () => listener(undefined as never))
+  }) as MessagePortLike['on'],
+  start: () => port.start(),
+  close: () => port.close(),
+})
+
+/** Prompts the agents were given, and whether each was to be planned. */
+const prompts: string[] = []
+const planned: boolean[] = []
+
+class AnsweringRunner implements AgentRunner {
+  readonly agentType = 'claude' as const
+  status: 'idle' | 'working' = 'idle'
+  constructor(readonly listeners: RunnerListeners) {}
+  send(turn: TurnRequest) {
+    prompts.push(turn.prompt)
+    planned.push(turn.planMode === true)
+    this.status = 'working'
+    this.listeners.onStatus('working')
+    setTimeout(() => {
+      this.status = 'idle'
+      this.listeners.onStatus('idle', turn.turnId)
+    }, 150)
+  }
+  steer() {
+    return undefined
+  }
+  async interrupt() {}
+  close() {}
+}
+
+/**
+ * An extension that does as its page is asked: every part of its context, and a board and a
+ * mention provider over a list it keeps.
+ */
+const EXTENSION = `
+export function activate(ctx) {
+  const heard = []
+  let changed = () => {}
+  const cards = [
+    { id: 'AB-1', columnId: 'todo', title: 'Fix the thing', url: 'https://example.com/AB-1' },
+  ]
+  ctx.boards.registerProvider('issues', {
+    getColumns: () => [{ id: 'todo', title: 'To do' }, { id: 'done', title: 'Done', wipLimit: 3 }],
+    getCards: async () =>
+      Promise.all(cards.map(async (card) => ({
+        ...card,
+        linkedWorkspaceId: (await ctx.storage.kv.get(card.id)) ?? undefined,
+      }))),
+    moveCard: (id, columnId) => {
+      cards.find((card) => card.id === id).columnId = columnId
+      changed()
+    },
+    actions: [{ id: 'start', title: 'Start work', secret: 'not shown' }],
+    runAction: async (action, id) => {
+      const [repo] = await ctx.repositories.list()
+      const answer = await ctx.ui.showDialog({
+        title: 'Start ' + id,
+        fields: [
+          { id: 'message', label: 'Message', type: 'multiline', required: true },
+          { id: 'size', label: 'Size', type: 'select', options: [{ value: 's', label: 'Small' }] },
+        ],
+      })
+      if (!answer) return
+      const made = await ctx.workspaces.create({
+        repositoryId: repo.id,
+        name: id.toLowerCase(),
+        branch: 'work/' + id,
+        firstSession: { message: answer.message, title: id },
+        files: [{ path: 'ticket.md', contents: '# ' + id }],
+      })
+      await ctx.storage.kv.set(id, made.workspace.id)
+    },
+    onDidChange: (listener) => {
+      changed = listener
+      return { dispose() {} }
+    },
+  })
+  ctx.mentions.registerProvider('issues', {
+    search: (query) => cards.filter((c) => c.id.includes(query)).map((c) => ({ id: c.id, label: c.id, detail: c.title })),
+    resolve: async (id) => {
+      // A slow one, and one it doesn't have.
+      if (id === 'AB-7') await new Promise((done) => setTimeout(done, 400))
+      if (id === 'AB-404') return undefined
+      return id === 'gone' ? undefined : { filename: id + '.md', contents: 'About ' + id }
+    },
+  })
+  ctx.agentTools.register('find', async ({ q }, call) => q + ' in ' + call.workspaceId)
+  ctx.agentTools.register('note', () => {
+    throw new Error('No room.')
+  })
+  let refused
+  try {
+    for (const name of ['workspace.status', 'session.state']) {
+      ctx.events.on(name, (event) => heard.push({ name, ...event }))
+    }
+  } catch (error) {
+    refused = error.message
+  }
+  ctx.pages.register('probe', async ({ op, args = [] }) => {
+    const ops = {
+      repositories: () => ctx.repositories.list(),
+      list: (filter) => ctx.workspaces.list(filter),
+      get: (ids) => ctx.workspaces.get(ids),
+      create: (input) => ctx.workspaces.create(input),
+      setStatus: (id, status) => ctx.workspaces.setStatus(id, status),
+      session: (input) => ctx.sessions.create(input),
+      send: (id, text, options) => ctx.sessions.send(id, text, options),
+      write: (id, path, text) => ctx.workspaceContext.writeFile(id, path, text),
+      directory: () => ctx.workspaceContext.directory,
+      open: (id) => ctx.ui.openWorkspace(id),
+      heard: () => heard,
+      refused: () => refused,
+    }
+    try {
+      return { value: (await ops[op](...args)) ?? null }
+    } catch (error) {
+      return { error: error.message }
+    }
+  })
+}
+`
+
+const dir = fixtureDir()
+const changes = createChanges(5)
+let db: Database
+let log: SessionLog
+let sessions: SessionService
+let manager: ExtensionManager
+let repoId: string
+let events: ReturnType<typeof createAppEvents>
+const emitted: ExtensionEvent[] = []
+
+const KEY = 'AB-\\d+'
+let commands: ReturnType<typeof createCommandHandlers>
+
+const TOOLS = [
+  {
+    name: 'find',
+    description: 'Find one',
+    inputSchema: { type: 'object', properties: { q: { type: 'string' } }, required: ['q'] },
+    readOnly: true,
+  },
+  { name: 'note', description: 'Leave a note' },
+]
+
+const ALL = [
+  'workspaces:read',
+  'workspaces:create',
+  'workspaces:update',
+  'sessions:create',
+  'sessions:send',
+  'events:workspace.status',
+  'events:session.state',
+  'workspaceContext',
+  messagePermission(KEY),
+  toolPermission({ name: 'find', readOnly: true }),
+  toolPermission({ name: 'note', readOnly: false }),
+]
+
+const probe =
+  (name: string) =>
+  (op: string, ...args: unknown[]) =>
+    // biome-ignore lint/suspicious/noExplicitAny: each operation answers its own shape
+    manager.pageRequest(name, 'probe', { op, args }) as Promise<{ value?: any; error?: string }>
+
+beforeAll(async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  db = await openDatabase({
+    path: dir.path('test.db'),
+    migrationsFolder: join(import.meta.dirname, '../../drizzle'),
+    workerPath: new URL('../db/worker.ts', import.meta.url),
+    onWrite: (op) => SIDEBAR_WRITES.has(op) && changes.notify(),
+  })
+  const paths = {
+    workspacesDir: dir.path('workspaces'),
+    logsDir: dir.path('logs'),
+    archiveDir: dir.path('archive'),
+    draftsDir: dir.path('drafts'),
+  }
+  const shellEnv = async () => ({ PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir.root })
+  repoId = (await db.write('addRepo', await inspectRepository(initRepo(dir.path('widgets'))))).repo
+    .id
+  log = createSessionLog(db)
+  sessions = createSessionService({
+    db,
+    log,
+    createRunner: async (_, listeners) => new AnsweringRunner(listeners),
+    extensionMention: (workspaceId, mention, typed) =>
+      manager.resolveMention(workspaceId, mention, typed),
+    typedMentions: (workspaceId, message) => manager.typedMentions(workspaceId, message),
+  })
+  const secrets: Secrets = {
+    get: async () => undefined,
+    set: async () => {},
+    delete: async () => {},
+    status: async () => 'unset',
+  }
+  commands = createCommandHandlers({ db, secrets, paths, sessions, changes, shellEnv })
+  let app: ExtensionApp | undefined
+
+  const folder = dir.path('package')
+  await mkdir(folder, { recursive: true })
+  await writeFile(join(folder, 'host.mjs'), EXTENSION)
+  await writeFile(
+    join(folder, 'package.json'),
+    JSON.stringify({
+      name: 'tracker',
+      batonstand: {
+        kind: 'extension',
+        main: './host.mjs',
+        ui: './ui',
+        permissions: { workspaceContext: true, agentTools: true },
+        contributes: {
+          agentTools: TOOLS,
+          pages: [
+            { id: 'probe', title: 'Probe' },
+            { id: 'issues', title: 'Issues' },
+          ],
+          boards: [{ id: 'issues', provider: 'issues' }],
+          mentions: [{ trigger: '#', provider: 'issues', pattern: KEY }],
+        },
+      },
+    }),
+  )
+  manager = createExtensionManager({
+    installed: async () => [
+      { name: 'tracker', version: '1.0.0', folder, permissionsGranted: ALL },
+      // The same code, allowed nothing, or only to begin things.
+      { name: 'nobody', version: '1.0.0', folder, permissionsGranted: [] },
+      {
+        name: 'starter',
+        version: '1.0.0',
+        folder,
+        permissionsGranted: ['workspaces:create', 'sessions:create'],
+      },
+    ],
+    spawn: async () => {
+      const { port1, port2 } = new MessageChannel()
+      runExtensionHost(like(port2))
+      const exited = Promise.withResolvers<number>()
+      return {
+        port: like(port1),
+        exited: exited.promise,
+        kill: () => {
+          port2.close()
+          exited.resolve(0)
+        },
+      }
+    },
+    servePages: async () => {},
+    app: () => app,
+    offIn: (name, id) => offIn(db, name, id),
+    offInWorkspace: (name, id) => offInWorkspace(db, name, id),
+    onLoaded: async () => events.refresh(),
+    store: createExtensionStore(dir.path('data')),
+    secrets,
+  })
+  app = createExtensionApp({ db, commands, sessions, paths, shellEnv })
+  events = createAppEvents({
+    db,
+    changes,
+    workspaces: async () => (await commands['workspaces.list']({})).workspaces,
+    wanted: () => manager.wantsEvents(),
+    emit: (name, event) => manager.deliver(name, event),
+  })
+  manager.watch((event) => emitted.push(event))
+  await manager.reconcile()
+})
+
+afterAll(async () => {
+  events.close()
+  await manager.close()
+  await sessions.closeAll()
+  await db.close()
+  vi.restoreAllMocks()
+  dir.cleanup()
+})
+
+const asked = () =>
+  vi.waitFor(() => {
+    const dialog = manager.openDialogs()[0]
+    if (dialog?.type !== 'dialog') throw new Error('No question yet')
+    return dialog
+  })
+
+describe('an extension’s board', () => {
+  it('is what its provider gives, with only what the app shows of its actions', async () => {
+    expect(await manager.board('tracker', 'issues')).toEqual({
+      columns: [
+        { id: 'todo', title: 'To do' },
+        { id: 'done', title: 'Done', wipLimit: 3 },
+      ],
+      cards: [
+        {
+          id: 'AB-1',
+          columnId: 'todo',
+          title: 'Fix the thing',
+          url: 'https://example.com/AB-1',
+        },
+      ],
+      actions: [{ id: 'start', title: 'Start work' }],
+      movable: true,
+    })
+    await expect(manager.board('tracker', 'probe')).rejects.toThrow(/no board/)
+  })
+
+  it('moves a card through the provider, and hears that it changed', async () => {
+    await manager.moveCard('tracker', 'issues', 'AB-1', 'done')
+    expect((await manager.board('tracker', 'issues')).cards[0]?.columnId).toBe('done')
+    await expect
+      .poll(() => emitted)
+      .toContainEqual({ type: 'boardChanged', name: 'tracker', provider: 'issues' })
+  })
+
+  it('starts a workspace from a card, asking the user first', async () => {
+    const done = manager.cardAction('tracker', 'issues', 'AB-1', 'start')
+    const dialog = await asked()
+    expect(dialog).toMatchObject({ name: 'tracker', dialog: { title: 'Start AB-1' } })
+    expect(() => manager.answerDialog(dialog.id, { message: ' ' })).toThrow(/Message is needed/)
+    expect(() => manager.answerDialog(dialog.id, { message: 'x', size: 'xl' })).toThrow(
+      /isn’t one of its choices/,
+    )
+    manager.answerDialog(dialog.id, { message: 'Please fix it', size: 's', extra: 'dropped' })
+    await done
+    expect(emitted).toContainEqual({ type: 'dialogClosed', id: dialog.id })
+    expect(() => manager.answerDialog(dialog.id, null)).toThrow(/no longer stands/)
+
+    const linked = (await manager.board('tracker', 'issues')).cards[0]?.linkedWorkspaceId ?? ''
+    const workspace = db.reads.getWorkspace(linked)
+    expect(workspace).toMatchObject({ name: 'ab-1', branch: 'work/AB-1' })
+    const [session] = db.reads.listSessions(linked)
+    expect(session?.title).toBe('AB-1')
+    // Sent once the workspace is set up, as the extension's.
+    await expect
+      .poll(() =>
+        log.read(session?.id ?? '').find((e) => e.type === 'userMessage' && e.state === 'sent'),
+      )
+      .toMatchObject({ message: 'Please fix it', senderExtension: 'tracker' })
+    const file = `.context/ext/tracker-${extensionId('tracker').slice(0, 6)}/ticket.md`
+    expect(readFileSync(join(workspace?.directoryPath ?? '', file), 'utf8')).toBe('# AB-1')
+    expect(runGit(workspace?.directoryPath ?? '', 'status', '--porcelain')).toBe('')
+  })
+
+  it('drops the question of an extension that stops', async () => {
+    const done = manager.cardAction('tracker', 'issues', 'AB-1', 'start')
+    done.catch(() => {})
+    const { id } = await asked()
+    await manager.restart('tracker')
+    expect(manager.openDialogs()).toEqual([])
+    expect(emitted).toContainEqual({ type: 'dialogClosed', id })
+    await expect(done).rejects.toThrow()
+  })
+
+  it('does nothing when the question is cancelled', async () => {
+    const before = db.reads.listWorkspaces().length
+    const done = manager.cardAction('tracker', 'issues', 'AB-1', 'start')
+    manager.answerDialog((await asked()).id, null)
+    await done
+    expect(db.reads.listWorkspaces()).toHaveLength(before)
+  })
+})
+
+describe('what an extension may do to the app', () => {
+  const run = (op: string, ...args: unknown[]) => probe('tracker')(op, ...args)
+  const workspaceId = () => db.reads.listWorkspaces()[0]?.id ?? ''
+
+  it('refuses each request it didn’t ask permission for', async () => {
+    const nobody = probe('nobody')
+    const id = workspaceId()
+    const first = { message: 'Go' }
+    for (const [permission, op, ...args] of [
+      ['workspaces:read', 'repositories'],
+      ['workspaces:read', 'list'],
+      ['workspaces:read', 'get', [id]],
+      ['workspaces:create', 'create', { repositoryId: repoId, firstSession: first }],
+      ['workspaces:update', 'setStatus', id, 'done'],
+      ['sessions:create', 'session', { workspaceId: id }],
+      ['sessions:send', 'send', 'x', 'y'],
+      ['workspaceContext', 'write', id, 'a', 'b'],
+    ] as const) {
+      expect((await nobody(op, ...args)).error, op).toContain(`the ${permission} permission`)
+    }
+    expect((await nobody('refused')).value).toMatch(/events:workspace\.status permission/)
+    expect((await nobody('heard')).value).toEqual([])
+  })
+
+  it('asks for what else a request would do', async () => {
+    const starter = probe('starter')
+    const withFiles = {
+      repositoryId: repoId,
+      firstSession: { message: 'Go' },
+      files: [{ path: 'a', contents: 'b' }],
+    }
+    expect((await starter('create', withFiles)).error).toMatch(/workspaceContext permission/)
+    expect((await starter('session', { workspaceId: workspaceId(), message: 'Go' })).error).toMatch(
+      /sessions:send permission/,
+    )
+    // Creating needs the repositories' names.
+    expect((await starter('repositories')).value).toHaveLength(1)
+    expect((await starter('list')).error).toMatch(/workspaces:read permission/)
+  })
+
+  it('reads repositories and workspaces', async () => {
+    expect((await run('repositories')).value).toMatchObject([
+      { id: repoId, name: 'widgets', kind: 'repository', defaultBranch: 'main' },
+    ])
+    const [first] = (await run('list')).value
+    expect(first).toMatchObject({ id: workspaceId(), name: 'ab-1', branch: 'work/AB-1' })
+    expect((await run('list', { statuses: ['done'] })).value).toEqual([])
+    expect((await run('get', [workspaceId(), 'nothing'])).value).toHaveLength(1)
+  })
+
+  it('moves a workspace’s status, and hears of it', async () => {
+    await run('setStatus', workspaceId(), 'in-review')
+    expect(db.reads.getWorkspace(workspaceId())?.manualStatus).toBe('in-review')
+    await expect
+      .poll(async () => (await run('heard')).value)
+      .toContainEqual(
+        expect.objectContaining({
+          name: 'workspace.status',
+          workspaceId: workspaceId(),
+          status: 'in-review',
+        }),
+      )
+  })
+
+  it('starts chats and sends to them, in its own name', async () => {
+    const { sessionId } = (
+      await run('session', { workspaceId: workspaceId(), message: 'Review it' })
+    ).value
+    await expect
+      .poll(async () => (await run('heard')).value)
+      .toContainEqual(expect.objectContaining({ name: 'session.state', sessionId, state: 'idle' }))
+    await run('send', sessionId, 'And again')
+    await expect
+      .poll(() => log.read(sessionId).filter((e) => e.type === 'userMessage' && e.state === 'sent'))
+      .toMatchObject([
+        { message: 'Review it', senderExtension: 'tracker' },
+        { message: 'And again', senderExtension: 'tracker' },
+      ])
+    expect((await run('send', 'nowhere', 'x')).error).toMatch(/no chat/)
+  })
+
+  it('has the agent plan for each of its messages, in a turn of its own', async () => {
+    const { sessionId } = (await run('session', { workspaceId: workspaceId() })).value
+    // Asked to steer it into a turn under way, which may not be planning: it waits instead.
+    await sessions.send(sessionId, { message: 'Mine' })
+    await run('send', sessionId, 'Theirs', { mode: 'steer' })
+    await expect
+      .poll(() => log.read(sessionId).filter((e) => e.type === 'userMessage' && e.state === 'sent'))
+      .toMatchObject([{ message: 'Mine' }, { message: 'Theirs', planMode: true }])
+    expect(awaitsExtensionPlan(log.read(sessionId))).toBe(true)
+    expect(planned.slice(-2)).toEqual([false, true])
+    // Not once the user turns that off.
+    await db.write('setSetting', { key: EXTENSION_PLAN_SETTING, value: false })
+    await expect.poll(() => db.reads.getSession(sessionId)?.status).toBe('idle')
+    await run('send', sessionId, 'Go on')
+    await expect.poll(() => prompts.at(-1)).toBe('Go on')
+    expect(planned.at(-1)).toBe(false)
+    expect(awaitsExtensionPlan(log.read(sessionId))).toBe(false)
+    await db.write('setSetting', { key: EXTENSION_PLAN_SETTING, value: true })
+  })
+
+  it('opens a workspace that exists', async () => {
+    await run('open', workspaceId())
+    expect(emitted).toContainEqual({
+      type: 'openWorkspace',
+      name: 'tracker',
+      workspaceId: workspaceId(),
+    })
+    expect((await run('open', randomUUID())).error).toMatch(/no workspace/)
+  })
+
+  it('numbers a name that’s taken, and refuses a branch git wouldn’t take', async () => {
+    const input = { repositoryId: repoId, firstSession: { message: 'Go' } }
+    expect((await run('create', { ...input, branch: 'a..b' })).error).toMatch(/isn’t a branch/)
+    expect((await run('create', { ...input, baseBranch: 'main:x' })).error).toMatch(
+      /isn’t a branch/,
+    )
+    expect((await run('create', { ...input, name: '../up' })).error).toMatch(/letters, digits/)
+    const made = (await run('create', { ...input, name: 'ab-1' })).value.workspace
+    expect(made.name).toBe('ab-1-2')
+    await expect.poll(() => db.reads.getWorkspace(made.id)?.state).toBe('ready')
+  })
+
+  it('writes only inside its folder of the workspace', async () => {
+    const folder = db.reads.getWorkspace(workspaceId())?.directoryPath ?? ''
+    const directory = (await run('directory')).value
+    const written = await run('write', workspaceId(), 'notes/one.md', 'one')
+    expect(written.value).toBe(`${directory}/notes/one.md`)
+    expect(await readFile(join(folder, written.value), 'utf8')).toBe('one')
+    for (const path of ['../x', '/etc/x', 'a/../../x', 'a\\\\b', 'a//b', '.']) {
+      expect((await run('write', workspaceId(), path, 'x')).error, path).toMatch(/path inside/)
+    }
+    // A link an agent left behind leads nowhere: a folder's is refused, a file's replaced.
+    const outside = dir.path('outside')
+    await mkdir(outside, { recursive: true })
+    await writeFile(join(outside, 'kept'), 'kept')
+    symlinkSync(outside, join(folder, directory, 'away'))
+    expect((await run('write', workspaceId(), 'away/new', 'x')).error).toMatch(/in the way/)
+    expect(existsSync(join(outside, 'new'))).toBe(false)
+    symlinkSync(join(outside, 'kept'), join(folder, directory, 'link'))
+    await run('write', workspaceId(), 'link', 'mine')
+    expect(readFileSync(join(outside, 'kept'), 'utf8')).toBe('kept')
+    expect(readFileSync(join(folder, directory, 'link'), 'utf8')).toBe('mine')
+  })
+
+  it('limits how often it creates', async () => {
+    const input = { repositoryId: 'nowhere', firstSession: { message: 'Go' } }
+    let refused: string | undefined
+    for (let i = 0; i < 40 && !refused?.includes('Too many'); i++) {
+      refused = (await run('create', input)).error
+    }
+    expect(refused).toMatch(/Too many/)
+  })
+})
+
+describe('an extension’s mentions', () => {
+  it('are found by what’s typed after #', async () => {
+    expect((await manager.searchMentions('AB')).results).toContainEqual({
+      id: 'AB-1',
+      label: 'AB-1',
+      detail: 'Fix the thing',
+      name: 'tracker',
+      extension: extensionId('tracker'),
+      provider: 'issues',
+    })
+  })
+
+  it('become a file the agent is told to read', async () => {
+    const workspace = db.reads.listWorkspaces()[0]
+    const { id } = await sessions.create(workspace?.id ?? '')
+    const mention = { extension: extensionId('tracker'), provider: 'issues', item: 'AB-1' }
+    const message = `Look at ${formatExtensionMention(mention, 'AB-1')}`
+    await sessions.send(id, { message })
+    const file = `.context/ext/tracker-${extensionId('tracker').slice(0, 6)}/AB-1.md`
+    expect(prompts.at(-1)).toContain(`Look at [AB-1](${file})`)
+    expect(prompts.at(-1)).toContain(`- ${file} (10 B)`)
+    expect(readFileSync(join(workspace?.directoryPath ?? '', file), 'utf8')).toBe('About AB-1')
+    // The chat keeps what was typed.
+    expect(pendingMessages(log.read(id))).toEqual([])
+    expect(log.read(id).find((e) => e.type === 'userMessage')).toMatchObject({ message })
+  })
+
+  it('are what a message names in words its pattern matches', async () => {
+    const workspace = db.reads.listWorkspaces()[0]
+    const { id } = await sessions.create(workspace?.id ?? '')
+    await sessions.send(id, { message: 'Is AB-2 like #AB-3, UTF-8 or AB-404?' })
+    const folder = `.context/ext/tracker-${extensionId('tracker').slice(0, 6)}`
+    const prompt = prompts.at(-1) ?? ''
+    // The words stay; the files are listed for the agent to read.
+    expect(prompt).toContain('Is AB-2 like #AB-3, UTF-8 or AB-404?')
+    expect(prompt).toContain(`- ${folder}/AB-2.md (10 B)\n- ${folder}/AB-3.md (10 B)`)
+    expect(prompt).not.toContain('AB-404.md')
+    expect(prompt).not.toContain('couldn’t be fetched')
+  })
+
+  it('are fetched for a message steered into a turn', async () => {
+    const { id } = await sessions.create(db.reads.listWorkspaces()[0]?.id ?? '')
+    await sessions.send(id, { message: 'Start' })
+    // The scripted agent takes nothing mid-turn, so it waits, and is fetched when sent.
+    await sessions.send(id, { message: 'And AB-5', mode: 'steer' })
+    await expect.poll(() => prompts.at(-1)).toContain('AB-5.md')
+  })
+
+  it('don’t let a second message overtake one still being fetched', async () => {
+    const { id } = await sessions.create(db.reads.listWorkspaces()[0]?.id ?? '')
+    const [first, second] = await Promise.all([
+      sessions.send(id, { message: 'Slow AB-7' }),
+      sessions.send(id, { message: 'Quick' }),
+    ])
+    expect([first.state, second.state]).toEqual(['sent', 'queued'])
+    await expect.poll(() => prompts.at(-1)).toBe('Quick')
+  })
+
+  it('fetch nothing when an extension wrote them', async () => {
+    const [workspace] = db.reads.listWorkspaces()
+    const { id } = await sessions.create(workspace?.id ?? '')
+    const mention = { extension: extensionId('tracker'), provider: 'issues', item: 'AB-9' }
+    await probe('tracker')('send', id, `${formatExtensionMention(mention, 'AB-9')} AB-8`)
+    expect(prompts.at(-1)?.split('\n').at(-1)).toBe('AB-9 AB-8')
+    const file = `.context/ext/tracker-${extensionId('tracker').slice(0, 6)}/AB-9.md`
+    expect(existsSync(join(workspace?.directoryPath ?? '', file))).toBe(false)
+    expect(existsSync(join(workspace?.directoryPath ?? '', file.replace('9', '8')))).toBe(false)
+  })
+
+  it('say so when they can’t be fetched', async () => {
+    const { id } = await sessions.create(db.reads.listWorkspaces()[0]?.id ?? '')
+    const mention = { extension: extensionId('tracker'), provider: 'issues', item: 'gone' }
+    await sessions.send(id, { message: formatExtensionMention(mention, 'gone') })
+    expect(prompts.at(-1)).toContain('gone (its details couldn’t be fetched)')
+  })
+})
+
+describe('an extension’s agent tools', () => {
+  const caller = () => ({ workspaceId: db.reads.listWorkspaces()[0]?.id ?? '', sessionId: 's' })
+  const tool = async (name: string) => {
+    const [offered] = await manager.agentTools(repoId)
+    const found = offered?.tools.find((one) => one.name === name)
+    if (!found) throw new Error(`No tool ${name}`)
+    return found
+  }
+
+  it('are offered by those allowed to give them', async () => {
+    expect(await manager.agentTools(repoId)).toMatchObject([
+      {
+        server: `ext_tracker_${extensionId('tracker').slice(0, 6)}`,
+        extension: 'tracker',
+        tools: [
+          { name: 'find', description: 'Find one', readOnly: true },
+          { name: 'note', readOnly: false, inputSchema: { type: 'object', properties: {} } },
+        ],
+      },
+    ])
+  })
+
+  it('are answered by the extension, told which chat asks', async () => {
+    const asking = caller()
+    expect(await (await tool('find')).run({ q: 'AB-1' }, asking)).toBe(
+      `AB-1 in ${asking.workspaceId}`,
+    )
+    await expect((await tool('note')).run({}, asking)).rejects.toThrow('No room.')
+  })
+})
+
+describe('an extension turned off in a repository', () => {
+  const run = (op: string, ...args: unknown[]) => probe('tracker')(op, ...args)
+  const turn = (excludedExtensions: string[]) =>
+    db.write('updateRepo', { id: repoId, excludedExtensions })
+
+  it('sees nothing of it and changes nothing in it', async () => {
+    const workspace = db.reads.listWorkspaces()[0]?.id ?? ''
+    const { sessionId } = (await run('session', { workspaceId: workspace })).value
+    const [offered] = await manager.agentTools(repoId)
+    const mention = { extension: extensionId('tracker'), provider: 'issues', item: 'AB-1' }
+    await turn(['tracker'])
+
+    expect((await run('repositories')).value).toEqual([])
+    expect((await run('list', { includeArchived: true })).value).toEqual([])
+    expect((await run('get', [workspace])).value).toEqual([])
+    const input = { repositoryId: repoId, firstSession: { message: 'Go' } }
+    for (const [op, ...args] of [
+      ['create', input],
+      ['setStatus', workspace, 'done'],
+      ['session', { workspaceId: workspace }],
+      ['send', sessionId, 'Hello'],
+      ['write', workspace, 'a', 'b'],
+      ['open', workspace],
+    ] as const) {
+      // `create` may have used up its allowance in the tests above.
+      expect((await run(op, ...args)).error, op).toMatch(/turned off in that|Too many/)
+    }
+
+    // The others run the same code, and are still on.
+    const found = (await manager.searchMentions('AB', repoId)).results.map((one) => one.name)
+    expect(new Set(found)).toEqual(new Set(['nobody', 'starter']))
+    expect(await manager.typedMentions(workspace, 'AB-1')).toEqual([])
+    await expect(manager.resolveMention(workspace, mention)).rejects.toThrow(/turned off/)
+    expect(await manager.agentTools(repoId)).toEqual([])
+    // Nor does a chat that was given its tools before.
+    await expect(offered?.tools[0]?.run({ q: 'x' }, caller())).rejects.toThrow(/turned off/)
+
+    const before = (await run('heard')).value.length
+    await commands['workspaces.setStatus']({ id: workspace, status: 'backlog' })
+    await events.refresh()
+    await commands['workspaces.setStatus']({ id: workspace, status: 'done' })
+    await events.refresh()
+    expect((await run('heard')).value).toHaveLength(before)
+
+    // Others are as they were, and it is again once switched back.
+    await turn([])
+    expect((await run('repositories')).value).toHaveLength(1)
+    expect(await manager.typedMentions(workspace, 'AB-1')).toHaveLength(1)
+    expect(await manager.agentTools(repoId)).toHaveLength(1)
+  })
+
+  const caller = () => ({ workspaceId: db.reads.listWorkspaces()[0]?.id ?? '', sessionId: 's' })
+
+  it('is off in a project holding it', async () => {
+    const other = (
+      await db.write('addRepo', await inspectRepository(initRepo(dir.path('gadgets'))))
+    ).repo.id
+    const { repo: project } = await commands['projects.create']({
+      name: 'Both',
+      repoIds: [repoId, other],
+    })
+    expect(offIn(db, 'tracker', project.id)).toBe(false)
+    await turn(['tracker'])
+    expect(offIn(db, 'tracker', project.id)).toBe(true)
+    expect(offIn(db, 'tracker', other)).toBe(false)
+    expect(offIn(db, 'starter', project.id)).toBe(false)
+    expect((await run('repositories')).value).toMatchObject([{ id: other }])
+    await turn([])
+  })
+})

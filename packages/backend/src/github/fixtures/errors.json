@@ -1,0 +1,74 @@
+{
+  "description": "A missing repository (404), a bad search (422) and a bad token (401)",
+  "recorded": "2026-11-29",
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/octocat/this-repository-does-not-exist"
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-ratelimit-limit": "5000",
+          "x-ratelimit-remaining": "4990",
+          "x-ratelimit-reset": "1795965014",
+          "x-ratelimit-resource": "core",
+          "x-ratelimit-used": "10"
+        },
+        "body": {
+          "message": "Not Found",
+          "documentation_url": "https://docs.github.com/rest/repos/repos#get-a-repository",
+          "status": "404"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/search/issues?q="
+      },
+      "response": {
+        "status": 422,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-ratelimit-limit": "30",
+          "x-ratelimit-remaining": "29",
+          "x-ratelimit-reset": "1795962153",
+          "x-ratelimit-resource": "search",
+          "x-ratelimit-used": "1"
+        },
+        "body": {
+          "message": "Validation Failed",
+          "errors": [
+            {
+              "resource": "Search",
+              "field": "q",
+              "code": "missing"
+            }
+          ],
+          "documentation_url": "https://docs.github.com/v3/search",
+          "status": "422"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/user"
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "message": "Bad credentials",
+          "documentation_url": "https://docs.github.com/rest",
+          "status": "401"
+        }
+      }
+    }
+  ]
+}

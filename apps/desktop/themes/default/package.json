@@ -1,0 +1,30 @@
+{
+  "name": "@batonstand/theme-default",
+  "version": "1.0.0",
+  "description": "The Batonstand themes for Batonstand",
+  "license": "MIT",
+  "private": true,
+  "keywords": [
+    "batonstand-plugin"
+  ],
+  "engines": {
+    "batonstand": "^1.0.0"
+  },
+  "batonstand": {
+    "kind": "theme",
+    "themes": [
+      {
+        "id": "light",
+        "label": "Batonstand Light",
+        "appearance": "light",
+        "tokens": "./light.json"
+      },
+      {
+        "id": "dark",
+        "label": "Batonstand Dark",
+        "appearance": "dark",
+        "tokens": "./dark.json"
+      }
+    ]
+  }
+}

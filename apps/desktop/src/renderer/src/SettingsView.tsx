@@ -1,0 +1,941 @@
+import {
+  AGENT_CONTROL_SETTING,
+  AGENT_PREVIEW_SETTING,
+  ANTHROPIC_API_KEY_SECRET,
+  ARCHIVE_ON_MERGE_SETTING,
+  ARTIFACTS_ENABLED_SETTING,
+  ARTIFACTS_TAB_SETTING,
+  AUTO_RENAME_SETTING,
+  BRANCH_PREFIX_SETTING,
+  BRANCH_RENAME_PROMPT_SETTING,
+  CLAUDE_MODELS,
+  CLAUDE_TOOL_APPROVALS_SETTING,
+  COMPLETION_SOUNDS,
+  CompletionSound,
+  DEFAULT_GITHUB_APP_SLUG,
+  DEFAULT_GITHUB_CLIENT_ID,
+  DEFAULT_SOUND,
+  DELETE_BRANCH_SETTING,
+  DIFF_COMMENTS_TOOL_SETTING,
+  FOLLOW_UP_SETTING,
+  GITHUB_APP_SLUG_SETTING,
+  GITHUB_CLIENT_ID_SETTING,
+  GitHubSource,
+  type GitHubStatus,
+  isBranchPrefix,
+  NOTIFICATIONS_SETTING,
+  type ProtocolError,
+  REVIEW_MODEL_SETTING,
+  REVIEW_PREFERENCES_SETTING,
+  type SecretStatus,
+  SOUND_SETTING,
+  unwrap,
+} from '@batonstand/protocol'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Bell,
+  Bot,
+  GitBranch,
+  GitPullRequest,
+  Keyboard,
+  MessageSquare,
+  Palette,
+  Plug,
+  Puzzle,
+  Shapes,
+} from 'lucide-react'
+import { type ReactNode, useState } from 'react'
+import { AppearancePage } from './AppearanceSettings.tsx'
+import { useArtifactsEnabled } from './artifacts.ts'
+import { useGitHubAccess, useGitHubActions, useGitHubStatus } from './github.ts'
+import { McpSettingsPage } from './McpSettings.tsx'
+import { PluginsPage } from './PluginsSettings.tsx'
+import { ShortcutsPage } from './ShortcutsPage.tsx'
+import { useSelection } from './selection.ts'
+import { useSetSetting, useSetting } from './settings.ts'
+import { TemplateLibrary } from './TemplateLibrary.tsx'
+import { BUTTON, PAGE_TITLE, Switch } from './ui.tsx'
+
+/** Settings pages, by group. Only what exists so far. */
+const GROUPS = [
+  {
+    title: 'General',
+    pages: [
+      {
+        id: 'chat',
+        icon: MessageSquare,
+        title: 'Chat',
+        description: 'How messages reach the agent.',
+        keywords: 'follow-up behavior queue steer send',
+      },
+      {
+        id: 'notifications',
+        icon: Bell,
+        title: 'Notifications',
+        description: 'How you hear that a chat has finished or needs you.',
+        keywords: 'agent notifications completion sound alert',
+      },
+      {
+        id: 'appearance',
+        icon: Palette,
+        title: 'Appearance',
+        description: 'The app’s colours, in code and the terminal too.',
+        keywords: 'theme light dark system colours colors catppuccin gruvbox nord tokyo night',
+      },
+      {
+        id: 'plugins',
+        icon: Puzzle,
+        title: 'Plugins',
+        description: 'Themes and extensions from npm. A package is checked before it’s installed.',
+        keywords: 'themes extensions npm install packages registry mirror provenance updates',
+      },
+      {
+        id: 'git',
+        icon: GitBranch,
+        title: 'Git',
+        description: 'The branches of your workspaces.',
+        keywords: 'branch name prefix rename delete on archive merge',
+      },
+      {
+        id: 'shortcuts',
+        icon: Keyboard,
+        title: 'Keyboard shortcuts',
+        description: 'The keys for what you do most. Click one to change it.',
+        keywords: 'keys bindings hotkeys',
+      },
+    ],
+  },
+  {
+    title: 'Connections',
+    pages: [
+      {
+        id: 'github',
+        icon: GitPullRequest,
+        title: 'GitHub',
+        description: 'Your GitHub account, for pushing branches, pull requests and checks.',
+        keywords: 'account sign in access token app repositories',
+      },
+    ],
+  },
+  {
+    title: 'Agents & environment',
+    pages: [
+      {
+        id: 'claude-code',
+        icon: Bot,
+        title: 'Claude Code',
+        description: 'How Claude Code runs in your workspaces.',
+        keywords:
+          'sign in tool approvals api key review comments edit workspaces review model preferences',
+      },
+      {
+        id: 'mcp',
+        icon: Plug,
+        title: 'MCP servers',
+        description:
+          'Tools from servers you choose, for your agents. Changes apply to chats started afterwards.',
+        keywords: 'mcp tools connect oauth token headers integrations',
+      },
+      {
+        id: 'artifacts',
+        icon: Shapes,
+        title: 'Artifacts',
+        description: 'The pages agents publish, and the templates they can make them from.',
+        keywords: 'enable artifacts tab published templates import export diagram slides',
+      },
+    ],
+  },
+] as const
+
+type Page = (typeof GROUPS)[number]['pages'][number]
+type PageId = Page['id']
+export const PAGES: readonly Page[] = GROUPS.flatMap((group): readonly Page[] => group.pages)
+
+const secretKey = ['secrets', ANTHROPIC_API_KEY_SECRET] as const
+
+/** A settings row: title and description on the left, the control on the right. */
+function Row({
+  title,
+  description,
+  children,
+}: {
+  title: string
+  description: ReactNode
+  children?: ReactNode
+}) {
+  return (
+    <div className="flex items-start gap-6 border-b border-border py-4 last:border-b-0">
+      <div className="min-w-48 flex-1">
+        <h3 className="text-sm font-medium">{title}</h3>
+        <div className="mt-1 text-sm text-fg-muted select-text">{description}</div>
+      </div>
+      {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}
+    </div>
+  )
+}
+
+const SOUND_NAMES: Record<CompletionSound, string> = {
+  chime: 'Chime',
+  knock: 'Knock',
+  rise: 'Rise',
+  none: 'None',
+}
+
+/** General → Notifications. */
+function NotificationsPage() {
+  const notify = useSetting(NOTIFICATIONS_SETTING).data !== false
+  const setNotify = useSetSetting(NOTIFICATIONS_SETTING)
+  const stored = CompletionSound.safeParse(useSetting(SOUND_SETTING).data)
+  const sound = stored.success ? stored.data : DEFAULT_SOUND
+  const setSound = useSetSetting(SOUND_SETTING)
+  return (
+    <>
+      <Row
+        title="Agent notifications"
+        description="Show a macOS notification when a chat you aren’t looking at finishes or needs you."
+      >
+        <Switch
+          label="Agent notifications"
+          checked={notify}
+          onChange={(on) => setNotify.mutate(on)}
+        />
+      </Row>
+      <Row title="Completion sound" description="Played at the same moments.">
+        <select
+          aria-label="Completion sound"
+          value={sound}
+          onChange={(event) => {
+            const next = CompletionSound.parse(event.target.value)
+            setSound.mutate(next)
+            window.api.previewSound(next)
+          }}
+          className="rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm"
+        >
+          {COMPLETION_SOUNDS.map((name) => (
+            <option key={name} value={name}>
+              {SOUND_NAMES[name]}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          disabled={sound === 'none'}
+          onClick={() => window.api.previewSound(sound)}
+          className={BUTTON}
+        >
+          Play
+        </button>
+      </Row>
+    </>
+  )
+}
+
+/** One of Artifacts' switches, on unless turned off. */
+function ArtifactSwitch({
+  setting,
+  title,
+  description,
+  disabled,
+}: {
+  setting: string
+  title: string
+  description: string
+  disabled?: boolean
+}) {
+  const on = useSetting(setting).data !== false
+  const set = useSetSetting(setting)
+  return (
+    <Row title={title} description={description}>
+      <Switch label={title} checked={on} disabled={disabled} onChange={(on) => set.mutate(on)} />
+    </Row>
+  )
+}
+
+/** Agents & environment → Artifacts. */
+function ArtifactsSettingsPage() {
+  const enabled = useArtifactsEnabled()
+  const select = useSelection((state) => state.select)
+  return (
+    <>
+      <ArtifactSwitch
+        setting={ARTIFACTS_ENABLED_SETTING}
+        title="Enable artifacts"
+        description="Let agents publish pages, and show them in chats, tabs and on the Artifacts page. Chats already open lose the ability at once; what’s published is kept."
+      />
+      <ArtifactSwitch
+        setting={ARTIFACTS_TAB_SETTING}
+        title="Show Artifacts tab"
+        description="In the right panel, beside the workspace’s files."
+        disabled={!enabled}
+      />
+      <Row title="Published artifacts" description="From all your workspaces, on one page.">
+        <button
+          type="button"
+          disabled={!enabled}
+          onClick={() => select({ kind: 'artifacts' })}
+          className={BUTTON}
+        >
+          Show
+        </button>
+      </Row>
+      {enabled && <TemplateLibrary />}
+    </>
+  )
+}
+
+/** The AI review's model; the first choice leaves it to Claude Code. */
+function ReviewModel() {
+  const stored = useSetting(REVIEW_MODEL_SETTING).data
+  const set = useSetSetting(REVIEW_MODEL_SETTING)
+  return (
+    <select
+      aria-label="Review model"
+      value={typeof stored === 'string' ? stored : ''}
+      onChange={(event) => set.mutate(event.target.value)}
+      className="rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm"
+    >
+      <option value="">Default</option>
+      {CLAUDE_MODELS.map((model) => (
+        <option key={model.id} value={model.id}>
+          {model.label}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+/** A text setting, saved with its own button. */
+function TextSetting({
+  settingKey,
+  label,
+  placeholder,
+  rows,
+  problem,
+}: {
+  settingKey: string
+  label: string
+  placeholder: string
+  /** More than one: a text area. */
+  rows?: number
+  /** Why a value can't be saved. */
+  problem?: (value: string) => string | undefined
+}) {
+  const query = useSetting(settingKey)
+  const set = useSetSetting(settingKey)
+  const stored = typeof query.data === 'string' ? query.data : ''
+  /** What's being typed; null shows the stored value. */
+  const [draft, setDraft] = useState<string | null>(null)
+  const value = draft ?? stored
+  const wrong = problem?.(value)
+  const field = {
+    'aria-label': label,
+    value,
+    placeholder,
+    spellCheck: false,
+    disabled: query.isPending,
+    className: 'w-64 rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm select-text',
+  }
+  return (
+    <form
+      className={`flex gap-2 ${rows ? 'flex-col items-end' : 'flex-wrap items-center justify-end'}`}
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (wrong) return
+        set.mutate(value)
+        setDraft(null)
+      }}
+    >
+      {rows ? (
+        <textarea {...field} rows={rows} onChange={(event) => setDraft(event.target.value)} />
+      ) : (
+        <input {...field} onChange={(event) => setDraft(event.target.value)} />
+      )}
+      <button
+        type="submit"
+        aria-label={`Save ${label.toLowerCase()}`}
+        disabled={Boolean(wrong) || value === stored}
+        className={BUTTON}
+      >
+        Save
+      </button>
+      {wrong && (
+        <span role="alert" className="w-full text-right text-xs text-danger">
+          {wrong}
+        </span>
+      )}
+    </form>
+  )
+}
+
+/** A setting that's on or off. */
+function Toggle({
+  settingKey,
+  label,
+  fallback,
+}: {
+  settingKey: string
+  label: string
+  /** When never set. */
+  fallback: boolean
+}) {
+  const stored = useSetting(settingKey).data
+  const set = useSetSetting(settingKey)
+  return (
+    <Switch
+      label={label}
+      checked={typeof stored === 'boolean' ? stored : fallback}
+      onChange={(on) => set.mutate(on)}
+    />
+  )
+}
+
+/** Personal → Git: how workspaces' branches are named and tidied away. */
+function GitPage() {
+  return (
+    <>
+      <Row
+        title="Branch name prefix"
+        description="Put before the branch name of each new workspace, such as your initials followed by a slash."
+      >
+        <TextSetting
+          settingKey={BRANCH_PREFIX_SETTING}
+          label="Branch name prefix"
+          placeholder="alex/"
+          problem={(value) =>
+            isBranchPrefix(value) ? undefined : 'Git can’t start a branch name with that.'
+          }
+        />
+      </Row>
+      <Row
+        title="Automatically rename new branches"
+        description="After a workspace’s first message, give its branch a name that says what the work is."
+      >
+        <Toggle
+          settingKey={AUTO_RENAME_SETTING}
+          label="Automatically rename new branches"
+          fallback={true}
+        />
+      </Row>
+      <Row
+        title="Branch rename preferences"
+        description="Optional. Added to the request for a branch name, such as “start with the ticket number”."
+      >
+        <TextSetting
+          settingKey={BRANCH_RENAME_PROMPT_SETTING}
+          label="Branch rename preferences"
+          placeholder="Start with the ticket number"
+          rows={3}
+        />
+      </Row>
+      <Row
+        title="Delete branch on archive"
+        description="Delete a workspace’s local branch when you archive it. Its commits are kept, and unarchiving restores them to a new branch. A repository can choose differently."
+      >
+        <Toggle
+          settingKey={DELETE_BRANCH_SETTING}
+          label="Delete branch on archive"
+          fallback={false}
+        />
+      </Row>
+      <Row
+        title="Archive on merge"
+        description="Archive a workspace once its pull request is merged, here or on GitHub. Not while agents are running in it, or while it has other pull requests open. A repository can choose differently."
+      >
+        <Toggle settingKey={ARCHIVE_ON_MERGE_SETTING} label="Archive on merge" fallback={false} />
+      </Row>
+    </>
+  )
+}
+
+const signInHelp = (
+  <>
+    Claude Code uses its own login. If it isn’t signed in, run <code>claude</code> in Terminal and
+    sign in with <code>/login</code>, or add an API key below.
+  </>
+)
+
+/**
+ * Agents → Claude Code: how Claude Code signs in. An API key saved
+ * here wins over the user's own Claude Code login. The key is stored encrypted by main and is
+ * never sent back to the window.
+ */
+function ClaudeCodePage() {
+  const queryClient = useQueryClient()
+  const status = useQuery({
+    queryKey: secretKey,
+    queryFn: async (): Promise<SecretStatus> =>
+      unwrap(await window.api.invoke('secrets.status', { key: ANTHROPIC_API_KEY_SECRET })).status,
+  })
+  const [key, setKey] = useState('')
+  const [replacing, setReplacing] = useState(false)
+  const refresh = () => queryClient.invalidateQueries({ queryKey: secretKey })
+  const save = useMutation<void, ProtocolError, string>({
+    mutationFn: async (value) => {
+      unwrap(await window.api.invoke('secrets.set', { key: ANTHROPIC_API_KEY_SECRET, value }))
+    },
+    onSuccess: () => {
+      setKey('')
+      setReplacing(false)
+      void refresh()
+    },
+  })
+  const remove = useMutation<void, ProtocolError>({
+    mutationFn: async () => {
+      unwrap(await window.api.invoke('secrets.delete', { key: ANTHROPIC_API_KEY_SECRET }))
+    },
+    onSuccess: () => void refresh(),
+  })
+
+  const approvals = useSetting(CLAUDE_TOOL_APPROVALS_SETTING).data === true
+  const setApprovals = useSetSetting(CLAUDE_TOOL_APPROVALS_SETTING)
+  const hasKey = status.data === 'set'
+  const editing = status.data === 'unset' || replacing
+  return (
+    <>
+      <Row
+        title="Sign-in"
+        description={
+          <span data-testid="sign-in-mode">
+            {hasKey ? 'Claude Code uses the API key below.' : signInHelp}
+          </span>
+        }
+      />
+      <Row
+        title="Anthropic API key"
+        description={
+          status.data === 'unreadable'
+            ? 'A key is saved but can no longer be read (the Keychain item may have been reset). Remove it and add it again.'
+            : 'Optional. Used instead of your Claude Code login, for new and existing chats from their next message. Stored encrypted on this Mac.'
+        }
+      >
+        {editing ? (
+          <form
+            className="flex items-center gap-2"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (key.trim()) save.mutate(key.trim())
+            }}
+          >
+            <input
+              type="password"
+              aria-label="Anthropic API key"
+              placeholder="sk-ant-…"
+              value={key}
+              onChange={(event) => setKey(event.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              className="w-64 rounded-md border border-border bg-bg-elevated px-2 py-1 font-mono text-sm select-text"
+            />
+            <button type="submit" disabled={!key.trim() || save.isPending} className={BUTTON}>
+              Save
+            </button>
+            {replacing && (
+              <button type="button" className={BUTTON} onClick={() => setReplacing(false)}>
+                Cancel
+              </button>
+            )}
+          </form>
+        ) : (
+          <>
+            {hasKey && (
+              <>
+                <span className="font-mono text-sm text-fg-muted" data-testid="api-key-saved">
+                  Saved
+                </span>
+                <button type="button" className={BUTTON} onClick={() => setReplacing(true)}>
+                  Replace
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              disabled={remove.isPending}
+              className={BUTTON}
+              onClick={() => remove.mutate()}
+            >
+              Remove
+            </button>
+          </>
+        )}
+      </Row>
+      <Row
+        title="Tool approvals"
+        description="Ask before Claude runs commands or edits files that your Claude Code settings don’t already allow. Off, Claude works without asking. Edits outside the workspace are refused either way. Applies from each chat’s next message."
+      >
+        <Switch
+          label="Ask before tool calls"
+          checked={approvals}
+          onChange={(on) => setApprovals.mutate(on)}
+        />
+      </Row>
+      <Row
+        title="Agents read review comments"
+        description="Let Claude read the open review comments on a workspace’s diff whenever it wants. Off, it only sees the comments you add to a message. Applies to chats started or resumed afterwards."
+      >
+        <Toggle
+          settingKey={DIFF_COMMENTS_TOOL_SETTING}
+          label="Agents read review comments"
+          fallback={true}
+        />
+      </Row>
+      <Row
+        title="Allow agents to use previews"
+        description="Let Claude open pages in a workspace’s browser preview, read them, click and type in them, run scripts there and take pictures. On this Mac it does so without asking; on a site in a repository’s preview URLs, where you may be signed in, it asks you each time. Applies to chats started or resumed afterwards."
+      >
+        <Toggle
+          settingKey={AGENT_PREVIEW_SETTING}
+          label="Allow agents to use previews"
+          fallback={true}
+        />
+      </Row>
+      <Row
+        title="Allow agents to edit workspaces"
+        description="Let Claude create and archive workspaces, start other chats and send them messages, add repositories and organise the sidebar. It asks you before changing a repository’s scripts. Applies to chats started or resumed afterwards."
+      >
+        <Toggle
+          settingKey={AGENT_CONTROL_SETTING}
+          label="Allow agents to edit workspaces"
+          fallback={false}
+        />
+      </Row>
+      <Row
+        title="Review model"
+        description="The model that reviews a workspace’s changes when you click Review."
+      >
+        <ReviewModel />
+      </Row>
+      <Row
+        title="Code review preferences"
+        description="Optional. Added to every review request, such as “check error handling closely”."
+      >
+        <TextSetting
+          settingKey={REVIEW_PREFERENCES_SETTING}
+          label="Code review preferences"
+          placeholder="Check error handling closely"
+          rows={3}
+        />
+      </Row>
+      {(save.error ?? remove.error) && (
+        <p role="alert" className="text-sm text-danger">
+          {(save.error ?? remove.error)?.message}
+        </p>
+      )}
+    </>
+  )
+}
+
+const SOURCE_LABELS: Record<GitHubSource, string> = {
+  app: 'Batonstand GitHub App',
+  gh: 'My GitHub CLI (gh) login',
+  token: 'A personal access token',
+}
+
+function accountText(status: GitHubStatus): string {
+  switch (status.state) {
+    case 'connected':
+      return `Signed in as @${status.login}.`
+    case 'reconnect_needed':
+      return `Reconnect needed. ${status.message ?? ''}`
+    case 'offline':
+      return `${status.login ? `Signed in as @${status.login}, but o` : 'O'}ffline. ${status.message ?? ''}`
+    case 'signed_out':
+      return status.message ?? 'Not signed in.'
+  }
+}
+
+/** Connections → GitHub: sign-in from one of three sources. */
+function GitHubPage() {
+  const status = useGitHubStatus()
+  const actions = useGitHubActions()
+  const [token, setToken] = useState('')
+  const connectedApp = status?.source === 'app' && status.state === 'connected'
+  if (!status) return <p className="text-sm text-fg-muted">Loading…</p>
+  const error = [
+    actions.signIn.error,
+    actions.signOut.error,
+    actions.useSource.error,
+    actions.saveToken.error,
+    actions.recheck.error,
+  ].find(Boolean)
+  const canSignOut = status.source !== 'gh' && status.state !== 'signed_out'
+  return (
+    <>
+      <Row
+        title="Account"
+        description={
+          <span data-testid="github-account" data-state={status.state}>
+            {accountText(status)}
+          </span>
+        }
+      >
+        <button
+          type="button"
+          className={BUTTON}
+          disabled={actions.recheck.isPending}
+          onClick={() => actions.recheck.mutate()}
+        >
+          Check again
+        </button>
+        {canSignOut && (
+          <button
+            type="button"
+            className={BUTTON}
+            disabled={actions.signOut.isPending}
+            onClick={() => actions.signOut.mutate()}
+          >
+            {status.source === 'token' ? 'Remove token' : 'Sign out'}
+          </button>
+        )}
+      </Row>
+      <Row
+        title="Sign in with"
+        description="The Batonstand GitHub App is the default. If your organisation hasn’t approved it, use your GitHub CLI login or an access token instead."
+      >
+        <select
+          aria-label="GitHub sign-in source"
+          value={status.source}
+          disabled={actions.useSource.isPending}
+          onChange={(event) => actions.useSource.mutate(GitHubSource.parse(event.target.value))}
+          className="rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm"
+        >
+          {GitHubSource.options.map((source) => (
+            <option key={source} value={source}>
+              {SOURCE_LABELS[source]}
+            </option>
+          ))}
+        </select>
+      </Row>
+      {status.source === 'app' && status.state !== 'connected' && (
+        <Row
+          title="Sign in to GitHub"
+          description={
+            status.signIn ? (
+              <>
+                Enter this code on the GitHub page that opened, then approve Batonstand. This page
+                updates by itself.
+                <span className="mt-3 flex flex-wrap items-center gap-2">
+                  <code
+                    data-testid="github-user-code"
+                    className="rounded-md border border-border px-2 py-1 font-mono text-base text-fg select-all"
+                  >
+                    {status.signIn.userCode}
+                  </code>
+                  <button
+                    type="button"
+                    className={BUTTON}
+                    onClick={() =>
+                      void navigator.clipboard.writeText(status.signIn?.userCode ?? '')
+                    }
+                  >
+                    Copy
+                  </button>
+                  <button
+                    type="button"
+                    className={BUTTON}
+                    onClick={() => window.open(status.signIn?.verificationUri)}
+                  >
+                    Open GitHub
+                  </button>
+                  <button type="button" className={BUTTON} onClick={actions.cancelSignIn}>
+                    Cancel
+                  </button>
+                </span>
+              </>
+            ) : (
+              'Opens GitHub in your browser, where you enter a code and approve Batonstand.'
+            )
+          }
+        >
+          {status.signIn ? null : (
+            <button
+              type="button"
+              className={BUTTON}
+              disabled={actions.signIn.isPending}
+              onClick={() => actions.signIn.mutate()}
+            >
+              Sign in with GitHub
+            </button>
+          )}
+        </Row>
+      )}
+      {status.source === 'token' && (
+        <Row
+          title="Access token"
+          description="A fine-grained or classic token for your repositories: Contents and Pull requests read & write; Checks, Actions and Issues read. Checked with GitHub, then stored encrypted on this Mac."
+        >
+          <form
+            className="flex items-center gap-2"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (token.trim())
+                actions.saveToken.mutate(token.trim(), { onSuccess: () => setToken('') })
+            }}
+          >
+            <input
+              type="password"
+              aria-label="GitHub access token"
+              placeholder="github_pat_… or ghp_…"
+              value={token}
+              onChange={(event) => setToken(event.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              className="w-64 rounded-md border border-border bg-bg-elevated px-2 py-1 font-mono text-sm select-text"
+            />
+            <button
+              type="submit"
+              disabled={!token.trim() || actions.saveToken.isPending}
+              className={BUTTON}
+            >
+              {actions.saveToken.isPending ? 'Checking…' : 'Save'}
+            </button>
+          </form>
+        </Row>
+      )}
+      {(status.signInError ?? error) && (
+        <p role="alert" className="text-sm text-danger">
+          {status.signInError ?? error?.message}
+        </p>
+      )}
+      {connectedApp && <GitHubAccess />}
+      <Row
+        title="GitHub App"
+        description="Advanced: sign in with your own GitHub App instead (it needs device flow on). Its client ID and the name in its github.com/apps/… address."
+      >
+        <div className="flex flex-col gap-2">
+          <TextSetting
+            settingKey={GITHUB_CLIENT_ID_SETTING}
+            label="GitHub App client ID"
+            placeholder={DEFAULT_GITHUB_CLIENT_ID}
+          />
+          <TextSetting
+            settingKey={GITHUB_APP_SLUG_SETTING}
+            label="GitHub App name"
+            placeholder={DEFAULT_GITHUB_APP_SLUG}
+          />
+        </div>
+      </Row>
+    </>
+  )
+}
+
+/** Which added repositories the app is installed on, with a way to install it. */
+function GitHubAccess() {
+  const access = useGitHubAccess(true)
+  const { recheckAccess } = useGitHubActions()
+  const repos = access.data?.repos ?? []
+  return (
+    <Row
+      title="Repositories"
+      description="The app reaches only the repositories it’s installed on. In an organisation, an owner may have to approve it; until then, use your GitHub CLI login."
+    >
+      <div className="flex flex-col items-end gap-2 text-sm" data-testid="github-access">
+        {access.isPending && <span className="text-fg-muted">Checking…</span>}
+        {access.error && (
+          <span role="alert" className="text-danger">
+            {access.error.message}
+          </span>
+        )}
+        {access.data && repos.length === 0 && (
+          <span className="text-fg-muted">No added repositories are on GitHub.</span>
+        )}
+        {repos.map((repo) => (
+          <div
+            key={repo.repoId}
+            data-github-repo={repo.githubRepo}
+            className="flex items-center gap-2"
+          >
+            <span className="font-mono">{repo.githubRepo}</span>
+            {repo.covered ? (
+              <span className="text-fg-muted">Installed</span>
+            ) : (
+              <button
+                type="button"
+                className={BUTTON}
+                onClick={() => window.open(access.data?.installUrl)}
+              >
+                Install on {repo.owner}
+              </button>
+            )}
+          </div>
+        ))}
+        <button type="button" className={BUTTON} onClick={recheckAccess}>
+          Check again
+        </button>
+      </div>
+    </Row>
+  )
+}
+
+/** General → Chat: what a message sent while the agent works does. */
+function ChatPage() {
+  const value = useSetting(FOLLOW_UP_SETTING).data
+  const set = useSetSetting(FOLLOW_UP_SETTING)
+  return (
+    <Row
+      title="Follow-up behavior"
+      description="What a message you send while Claude is working does. ⌘↵ does the other for one message, and a queued message can be steered in later."
+    >
+      <select
+        aria-label="Follow-up behavior"
+        value={value === 'steer' ? 'steer' : 'queue'}
+        onChange={(event) => set.mutate(event.target.value)}
+        className="rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm"
+      >
+        <option value="queue">Queue it until Claude finishes</option>
+        <option value="steer">Steer: add it to the running turn</option>
+      </select>
+    </Row>
+  )
+}
+
+/** Settings: a tab list on the left and the page on the right. */
+export function SettingsView({ page }: { page: PageId }) {
+  const select = useSelection((state) => state.select)
+  const current = PAGES.find((p) => p.id === page)
+  return (
+    <div className="flex min-h-0 flex-1">
+      <nav
+        aria-label="Settings"
+        className="flex w-52 shrink-0 flex-col gap-6 overflow-y-auto border-r border-border px-2 pt-1 pb-6"
+      >
+        {GROUPS.map((group) => (
+          <div key={group.title}>
+            {/* Lines up with the icons below it. */}
+            <h2 className="px-3 pb-2 text-xs font-medium text-fg-muted">{group.title}</h2>
+            <ul className="flex flex-col gap-0.5">
+              {group.pages.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    aria-current={item.id === page ? 'page' : undefined}
+                    onClick={() => select({ kind: 'settings', id: item.id })}
+                    className={`flex w-full items-center gap-3 rounded-lg px-3 py-1.5 text-left text-sm ${item.id === page ? 'bg-accent/15 text-fg' : 'text-fg/80 hover:bg-fg/5 hover:text-fg'}`}
+                  >
+                    <item.icon className="size-4 shrink-0 text-fg-muted" aria-hidden />
+                    {item.title}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </nav>
+      <section aria-label={current?.title} className="min-w-0 flex-1 overflow-y-auto px-6 pb-6">
+        <h1 className={PAGE_TITLE}>{current?.title}</h1>
+        <p className="mt-1 text-sm text-fg-muted">{current?.description}</p>
+        <div className="mt-4">
+          {page === 'claude-code' && <ClaudeCodePage />}
+          {page === 'chat' && <ChatPage />}
+          {page === 'notifications' && <NotificationsPage />}
+          {page === 'appearance' && <AppearancePage />}
+          {page === 'plugins' && <PluginsPage />}
+          {page === 'git' && <GitPage />}
+          {page === 'github' && <GitHubPage />}
+          {page === 'shortcuts' && <ShortcutsPage />}
+          {page === 'mcp' && <McpSettingsPage />}
+          {page === 'artifacts' && <ArtifactsSettingsPage />}
+        </div>
+      </section>
+    </div>
+  )
+}

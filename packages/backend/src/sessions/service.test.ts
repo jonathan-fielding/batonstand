@@ -1,0 +1,387 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { ClaudeRunner, type RecordedTurn, recordedQuery } from '@batonstand/agent-claude'
+import {
+  deriveTurns,
+  isPersistedAgentPayload,
+  ProtocolError,
+  type SessionStreamItem,
+} from '@batonstand/protocol'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { type Database, openDatabase } from '../db/index.ts'
+import { fixtureDir } from '../git/test-repos.ts'
+import { createSessionLog, type SessionLog } from './log.ts'
+import {
+  BACKEND_RESTARTED,
+  createSessionService,
+  GENERAL_PROMPT_SETTING,
+  type RunnerFactory,
+} from './service.ts'
+
+const turns: RecordedTurn[] = JSON.parse(
+  readFileSync(
+    join(import.meta.dirname, '../../../agent-claude/src/fixtures/claude-session.json'),
+    'utf8',
+  ),
+).turns
+
+const dir = fixtureDir()
+let db: Database
+let log: SessionLog
+let workspaceId: string
+
+beforeAll(async () => {
+  db = await openDatabase({
+    path: dir.path('test.db'),
+    migrationsFolder: join(import.meta.dirname, '../../drizzle'),
+    workerPath: new URL('../db/worker.ts', import.meta.url),
+  })
+  log = createSessionLog(db)
+  const repo = await db.write('createRepo', { name: 'demo', rootPath: dir.path('demo') })
+  const workspace = await db.write('createWorkspace', {
+    repoId: repo.id,
+    name: 'oak',
+    branch: 'oak',
+    directoryPath: dir.path('oak'),
+  })
+  await db.write('updateWorkspace', { id: workspace.id, state: 'ready' })
+  workspaceId = workspace.id
+})
+afterAll(async () => {
+  await db.close()
+  dir.cleanup()
+})
+
+/** Sessions whose runner replays the recorded session. */
+function service(
+  createRunner?: RunnerFactory,
+  onFirstMessage?: Parameters<typeof createSessionService>[0]['onFirstMessage'],
+) {
+  return createSessionService({
+    db,
+    log,
+    onFirstMessage,
+    createRunner:
+      createRunner ??
+      (async ({ session }, listeners) =>
+        new ClaudeRunner(
+          {
+            cwd: '/workspace',
+            resume: session.harnessSessionId ?? undefined,
+            query: recordedQuery(turns, { loop: true }).fake,
+          },
+          listeners,
+        )),
+  })
+}
+
+/** Collects stream items until the session is idle after a turn. */
+function watch(sessions: ReturnType<typeof service>, sessionId: string, afterIndex = -1) {
+  const items: SessionStreamItem[] = []
+  let idle: () => void = () => {}
+  const stop = sessions.subscribe(sessionId, afterIndex, (item) => {
+    items.push(item)
+    if (
+      item.kind === 'status' &&
+      item.status === 'idle' &&
+      items.some((i) => i.kind === 'status' && i.status === 'running')
+    )
+      idle()
+  })
+  const untilIdle = () => new Promise<void>((resolve) => (idle = resolve))
+  const indexes = () => items.flatMap((i) => (i.kind === 'event' ? [i.event.sessionIndex] : []))
+  return { items, stop, untilIdle, indexes }
+}
+
+const range = (n: number) => Array.from({ length: n }, (_, i) => i)
+
+describe('session service', () => {
+  it('has the agent ask before web pages once an extension has sent a message', async () => {
+    let askBeforeWeb = () => false
+    const sessions = service(async (context, listeners) => {
+      askBeforeWeb = context.askBeforeWeb
+      return new ClaudeRunner(
+        { cwd: '/workspace', query: recordedQuery(turns, { loop: true }).fake },
+        listeners,
+      )
+    })
+    const { id } = await sessions.create(workspaceId)
+    const said = watch(sessions, id)
+    await sessions.send(id, { message: 'Mine' })
+    await said.untilIdle()
+    expect(askBeforeWeb()).toBe(false)
+    await sessions.send(id, { message: 'Theirs', senderExtension: 'acme-tracker' })
+    expect(askBeforeWeb()).toBe(true)
+    await said.untilIdle()
+    // Its words are still there for the replies.
+    await sessions.send(id, { message: 'And mine again' })
+    expect(askBeforeWeb()).toBe(true)
+    await said.untilIdle()
+    said.stop()
+  })
+
+  it('has it ask them once the agent has used an extension’s tool', async () => {
+    let askBeforeWeb = () => false
+    const use = (name: string) => ({
+      turnId: 't',
+      prompt: 'go',
+      messages: [
+        {
+          type: 'assistant',
+          message: { content: [{ type: 'tool_use', id: 'u', name, input: {} }] },
+        },
+        { type: 'result', subtype: 'success', is_error: false, result: 'ok' },
+      ],
+    })
+    const scripted = recordedQuery(
+      [use('mcp__github__list_issues'), use('mcp__ext_tracker_abc123__find')] as never,
+      { freshIds: true },
+    )
+    const sessions = service(async (context, listeners) => {
+      askBeforeWeb = context.askBeforeWeb
+      return new ClaudeRunner({ cwd: '/workspace', query: scripted.fake }, listeners)
+    })
+    const { id } = await sessions.create(workspaceId)
+    const said = watch(sessions, id)
+    await sessions.send(id, { message: 'Mine' })
+    await said.untilIdle()
+    expect(askBeforeWeb()).toBe(false)
+    await sessions.send(id, { message: 'Again' })
+    await said.untilIdle()
+    expect(askBeforeWeb()).toBe(true)
+    said.stop()
+  })
+
+  it('stores a turn and streams every stored event once, in order, with the status', async () => {
+    const sessions = service()
+    const session = await sessions.create(workspaceId)
+    const live = watch(sessions, session.id)
+    const done = live.untilIdle()
+    await sessions.send(session.id, { message: 'make hello.txt' })
+    await done
+
+    const stored = log.read(session.id)
+    expect(live.indexes()).toEqual(range(stored.length))
+    // The streaming deltas weren't stored; the user message, assistant messages and result were.
+    expect(stored[0]).toMatchObject({
+      type: 'userMessage',
+      message: 'make hello.txt',
+      state: 'sent',
+    })
+    expect(
+      stored.some(
+        (e) => e.type === 'agent' && (e.rawPayload as { type: string }).type === 'assistant',
+      ),
+    ).toBe(true)
+    expect(deriveTurns(stored).map((t) => t.outcome)).toEqual(['completed'])
+    // Every message worth keeping is stored, tool results included.
+    const kept = turns[0]?.messages.filter((m) => isPersistedAgentPayload(m)) ?? []
+    expect(stored.flatMap((e) => (e.type === 'agent' ? [e.rawPayload] : []))).toEqual(kept)
+    expect(
+      live.items.filter((i) => i.kind === 'status').map((i) => (i as { status: string }).status),
+    ).toEqual(['idle', 'running', 'idle'])
+    expect(db.reads.getSession(session.id)?.harnessSessionId).toBe(
+      '11111111-1111-4111-8111-000000000001',
+    )
+    live.stop()
+  })
+
+  it('passes the chosen model and effort to Claude Code and records the model', async () => {
+    const replay = recordedQuery(turns, { loop: true })
+    const sessions = service(
+      async (_, listeners) =>
+        new ClaudeRunner({ cwd: '/workspace', query: replay.fake }, listeners),
+    )
+    const session = await sessions.create(workspaceId)
+    const live = watch(sessions, session.id)
+    const done = live.untilIdle()
+    await sessions.send(session.id, { message: 'hi', model: 'claude-haiku-5-5', effort: 'low' })
+    await done
+    expect(replay.runs[0]?.options).toMatchObject({ model: 'claude-haiku-5-5', effort: 'low' })
+    expect(db.reads.getSession(session.id)?.model).toBe('claude-haiku-5-5')
+    live.stop()
+  })
+
+  it('gives the agent the enriched message and keeps the user’s own text in the log', async () => {
+    const replay = recordedQuery(turns, { loop: true })
+    const sessions = service(
+      async (_, listeners) =>
+        new ClaudeRunner({ cwd: '/workspace', query: replay.fake }, listeners),
+    )
+    await db.write('setSetting', { key: GENERAL_PROMPT_SETTING, value: 'Be brief.' })
+    const session = await sessions.create(workspaceId)
+    for (const message of ['first', 'second']) {
+      const live = watch(sessions, session.id)
+      const done = live.untilIdle()
+      await sessions.send(session.id, { message })
+      await done
+      live.stop()
+    }
+    const prompts = replay.runs[0]?.prompts.map((p) => p.message.content as string) ?? []
+    expect(prompts[0]).toMatch(/^<system_instruction>\nYou are working in Batonstand/)
+    expect(prompts[0]).toContain(`Your workspace is ${dir.path('oak')}`)
+    expect(prompts[0]).toMatch(/\n\nfirst\n\n<user-preferences>\nBe brief.\n<\/user-preferences>$/)
+    expect(prompts[1]).toBe('second')
+    const typed = log.read(session.id).flatMap((e) => (e.type === 'userMessage' ? [e.message] : []))
+    expect(typed).toEqual(['first', 'second'])
+    await db.write('setSetting', { key: GENERAL_PROMPT_SETTING, value: '' })
+  })
+
+  it('starts a fresh runner for the next turn after the sign-in changes', async () => {
+    let created = 0
+    const sessions = service(async (_, listeners) => {
+      created++
+      return new ClaudeRunner(
+        { cwd: '/workspace', query: recordedQuery(turns, { loop: true, freshIds: true }).fake },
+        listeners,
+      )
+    })
+    const session = await sessions.create(workspaceId)
+    const send = async (message: string) => {
+      const live = watch(sessions, session.id)
+      const done = live.untilIdle()
+      await sessions.send(session.id, { message })
+      await done
+      live.stop()
+    }
+    await send('one')
+    await send('two')
+    expect(created).toBe(1)
+    sessions.refreshRunners()
+    await send('three')
+    expect(created).toBe(2)
+    // The new runner's turn was stored and finished like the others.
+    expect(deriveTurns(log.read(session.id)).map((t) => t.outcome)).toEqual([
+      'completed',
+      'completed',
+      'completed',
+    ])
+    await sessions.closeAll()
+  })
+
+  it('queues a message and sends it later under the same id, once', async () => {
+    const replay = recordedQuery(turns, { loop: true })
+    const sessions = service(
+      async (_, listeners) =>
+        new ClaudeRunner({ cwd: '/workspace', query: replay.fake }, listeners),
+    )
+    const session = await sessions.create(workspaceId)
+    const { userMessageId } = await sessions.queue(session.id, {
+      message: 'first task',
+      model: 'claude-haiku-5-5',
+    })
+    expect(replay.runs).toHaveLength(0)
+    const live = watch(sessions, session.id)
+    const done = live.untilIdle()
+    expect(await sessions.sendQueued(workspaceId)).toBe(1)
+    await done
+    live.stop()
+    expect(await sessions.sendQueued(workspaceId)).toBe(0)
+
+    const messages = log
+      .read(session.id)
+      .flatMap((e) =>
+        e.type === 'userMessage' ? [{ id: e.id, state: e.state, model: e.model }] : [],
+      )
+    expect(messages).toEqual([
+      { id: userMessageId, state: 'queued', model: 'claude-haiku-5-5' },
+      { id: userMessageId, state: 'sent', model: 'claude-haiku-5-5' },
+    ])
+    expect(replay.runs[0]?.options.model).toBe('claude-haiku-5-5')
+    expect(deriveTurns(log.read(session.id)).map((t) => t.outcome)).toEqual(['completed'])
+  })
+
+  it('reports only each session’s first sent message, for naming', async () => {
+    const firsts: string[] = []
+    const sessions = service(undefined, ({ session, message }) =>
+      firsts.push(`${session.id}:${message}`),
+    )
+    const session = await sessions.create(workspaceId)
+    for (const message of ['one', 'two']) {
+      const live = watch(sessions, session.id)
+      const done = live.untilIdle()
+      await sessions.send(session.id, { message })
+      await done
+      live.stop()
+    }
+    expect(firsts).toEqual([`${session.id}:one`])
+  })
+
+  it('catches a late subscriber up from its index, without repeats, while events keep coming', async () => {
+    const sessions = service()
+    const session = await sessions.create(workspaceId)
+    const early = watch(sessions, session.id)
+    const done = early.untilIdle()
+    await sessions.send(session.id, { message: 'first' })
+    // Joins mid-turn, having seen indexes up to 1.
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    const late = watch(sessions, session.id, 1)
+    await done
+    const total = log.read(session.id).length
+    expect(early.indexes()).toEqual(range(total))
+    expect(late.indexes()).toEqual(range(total).slice(2))
+  })
+
+  it('ends a turn left running by a restart with an error, and goes idle', async () => {
+    const sessions = service()
+    const session = await sessions.create(workspaceId)
+    // As if the backend died mid-turn: a sent message, some output, no result.
+    await log.append(session.id, [
+      {
+        type: 'userMessage',
+        eventId: 'u1',
+        id: 'm1',
+        message: 'long job',
+        state: 'sent',
+        turnId: 't1',
+      },
+      {
+        type: 'agent',
+        eventId: 'a1',
+        turnId: 't1',
+        rawPayload: { type: 'assistant', message: { content: [] } },
+      },
+    ])
+    await log.setStatus(session.id, 'running')
+
+    const restarted = service()
+    expect(await restarted.recoverInterrupted()).toBeGreaterThanOrEqual(1)
+    const events = log.read(session.id)
+    expect(events.map((e) => e.sessionIndex)).toEqual([0, 1, 2])
+    expect(events[2]).toMatchObject({
+      turnId: 't1',
+      rawPayload: { is_error: true, errors: [BACKEND_RESTARTED] },
+    })
+    expect(deriveTurns(events).map((t) => t.outcome)).toEqual(['failed'])
+    expect(db.reads.getSession(session.id)?.status).toBe('idle')
+  })
+
+  it('doesn’t store the message when the agent can’t start', async () => {
+    const sessions = service(async () => {
+      throw new ProtocolError('agent_unavailable', 'Claude Code isn’t installed.')
+    })
+    const session = await sessions.create(workspaceId)
+    await expect(sessions.send(session.id, { message: 'hi' })).rejects.toMatchObject({
+      code: 'agent_unavailable',
+    })
+    expect(log.read(session.id)).toEqual([])
+    expect(db.reads.getSession(session.id)?.status).toBe('idle')
+  })
+
+  it('queues a message while the workspace is set up, and refuses one if setup failed', async () => {
+    const repo = await db.write('createRepo', { name: 'other', rootPath: dir.path('other') })
+    const pending = await db.write('createWorkspace', {
+      repoId: repo.id,
+      name: 'elm',
+      branch: 'elm',
+      directoryPath: dir.path('elm'),
+    })
+    const sessions = service()
+    const session = await sessions.create(pending.id)
+    expect(await sessions.send(session.id, { message: 'hi' })).toMatchObject({ state: 'queued' })
+    await db.write('updateWorkspace', { id: pending.id, state: 'failed' })
+    await expect(sessions.send(session.id, { message: 'hi' })).rejects.toMatchObject({
+      code: 'invalid_input',
+    })
+  })
+})

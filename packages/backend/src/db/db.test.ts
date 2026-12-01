@@ -1,0 +1,270 @@
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import {
+  type Database,
+  DatabaseWriteError,
+  openConnection,
+  openDatabase,
+  runMigrations,
+} from './index.ts'
+
+const migrationsFolder = join(import.meta.dirname, '../../drizzle')
+const workerPath = new URL('./worker.ts', import.meta.url)
+
+let dir: string
+let path: string
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'baton-db-'))
+  path = join(dir, 'nested', 'batonstand.db')
+})
+afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+const tables = (dbPath: string) => {
+  const { sqlite, close } = openConnection(dbPath, { readonly: true })
+  const names = sqlite
+    .prepare(
+      "select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name",
+    )
+    .all()
+    .map((row) => (row as { name: string }).name)
+  close()
+  return names
+}
+
+describe('migrations', { timeout: 20_000 }, () => {
+  it('create every table on a fresh database', async () => {
+    const db = await openDatabase({ path, migrationsFolder, workerPath })
+    await db.close()
+    expect(tables(path)).toEqual([
+      '__drizzle_migrations',
+      'artifact_template_versions',
+      'artifact_templates',
+      'artifact_versions',
+      'artifacts',
+      'mcp_servers',
+      'project_repos',
+      'pull_requests',
+      'repos',
+      'review_comments',
+      'session_events',
+      'sessions',
+      'settings',
+      'sidebar_sections',
+      'spotlights',
+      'terminals',
+      'viewed_files',
+      'workspace_checkouts',
+      'workspaces',
+    ])
+  })
+
+  it('are a no-op on an up-to-date database', async () => {
+    const first = await openDatabase({ path, migrationsFolder, workerPath })
+    await first.write('setSetting', { key: 'theme', value: 'dark' })
+    await first.close()
+
+    const second = await openDatabase({ path, migrationsFolder, workerPath })
+    expect(second.reads.getSetting('theme')).toEqual({ value: 'dark', version: 1 })
+    await second.close()
+    // Two writer-thread start-ups: slow on a busy CI runner (x64 took over 5 s).
+  }, 20_000)
+
+  it('give workspaces made before them their ports, and repositories their defaults', () => {
+    // The migrations as they were before runs and archiving (0008 on).
+    const folder = join(dir, 'earlier')
+    cpSync(migrationsFolder, folder, { recursive: true })
+    const journalPath = join(folder, 'meta/_journal.json')
+    const journal = JSON.parse(readFileSync(journalPath, 'utf8'))
+    journal.entries = journal.entries.filter((entry: { idx: number }) => entry.idx < 8)
+    writeFileSync(journalPath, JSON.stringify(journal))
+    const dbPath = join(dir, 'earlier.db')
+    runMigrations(dbPath, folder)
+    const before = openConnection(dbPath)
+    before.sqlite.exec(`
+      insert into repos (id, name, root_path, created_at, updated_at)
+        values ('r', 'demo', '/demo', 0, 0);
+      insert into workspaces (id, repo_id, name, branch, directory_path, created_at, updated_at)
+        values ('a', 'r', 'oak', 'oak', '/oak', 0, 0), ('b', 'r', 'elm', 'elm', '/elm', 0, 0);
+    `)
+    before.close()
+
+    runMigrations(dbPath, migrationsFolder)
+    const after = openConnection(dbPath, { readonly: true })
+    const workspaces = after.sqlite.prepare('select id, port, archive from workspaces order by id')
+    expect(workspaces.all()).toEqual([
+      { id: 'a', port: 55_000, archive: null },
+      { id: 'b', port: 55_010, archive: null },
+    ])
+    expect(after.sqlite.prepare('select run_mode, actions from repos').get()).toEqual({
+      run_mode: 'concurrent',
+      actions: '[]',
+    })
+    after.close()
+  })
+
+  it('upgrade an existing database and keep its data', () => {
+    // A copy of the real migrations plus one more, as a later release would ship.
+    const folder = join(dir, 'migrations')
+    cpSync(migrationsFolder, folder, { recursive: true })
+    const dbPath = join(dir, 'upgrade.db')
+    runMigrations(dbPath, folder)
+    const before = openConnection(dbPath)
+    before.sqlite
+      .prepare("insert into settings (key, value, updated_at) values ('kept', '1', 0)")
+      .run()
+    before.close()
+
+    const journalPath = join(folder, 'meta/_journal.json')
+    const journal = JSON.parse(readFileSync(journalPath, 'utf8'))
+    const shipped = journal.entries.length
+    const tag = `${String(shipped).padStart(4, '0')}_test_add_column`
+    writeFileSync(join(folder, `${tag}.sql`), 'ALTER TABLE `settings` ADD `note` text;')
+    journal.entries.push({ ...journal.entries[0], idx: shipped, when: Date.now(), tag })
+    writeFileSync(journalPath, JSON.stringify(journal))
+    runMigrations(dbPath, folder)
+
+    const after = openConnection(dbPath, { readonly: true })
+    const columns = after.sqlite.prepare('pragma table_info(settings)').all() as { name: string }[]
+    const kept = after.sqlite.prepare("select value from settings where key = 'kept'").get()
+    const applied = after.sqlite.prepare('select count(*) as n from __drizzle_migrations').get()
+    after.close()
+    expect(columns.map((c) => c.name)).toContain('note')
+    expect(kept).toEqual({ value: '1' })
+    expect(applied).toEqual({ n: shipped + 1 })
+  })
+})
+
+describe('database', () => {
+  let db: Database
+  let sessionId: string
+
+  beforeEach(async () => {
+    db = await openDatabase({ path, migrationsFolder, workerPath })
+    const repo = await db.write('createRepo', { name: 'demo', rootPath: '/tmp/demo' })
+    const workspace = await db.write('createWorkspace', {
+      repoId: repo.id,
+      name: 'tokyo',
+      branch: 'tokyo',
+      directoryPath: '/tmp/demo-tokyo',
+    })
+    const session = await db.write('createSession', {
+      workspaceId: workspace.id,
+      agentType: 'claude',
+    })
+    sessionId = session.id
+  })
+  afterEach(() => db.close())
+
+  const event = (eventId: string, text = eventId) => ({
+    eventId,
+    eventType: 'agent' as const,
+    content: { text },
+  })
+
+  it('appends events through the writer thread and reads them back in order', async () => {
+    const first = await db.write('appendSessionEvents', {
+      sessionId,
+      events: [event('a'), event('b'), event('c')],
+    })
+    const second = await db.write('appendSessionEvents', {
+      sessionId,
+      events: [event('d'), event('e')],
+    })
+    expect(first.appended.map((e) => e.sessionIndex)).toEqual([0, 1, 2])
+    expect(second.appended.map((e) => e.sessionIndex)).toEqual([3, 4])
+
+    const rows = db.reads.listSessionEvents(sessionId)
+    expect(rows.map((r) => [r.sessionIndex, r.eventId])).toEqual([
+      [0, 'a'],
+      [1, 'b'],
+      [2, 'c'],
+      [3, 'd'],
+      [4, 'e'],
+    ])
+    expect(rows[0]?.content).toEqual({ text: 'a' })
+    expect(db.reads.listSessionEvents(sessionId, { fromIndex: 3 }).map((r) => r.eventId)).toEqual([
+      'd',
+      'e',
+    ])
+  })
+
+  it('keeps the index dense under many concurrent appends', async () => {
+    const batches = Array.from({ length: 20 }, (_, b) =>
+      db.write('appendSessionEvents', {
+        sessionId,
+        events: Array.from({ length: 25 }, (_, i) => event(`${b}-${i}`)),
+      }),
+    )
+    await Promise.all(batches)
+    const rows = db.reads.listSessionEvents(sessionId)
+    expect(rows).toHaveLength(500)
+    expect(rows.map((r) => r.sessionIndex)).toEqual(Array.from({ length: 500 }, (_, i) => i))
+    // Each batch's events stay together and in order.
+    for (let b = 0; b < 20; b++) {
+      const indexes = rows.filter((r) => r.eventId.startsWith(`${b}-`)).map((r) => r.sessionIndex)
+      const start = indexes[0] ?? -1
+      expect(indexes).toEqual(Array.from({ length: 25 }, (_, i) => start + i))
+    }
+  })
+
+  it('skips duplicate event ids, stored or repeated in the batch', async () => {
+    await db.write('appendSessionEvents', { sessionId, events: [event('a'), event('b')] })
+    const result = await db.write('appendSessionEvents', {
+      sessionId,
+      events: [event('b', 'again'), event('c'), event('c', 'again')],
+    })
+    expect(result).toEqual({
+      appended: [{ eventId: 'c', sessionIndex: 2 }],
+      duplicates: ['b', 'c'],
+      unknownSession: false,
+    })
+    const rows = db.reads.listSessionEvents(sessionId)
+    expect(rows.map((r) => [r.eventId, r.content])).toEqual([
+      ['a', { text: 'a' }],
+      ['b', { text: 'b' }],
+      ['c', { text: 'c' }],
+    ])
+  })
+
+  it('stores nothing for an unknown session', async () => {
+    const result = await db.write('appendSessionEvents', {
+      sessionId: 'missing',
+      events: [event('a')],
+    })
+    expect(result).toEqual({ appended: [], duplicates: [], unknownSession: true })
+  })
+
+  it('keeps imported timestamps but caps them at now', async () => {
+    const past = Date.now() - 60_000
+    await db.write('appendSessionEvents', {
+      sessionId,
+      events: [
+        { ...event('old'), receivedAt: past },
+        { ...event('future'), receivedAt: Date.now() + 3_600_000 },
+      ],
+    })
+    const [old, future] = db.reads.listSessionEvents(sessionId)
+    expect(old?.receivedAt).toBe(past)
+    expect(future?.receivedAt).toBeLessThanOrEqual(Date.now())
+  })
+
+  it('bumps a setting’s version on every write', async () => {
+    expect(await db.write('setSetting', { key: 'k', value: { a: 1 } })).toEqual({ version: 1 })
+    expect(await db.write('setSetting', { key: 'k', value: { a: 2 } })).toEqual({ version: 2 })
+    expect(db.reads.getSetting('k')).toEqual({ value: { a: 2 }, version: 2 })
+    expect(db.reads.getSetting('missing')).toBeUndefined()
+  })
+
+  it('reports constraint failures with SQLite’s code', async () => {
+    const failure = db.write('createWorkspace', {
+      repoId: 'no-such-repo',
+      name: 'x',
+      branch: 'x',
+      directoryPath: '/tmp/x',
+    })
+    await expect(failure).rejects.toBeInstanceOf(DatabaseWriteError)
+    await expect(failure).rejects.toMatchObject({ code: 'SQLITE_CONSTRAINT_FOREIGNKEY' })
+  })
+})
