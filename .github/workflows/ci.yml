@@ -36,6 +36,10 @@ jobs:
       - name: End-to-end tests (packaged debug build)
         run: pnpm test:e2e
       - name: Package DMG and zip (ad-hoc signed)
+        env:
+          # electron-builder skips signing on pull requests, to keep certificates from them.
+          # Ad-hoc signing uses none, and the check below fails an unsigned app.
+          CSC_FOR_PULL_REQUEST: true
         run: pnpm --filter @batonstand/desktop package --${{ matrix.arch }}
       - name: Check the DMG and zip
         run: pnpm --filter @batonstand/desktop verify:package --arch ${{ matrix.arch }}
