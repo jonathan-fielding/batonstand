@@ -26,9 +26,12 @@
   --font-mono: var(--baton-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
 }
 
-/* The pointer stays with a panel's edge being dragged across a browser preview. */
+/*
+ * The pointer stays with a panel's edge being dragged across a browser preview. The panels say
+ * which edge that is: it can be grabbed a little to either side, not only on its line.
+ */
 /* biome-ignore lint/correctness/noUnknownTypeSelector: Electron's element */
-html[data-resizing] webview {
+html:has([data-separator="active"]) webview {
   pointer-events: none;
 }
 

@@ -254,6 +254,8 @@ const backend = startBackend(transportFromPort(connected), {
     pullRequests = service
   },
   githubUrls: testGitHubUrl ? { api: testGitHubUrl, web: testGitHubUrl } : undefined,
+  // A fake GitHub has no quota to spare, and tests shouldn't sit waiting for it to be asked.
+  pullRequestPollMs: testGitHubUrl ? 1000 : undefined,
   onDisconnect: () => {
     void archiver
       .close()

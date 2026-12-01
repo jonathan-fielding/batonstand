@@ -347,7 +347,10 @@ export function NewWorkspaceDialog({ repos }: { repos: Repo[] }) {
     <dialog
       ref={attach}
       aria-label="New workspace"
-      onClose={() => setOpen(false)}
+      onClose={(event) => {
+        // The event comes a frame after closing, when it may have been opened again.
+        if (!event.currentTarget.open) setOpen(false)
+      }}
       onKeyDown={(event) => {
         // Esc closes it ourselves too: the browser's own Esc-to-close needs a focused window.
         // (Not via defaultPrevented: the editor marks Esc handled.) Esc in the open model

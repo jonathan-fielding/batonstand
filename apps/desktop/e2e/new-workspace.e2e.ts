@@ -115,6 +115,25 @@ describe('the New workspace dialog, end to end in the packaged app', () => {
     })
   })
 
+  it('stays open when it’s opened again before it has finished closing', async () => {
+    await app.clickMenuItem('new-workspace')
+    await dialog().waitFor({ timeout: 5_000 })
+    // Closed and shown again at once, so the first closing is announced while it's open.
+    await dialog().evaluate(async (element: HTMLDialogElement) => {
+      const announced = new Promise((resolve) =>
+        element.addEventListener('close', resolve, { once: true }),
+      )
+      element.close()
+      element.showModal()
+      await announced
+    })
+    // Long enough for the window to have shut it, were it going to.
+    await page.waitForTimeout(500)
+    expect(await dialog().isVisible()).toBe(true)
+    await page.keyboard.press('Escape')
+    await dialog().waitFor({ state: 'hidden', timeout: 5_000 })
+  })
+
   it('⌘N → type → send creates a workspace; the agent starts once setup finishes', async () => {
     await step('open the dialog again', async () => {
       await app.clickMenuItem('new-workspace')

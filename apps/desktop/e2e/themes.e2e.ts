@@ -136,9 +136,12 @@ const keyword = (within: string) =>
     .first()
     .evaluate((element) => getComputedStyle(element).color)
 
+/** What's typed into the dialog in front. Filling waits for it: keys typed sooner go elsewhere. */
+const search = () => page.locator('dialog [cmdk-input]')
+
 async function toggleTheme() {
   await app.clickMenuItem('command-palette')
-  await page.keyboard.type('Toggle theme')
+  await search().fill('Toggle theme')
   await page.getByRole('option', { name: 'Toggle theme' }).waitFor()
   await page.keyboard.press('Enter')
 }
@@ -188,7 +191,7 @@ describe('themes, end to end in the packaged app', () => {
     expect(await drawn(NORD.bg)).toBe(true)
 
     await app.clickMenuItem('quick-open')
-    await page.keyboard.type('colours')
+    await search().fill('colours')
     await page.getByRole('option', { name: /colours\.ts/ }).waitFor()
     await page.keyboard.press('Enter')
     const file = '[data-testid="file-text"]'
