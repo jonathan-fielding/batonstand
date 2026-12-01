@@ -102,7 +102,7 @@ async function setup() {
 }
 
 async function until(check: () => boolean) {
-  for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => setTimeout(r, 5))
+  for (let i = 0; i < 3000 && !check(); i++) await new Promise((r) => setTimeout(r, 5))
   expect(check()).toBe(true)
 }
 

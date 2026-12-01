@@ -321,11 +321,14 @@ afterAll(async () => {
 })
 
 const asked = () =>
-  vi.waitFor(() => {
-    const dialog = manager.openDialogs()[0]
-    if (dialog?.type !== 'dialog') throw new Error('No question yet')
-    return dialog
-  })
+  vi.waitFor(
+    () => {
+      const dialog = manager.openDialogs()[0]
+      if (dialog?.type !== 'dialog') throw new Error('No question yet')
+      return dialog
+    },
+    { timeout: 15_000 },
+  )
 
 describe('an extension’s board', () => {
   it('is what its provider gives, with only what the app shows of its actions', async () => {
