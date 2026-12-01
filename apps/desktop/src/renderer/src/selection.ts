@@ -20,6 +20,7 @@ export type Selection =
         | 'shortcuts'
         | 'artifacts'
         | 'mcp'
+        | 'environment'
     }
   | undefined
 

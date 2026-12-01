@@ -1,13 +1,16 @@
 import {
+  ENVIRONMENT_SETTING,
   MAX_ACTIONS,
   MAX_PREVIEW_URLS,
   PreviewUrl,
   type Repo,
   type RunAction,
   type RunMode,
+  repoEnvironmentSetting,
 } from '@batonstand/protocol'
 import { Plus, X } from 'lucide-react'
 import { type ReactNode, useId, useState } from 'react'
+import { EnvironmentEditor } from './EnvironmentEditor.tsx'
 import { useMcpServers } from './mcp.ts'
 import { ProjectMembers } from './ProjectViews.tsx'
 import { useInstalledPlugins } from './plugins.ts'
@@ -388,6 +391,18 @@ export function RepositoryView({ repo, repos }: { repo: Repo; repos: Repo[] }) {
           placeholder="docker compose down"
           onChange={(archiveScript) => edit({ archiveScript })}
         />
+        <section aria-label="Environment variables" className="flex flex-col gap-2">
+          <h3 className="text-sm font-medium">Environment variables</h3>
+          <p className="text-xs text-fg-muted">
+            Passed to {project ? 'this project’s' : 'this repository’s'} chats, terminals and
+            scripts, on top of the ones in Settings → Environment. Saved as you add them, and reach
+            what starts afterwards.
+          </p>
+          <EnvironmentEditor
+            settingKey={repoEnvironmentSetting(repo.id)}
+            inheritedKey={ENVIRONMENT_SETTING}
+          />
+        </section>
         <label className={`flex items-center gap-2 text-sm ${project ? 'hidden' : ''}`}>
           <span className="font-medium">When a workspace is archived</span>
           <select

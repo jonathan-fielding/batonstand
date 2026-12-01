@@ -22,6 +22,15 @@ export {
   ReviewAttachment,
 } from './attachments.ts'
 export {
+  ENVIRONMENT_SETTING,
+  EnvironmentVariables,
+  MAX_VARIABLE_LENGTH,
+  parseEnvironmentVariables,
+  problemWithVariableName,
+  problemWithVariableValue,
+  repoEnvironmentSetting,
+} from './environment.ts'
+export {
   decodeTarget,
   displayMessage,
   EXTENSION_MENTION,
