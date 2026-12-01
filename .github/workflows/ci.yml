@@ -12,9 +12,62 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# The jobs run side by side to finish sooner. GitHub runs five Mac jobs at once on a free
+# account, so one of these six waits for another to finish.
 jobs:
+  e2e:
+    name: end-to-end (${{ matrix.arch }}, ${{ matrix.shard }} of 2)
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x64]
+        shard: [1, 2]
+        include:
+          - arch: arm64
+            runner: macos-latest
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: End-to-end tests (packaged debug build)
+        run: pnpm test:e2e --shard=${{ matrix.shard }}/2
+
   check:
     name: check (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-latest
+            command: pnpm check
+          # Lint and types are the same on both: only the tests need an Intel Mac too.
+          - arch: x64
+            runner: macos-15-intel
+            command: pnpm test
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: ${{ matrix.command }}
+
+  package:
+    name: package (${{ matrix.arch }})
+    # Only what's merged: it takes minutes, and a release packages again anyway.
+    if: github.event_name == 'push'
+    needs: [check, e2e]
     strategy:
       fail-fast: false
       matrix:
@@ -32,14 +85,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-      - name: End-to-end tests (packaged debug build)
-        run: pnpm test:e2e
       - name: Package DMG and zip (ad-hoc signed)
-        env:
-          # electron-builder skips signing on pull requests, to keep certificates from them.
-          # Ad-hoc signing uses none, and the check below fails an unsigned app.
-          CSC_FOR_PULL_REQUEST: true
         run: pnpm --filter @batonstand/desktop package --${{ matrix.arch }}
       - name: Check the DMG and zip
         run: pnpm --filter @batonstand/desktop verify:package --arch ${{ matrix.arch }}

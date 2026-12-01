@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Database } from '../db/index.ts'
 import type { RateLimit } from './client.ts'
 import { GitHubApiError } from './client.ts'
@@ -82,6 +82,30 @@ describe('pull request polling', () => {
     expect(t.total()).toBeLessThan(550)
     expect(t.logs.filter((l) => l.startsWith('rate limit left:'))).toHaveLength(6)
     expect(t.logs[0]).toBe('rate limit left: graphql 4900/5000, core 4990/5000')
+  })
+
+  it('can be asked to poll the one on screen more often', async () => {
+    vi.useFakeTimers()
+    try {
+      let asked = 0
+      const poller = createPullRequestPoller({
+        db: fakeDb({ workspaces: 1 }),
+        refresh: async () => {
+          asked += 1
+        },
+        connected: () => true,
+        rateLimits: () => [],
+        focusedEveryMs: 1000,
+        log: () => {},
+      })
+      poller.focus('w0')
+      poller.start()
+      await vi.advanceTimersByTimeAsync(5_000)
+      poller.stop()
+      expect(asked).toBeGreaterThanOrEqual(4)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('slows everything down while the quota is low', async () => {

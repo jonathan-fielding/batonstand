@@ -6,6 +6,9 @@ export default defineConfig({
     include: ['e2e/**/*.e2e.ts'],
     testTimeout: 30_000,
     hookTimeout: 60_000,
+    // For the app to draw or write something: a virtual Mac, as in CI, can take longer than
+    // the default second.
+    expect: { poll: { timeout: 15_000 } },
     fileParallelism: false,
   },
 })
