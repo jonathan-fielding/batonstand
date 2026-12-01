@@ -124,7 +124,7 @@ async function turn(text: string, count: number) {
 }
 
 async function show(filter: 'Active' | 'Archived') {
-  await page.getByRole('button', { name: 'View options' }).click()
+  await page.getByTestId('sidebar').getByRole('button', { name: 'View options' }).click()
   await page.getByRole('menuitemradio', { name: filter }).click()
 }
 
