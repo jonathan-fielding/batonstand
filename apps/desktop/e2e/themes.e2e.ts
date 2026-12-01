@@ -161,7 +161,8 @@ describe('themes, end to end in the packaged app', () => {
     await settings.getByText('Light', { exact: true }).click()
     await expect.poll(background).toBe(css(LIGHT.bg))
     await expect.poll(() => keyword('[data-testid="theme-preview"]')).toBe(css(LIGHT.keyword))
-    expect(await settings.getByRole('radio').count()).toBe(3 + 7)
+    // Light/dark/system, the sidebar layout's two, and the seven built-in themes.
+    expect(await settings.getByRole('radio').count()).toBe(3 + 2 + 7)
     expect(await settings.getByRole('img', { name: /^Hard to read/ }).count()).toBe(0)
     await shot('appearance-light')
 
