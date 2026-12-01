@@ -23,30 +23,15 @@ import { useShortcuts } from './shortcuts.ts'
 import { TerminalPanel } from './TerminalPanel.tsx'
 import { useTerminalSelection } from './terminals.ts'
 import { BUTTON, ICON_BUTTON, PAGE_TITLE } from './ui.tsx'
+import {
+  hasSetupScript,
+  LOG_CLASS,
+  LOG_TITLES,
+  type LogName,
+  NO_LOG,
+  STATUS,
+} from './workspace-logs.ts'
 import { useSetupActions, useWorkspaceLog } from './workspaces.ts'
-
-const STATUS: Record<Workspace['state'], string> = {
-  initializing: 'Creating the worktree…',
-  setting_up: 'Running the setup script…',
-  ready: 'Ready',
-  failed: 'Failed',
-  archived: 'Archived',
-}
-
-type LogName = 'setup' | 'initialization' | 'archive'
-
-const TAB_TITLES = {
-  setup: 'Setup log',
-  initialization: 'Initialization log',
-  archive: 'Archive log',
-}
-
-/** What a log tab says before anything is written. */
-const NO_LOG: Record<LogName, string> = {
-  setup: 'The setup script hasn’t run.',
-  initialization: 'No log yet.',
-  archive: 'No archive script ran.',
-}
 
 /** The tab of a file, its diff, an artifact or a preview: named after it, and closable. */
 function ClosableTab({
@@ -122,7 +107,7 @@ function TabStrip({ chosen, children }: { chosen: string; children: ReactNode })
 }
 
 /** The workspace's logs, which are seldom wanted once it's ready. */
-function LogsMenu({ onChoose }: { onChoose: (log: keyof typeof TAB_TITLES) => void }) {
+function LogsMenu({ onChoose }: { onChoose: (log: LogName) => void }) {
   return (
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger aria-label="Logs" title="Logs" className={ICON_BUTTON}>
@@ -140,7 +125,7 @@ function LogsMenu({ onChoose }: { onChoose: (log: keyof typeof TAB_TITLES) => vo
               className="cursor-default rounded px-2 py-1 text-sm outline-none data-highlighted:bg-fg/10"
               onSelect={() => onChoose(name)}
             >
-              {TAB_TITLES[name]}
+              {LOG_TITLES[name]}
             </DropdownMenu.Item>
           ))}
         </DropdownMenu.Content>
@@ -152,22 +137,9 @@ function LogsMenu({ onChoose }: { onChoose: (log: keyof typeof TAB_TITLES) => vo
 /** A workspace's state and setup controls, above its chat, a log, a file or a file's diff. */
 export function WorkspaceView({ workspace, repos }: { workspace: Workspace; repos: Repo[] }) {
   const repo = repos.find((r) => r.id === workspace.repoId)
-  // A project's workspace is also set up by each of its repositories' scripts.
-  const hasSetup =
-    !!repo?.setupScript ||
-    workspace.checkouts.some(
-      (checkout) => checkout.folder && repos.find((r) => r.id === checkout.repoId)?.setupScript,
-    )
-  // A workspace with a chat already (made with a first message) opens on it, queued or not.
-  const [first] = useState<CenterTab>(() =>
-    workspace.state === 'ready' || workspace.sessionIds.length > 0
-      ? 'chat'
-      : hasSetup
-        ? 'setup'
-        : 'initialization',
-  )
+  const hasSetup = hasSetupScript(workspace, repos)
   const archived = workspace.state === 'archived'
-  const chosen = useCenterTabs((s) => s.tabs[workspace.id]) ?? first
+  const chosen = useCenterTabs((s) => s.tabs[workspace.id]) ?? 'chat'
   const big = (useTerminalSelection((s) => s.big[workspace.id]) ?? false) && !archived
   const artifactsOn = useArtifactsEnabled()
   const opened = useCenterTabs((s) => s.artifacts[workspace.id])
@@ -216,10 +188,10 @@ export function WorkspaceView({ workspace, repos }: { workspace: Workspace; repo
     if (!usePreviews.getState().close(workspace.id, id) && tab === 'preview') setTab('chat')
   }
 
-  // A ready workspace's logs are in a menu; otherwise they're what there is to look at.
+  // The logs are in a menu, and in the chat's card while the workspace is made.
   const ready = workspace.state === 'ready'
   const logTabs = (['setup', 'initialization', 'archive'] as const).filter((name) =>
-    name === 'archive' ? archived : !ready || tab === name,
+    name === 'archive' ? archived : tab === name,
   )
 
   /** The tabs left to right, for ⌃Tab; a chat's is its session. */
@@ -284,8 +256,7 @@ export function WorkspaceView({ workspace, repos }: { workspace: Workspace; repo
   useCommands(command)
   const shownLog: LogName = tab === 'initialization' || tab === 'archive' ? tab : 'setup'
   const log = useWorkspaceLog(workspace, shownLog)
-  const { run, cancel } = useSetupActions()
-  const actionError = run.error ?? cancel.error
+  const { run } = useSetupActions()
 
   return (
     <section
@@ -307,8 +278,9 @@ export function WorkspaceView({ workspace, repos }: { workspace: Workspace; repo
         {!archived && <WorkspaceGitActions workspace={workspace} repos={repos} />}
       </header>
 
-      {/* Said only while there's something to say; always there for screen readers. */}
-      <div className={ready ? 'sr-only' : 'flex items-center gap-3 text-sm'}>
+      {/* Shown for an archived workspace; the chat's card says the rest. Always there for
+          screen readers. */}
+      <div className={archived ? 'flex items-center gap-3 text-sm' : 'sr-only'}>
         <p
           data-testid="workspace-status"
           className={workspace.state === 'failed' ? 'text-danger' : ''}
@@ -326,30 +298,7 @@ export function WorkspaceView({ workspace, repos }: { workspace: Workspace; repo
             Unarchive this workspace
           </button>
         )}
-        {workspace.state === 'setting_up' && (
-          <button type="button" className={BUTTON} onClick={() => cancel.mutate(workspace.id)}>
-            Cancel setup
-          </button>
-        )}
-        {workspace.state === 'failed' && hasSetup && (
-          <button
-            type="button"
-            className={BUTTON}
-            disabled={run.isPending}
-            onClick={() => {
-              setTab('setup')
-              run.mutate(workspace.id)
-            }}
-          >
-            Retry setup
-          </button>
-        )}
       </div>
-      {actionError && (
-        <p role="alert" className="text-sm text-danger">
-          {actionError.message}
-        </p>
-      )}
       {workspace.warnings.length > 0 && (
         <ul className="flex flex-col gap-1 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning">
           {workspace.warnings.map((warning) => (
@@ -378,7 +327,7 @@ export function WorkspaceView({ workspace, repos }: { workspace: Workspace; repo
               onClick={() => setTab(name)}
               className={`shrink-0 rounded-md px-2 py-1 ${tab === name ? 'bg-fg/10' : 'text-fg-muted'}`}
             >
-              {TAB_TITLES[name]}
+              {LOG_TITLES[name]}
             </button>
           ))}
           {big && (
@@ -435,7 +384,7 @@ export function WorkspaceView({ workspace, repos }: { workspace: Workspace; repo
             />
           ))}
         </TabStrip>
-        {ready && <LogsMenu onChoose={setTab} />}
+        {!archived && <LogsMenu onChoose={setTab} />}
       </div>
       {actions.error && (
         <p role="alert" className="text-sm text-danger">
@@ -466,7 +415,7 @@ export function WorkspaceView({ workspace, repos }: { workspace: Workspace; repo
         </div>
       )}
       {tab === 'terminal' ? null : tab === 'chat' ? (
-        <ChatView workspace={workspace} onFork={actions.fork} />
+        <ChatView workspace={workspace} hasSetup={hasSetup} onFork={actions.fork} />
       ) : tab === 'diff' && file !== undefined ? (
         <DiffTab workspace={workspace} path={file} />
       ) : tab === 'file' && view ? (
@@ -489,8 +438,8 @@ export function WorkspaceView({ workspace, repos }: { workspace: Workspace; repo
           )}
           <pre
             role="log"
-            aria-label={TAB_TITLES[shownLog]}
-            className="min-h-0 w-full flex-1 overflow-auto rounded-md border border-border bg-bg-elevated p-3 font-mono text-xs whitespace-pre-wrap select-text"
+            aria-label={LOG_TITLES[shownLog]}
+            className={`min-h-0 flex-1 ${LOG_CLASS}`}
           >
             {log.data?.truncated && '…\n'}
             {log.data?.text ?? NO_LOG[shownLog]}
