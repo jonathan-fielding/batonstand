@@ -1,0 +1,29 @@
+{
+  "description": "Merging at a commit that isn’t the head: 409",
+  "recorded": "2026-11-29",
+  "exchanges": [
+    {
+      "request": {
+        "method": "PUT",
+        "path": "/repos/acme/widgets/pulls/2/merge",
+        "body": {
+          "merge_method": "rebase",
+          "sha": "2d8a0773923dfdf2b5e3161b3029c183559f4f9c"
+        }
+      },
+      "response": {
+        "status": 409,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-ratelimit-limit": "5000",
+          "x-ratelimit-remaining": "4990"
+        },
+        "body": {
+          "message": "Head branch was modified. Review and try the merge again.",
+          "documentation_url": "https://docs.github.com/rest/pulls/pulls#merge-a-pull-request",
+          "status": "409"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "ui": {
+    "bg": "#fbf1c7",
+    "bg-elevated": "#f2e5bc",
+    "fg": "#3c3836",
+    "fg-muted": "#665c54",
+    "border": "#d5c4a1",
+    "accent": "#076678",
+    "danger": "#9d0006",
+    "warning": "#b57614",
+    "success": "#79740e"
+  },
+  "diff": {
+    "added-bg": "#79740e26",
+    "removed-bg": "#9d000626",
+    "added-fg": "#79740e",
+    "removed-fg": "#9d0006"
+  },
+  "terminal": {
+    "background": "#fbf1c7",
+    "foreground": "#3c3836",
+    "cursor": "#3c3836",
+    "ansi": [
+      "#ebdbb2",
+      "#cc241d",
+      "#98971a",
+      "#d79921",
+      "#458588",
+      "#b16286",
+      "#689d6a",
+      "#7c6f64",
+      "#928374",
+      "#9d0006",
+      "#79740e",
+      "#b57614",
+      "#076678",
+      "#8f3f71",
+      "#427b58",
+      "#3c3836"
+    ]
+  },
+  "syntax": "./syntax/light.json"
+}

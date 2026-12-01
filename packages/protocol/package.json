@@ -1,0 +1,19 @@
+{
+  "name": "@batonstand/protocol",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -b",
+    "test": "vitest run --passWithNoTests",
+    "clean": "rm -rf dist *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@batonstand/theme-schema": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

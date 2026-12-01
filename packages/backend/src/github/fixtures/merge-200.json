@@ -1,0 +1,29 @@
+{
+  "description": "A rebase merge at the head: 200",
+  "recorded": "2026-11-29",
+  "exchanges": [
+    {
+      "request": {
+        "method": "PUT",
+        "path": "/repos/acme/widgets/pulls/2/merge",
+        "body": {
+          "merge_method": "rebase",
+          "sha": "ca1a87e1dcf32e30bcc14ae33b1381932b285cde"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-ratelimit-limit": "5000",
+          "x-ratelimit-remaining": "4988"
+        },
+        "body": {
+          "sha": "be352ba844c8c7167444cb53aec625a142ec656e",
+          "merged": true,
+          "message": "Pull Request successfully merged"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "description": "Two pages of branches, following Link: rel=\"next\"",
+  "recorded": "2026-11-29",
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/octocat/Hello-World/branches?per_page=2"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"0852715c123f0008047ba8c95204ae65e77df6896aca734d016025ac6208057e\"",
+          "link": "<https://api.github.com/repositories/1296269/branches?per_page=2&page=2>; rel=\"next\", <https://api.github.com/repositories/1296269/branches?per_page=2&page=2>; rel=\"last\"",
+          "x-ratelimit-limit": "5000",
+          "x-ratelimit-remaining": "4993",
+          "x-ratelimit-reset": "1795965014",
+          "x-ratelimit-resource": "core",
+          "x-ratelimit-used": "7"
+        },
+        "body": [
+          {
+            "name": "master",
+            "commit": {
+              "sha": "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d",
+              "url": "https://api.github.com/repos/octocat/Hello-World/commits/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d"
+            },
+            "protected": false
+          },
+          {
+            "name": "octocat-patch-1",
+            "commit": {
+              "sha": "b1b3f9723831141a31a1a7252a213e216ea76e56",
+              "url": "https://api.github.com/repos/octocat/Hello-World/commits/b1b3f9723831141a31a1a7252a213e216ea76e56"
+            },
+            "protected": false
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repositories/1296269/branches?per_page=2&page=2"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"47a36c9911b0984d1f90f2e486f9ea4c07639fbb09d1e30e457fec6272e70d45\"",
+          "link": "<https://api.github.com/repositories/1296269/branches?per_page=2&page=1>; rel=\"prev\", <https://api.github.com/repositories/1296269/branches?per_page=2&page=1>; rel=\"first\"",
+          "x-ratelimit-limit": "5000",
+          "x-ratelimit-remaining": "4992",
+          "x-ratelimit-reset": "1795965014",
+          "x-ratelimit-resource": "core",
+          "x-ratelimit-used": "8"
+        },
+        "body": [
+          {
+            "name": "test",
+            "commit": {
+              "sha": "b3cbd5bbd7e81436d2eee04537ea2b4c0cad4cdf",
+              "url": "https://api.github.com/repos/octocat/Hello-World/commits/b3cbd5bbd7e81436d2eee04537ea2b4c0cad4cdf"
+            },
+            "protected": false
+          }
+        ]
+      }
+    }
+  ]
+}

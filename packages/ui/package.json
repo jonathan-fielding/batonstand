@@ -1,0 +1,52 @@
+{
+  "name": "@batonstand/ui",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts",
+    "./theme": "./src/theme.ts",
+    "./transcript": "./src/transcript/index.ts",
+    "./transcript/fixtures": "./src/transcript/fixtures.ts",
+    "./transcript/model": "./src/transcript/model.ts",
+    "./composer": "./src/composer/index.ts",
+    "./terminal": "./src/terminal/index.ts",
+    "./diff": "./src/diff/index.ts",
+    "./review": "./src/review/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -b",
+    "test": "vitest run",
+    "clean": "rm -rf dist *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@batonstand/protocol": "workspace:*",
+    "@batonstand/theme-schema": "workspace:*",
+    "@radix-ui/react-dropdown-menu": "2.2.1",
+    "@tiptap/core": "3.35.0",
+    "@tiptap/extension-document": "3.35.0",
+    "@tiptap/extension-paragraph": "3.35.0",
+    "@tiptap/extension-text": "3.35.0",
+    "@tiptap/extensions": "3.35.0",
+    "@tiptap/pm": "3.35.0",
+    "@tiptap/react": "3.35.0",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/addon-search": "0.16.0",
+    "@xterm/addon-webgl": "0.19.0",
+    "@xterm/xterm": "6.0.0",
+    "diff": "9.0.0",
+    "lucide-react": "1.78.0",
+    "react-markdown": "10.1.0",
+    "react-resizable-panels": "4.25.1",
+    "remark-gfm": "4.0.1",
+    "shiki": "4.6.0",
+    "zustand": "5.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

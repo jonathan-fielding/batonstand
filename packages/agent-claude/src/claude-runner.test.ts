@@ -1,0 +1,294 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { HookInput, query } from '@anthropic-ai/claude-agent-sdk'
+import type { RunnerOutput, RunnerStatus, TurnRequest } from '@batonstand/protocol'
+import { deriveTurns, type StoredSessionEvent } from '@batonstand/protocol'
+import { describe, expect, it } from 'vitest'
+import { ClaudeRunner, type ClaudeRunnerOptions, editSandbox } from './claude-runner.ts'
+import { type RecordedTurn, recordedQuery } from './recorded-query.ts'
+
+/** A real session (see the fixture's description): t1 and t2 in one process, t3 resumed. */
+const recording: { turns: RecordedTurn[] } = JSON.parse(
+  readFileSync(join(import.meta.dirname, 'fixtures/claude-session.json'), 'utf8'),
+)
+const HARNESS_SESSION = '11111111-1111-4111-8111-000000000001'
+
+/** A runner plus everything it reported. */
+function harness(options: Partial<ClaudeRunnerOptions> & { query: typeof query }) {
+  const outputs: RunnerOutput[] = []
+  const statuses: RunnerStatus[] = []
+  const harnessIds: string[] = []
+  const ended: string[] = []
+  let idle: () => void = () => {}
+  const runner = new ClaudeRunner(
+    { cwd: '/workspace', ...options },
+    {
+      onOutput: (output) => outputs.push(output),
+      onStatus: (status, endedTurnId) => {
+        statuses.push(status)
+        if (endedTurnId) ended.push(endedTurnId)
+        if (status === 'idle') idle()
+      },
+      onHarnessSessionId: (id) => harnessIds.push(id),
+    },
+  )
+  const untilIdle = () => new Promise<void>((resolve) => (idle = resolve))
+  const turn = async (request: Omit<TurnRequest, 'userMessageId'>) => {
+    const done = untilIdle()
+    runner.send({ userMessageId: `m-${request.turnId}`, ...request })
+    await done
+  }
+  return { runner, outputs, statuses, harnessIds, ended, turn, untilIdle }
+}
+
+const turnRequest = (recorded: RecordedTurn) => ({
+  turnId: recorded.turnId,
+  prompt: recorded.prompt,
+  model: 'claude-haiku-5-5',
+  effort: 'low' as const,
+})
+
+/** Runner outputs as they would be stored, for deriving turns. */
+const asStored = (outputs: RunnerOutput[]) =>
+  outputs.map(
+    (output, sessionIndex) =>
+      ({
+        type: 'agent',
+        eventId: `e${sessionIndex}`,
+        sessionIndex,
+        receivedAt: 0,
+        revertedAt: null,
+        ...output,
+      }) as StoredSessionEvent,
+  )
+
+describe('ClaudeRunner against a recorded SDK stream', () => {
+  const [t1, t2, t3] = recording.turns as [RecordedTurn, RecordedTurn, RecordedTurn]
+
+  it('resumes a rewound session at the message to keep, until the agent answers', async () => {
+    const { fake, runs } = recordedQuery([t1, t2, t3], { delayMs: 0 })
+    const { runner, turn } = harness({ query: fake, resume: HARNESS_SESSION, resumeAt: 'keep' })
+    await turn(turnRequest(t1))
+    expect(runs[0]?.options).toMatchObject({ resume: HARNESS_SESSION, resumeSessionAt: 'keep' })
+    // A new model restarts the harness: the whole conversation by now.
+    await turn({ ...turnRequest(t2), model: 'claude-sonnet-5-5' })
+    expect(runs[1]?.options.resume).toBe(HARNESS_SESSION)
+    expect(runs[1]?.options.resumeSessionAt).toBeUndefined()
+    runner.close()
+  })
+
+  it('steers a message into the running turn: it joins at the next tool result', async () => {
+    const { fake, runs } = recordedQuery([t1, t2], { delayMs: 2 })
+    const { runner, outputs, ended, untilIdle } = harness({ query: fake })
+    expect(runner.steer({ userMessageId: 's', prompt: 'too early' })).toBeUndefined()
+    const done = untilIdle()
+    runner.send({ userMessageId: 'm', ...turnRequest(t1) })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(runner.steer({ userMessageId: 's', prompt: 'also do this' })).toBe(t1.turnId)
+    await done
+    expect(runs[0]?.steered).toHaveLength(1)
+    expect(runs[0]?.prompts).toHaveLength(1)
+    expect(
+      outputs.filter((o) => (o.rawPayload as { type: string }).type === 'result'),
+    ).toHaveLength(1)
+    expect(new Set(outputs.map((o) => o.turnId))).toEqual(new Set([t1.turnId]))
+    expect(ended).toEqual([t1.turnId])
+  })
+
+  it('keeps a steer that came too late in the same turn: it runs after the result', async () => {
+    // t2 has no tool use, so the steer can't join it; Claude Code runs it next.
+    const { fake, runs } = recordedQuery([t2, t2], { delayMs: 2 })
+    const { runner, outputs, ended, untilIdle } = harness({ query: fake })
+    const done = untilIdle()
+    runner.send({ userMessageId: 'm', ...turnRequest(t2) })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    runner.steer({ userMessageId: 's', prompt: 'and one more thing' })
+    await done
+    expect(runs[0]?.prompts).toHaveLength(2)
+    const results = outputs.filter((o) => (o.rawPayload as { type: string }).type === 'result')
+    expect(results.map((o) => o.turnId)).toEqual([t2.turnId, t2.turnId])
+    expect(ended).toEqual([t2.turnId])
+  })
+
+  it('runs turns through one long-lived query, tagging every message with its turn', async () => {
+    const { fake, runs } = recordedQuery([t1, t2])
+    const { outputs, statuses, harnessIds, turn } = harness({
+      query: fake,
+      executablePath: '/bin/claude',
+    })
+    await turn(turnRequest(t1))
+    await turn(turnRequest(t2))
+
+    expect(runs).toHaveLength(1)
+    expect(runs[0]?.prompts.map((p) => [p.message.content, p.origin])).toEqual([
+      [t1.prompt, { kind: 'human' }],
+      [t2.prompt, { kind: 'human' }],
+    ])
+    expect(outputs.map((o) => o.turnId)).toEqual([
+      ...t1.messages.map(() => 't1'),
+      ...t2.messages.map(() => 't2'),
+    ])
+    expect(outputs.every((o) => o.userMessageId === `m-${o.turnId}`)).toBe(true)
+    expect(statuses).toEqual(['working', 'idle', 'working', 'idle'])
+    expect(harnessIds).toEqual([HARNESS_SESSION])
+
+    // The stored stream has the two turns, each ended by its own result.
+    const turns = deriveTurns([
+      {
+        type: 'userMessage',
+        eventId: 'u1',
+        id: 'm-t1',
+        message: t1.prompt,
+        state: 'sent',
+        turnId: 't1',
+        sessionIndex: -2,
+        receivedAt: 0,
+        revertedAt: null,
+      },
+      {
+        type: 'userMessage',
+        eventId: 'u2',
+        id: 'm-t2',
+        message: t2.prompt,
+        state: 'sent',
+        turnId: 't2',
+        sessionIndex: -1,
+        receivedAt: 0,
+        revertedAt: null,
+      },
+      ...asStored(outputs),
+    ])
+    expect(turns.map((t) => [t.turnId, t.outcome])).toEqual([
+      ['t1', 'completed'],
+      ['t2', 'completed'],
+    ])
+  })
+
+  it('starts Claude Code with the session’s settings', async () => {
+    const { fake, runs } = recordedQuery([t1])
+    const { turn } = harness({
+      query: fake,
+      cwd: '/workspace',
+      additionalDirectories: ['/shared'],
+      executablePath: '/bin/claude',
+      env: { PATH: '/usr/bin' },
+    })
+    await turn(turnRequest(t1))
+    expect(runs[0]?.options).toMatchObject({
+      cwd: '/workspace',
+      additionalDirectories: ['/shared'],
+      model: 'claude-haiku-5-5',
+      effort: 'low',
+      thinking: { type: 'adaptive', display: 'summarized' },
+      systemPrompt: { type: 'preset', preset: 'claude_code' },
+      settingSources: ['user', 'project', 'local'],
+      permissionMode: 'bypassPermissions',
+      maxTurns: 1000,
+      pathToClaudeCodeExecutable: '/bin/claude',
+      env: { PATH: '/usr/bin' },
+      resume: undefined,
+    })
+  })
+
+  it('resumes the harness session in a new runner', async () => {
+    const { fake, runs } = recordedQuery([t3])
+    const { outputs, turn } = harness({ query: fake, resume: HARNESS_SESSION })
+    await turn(turnRequest(t3))
+    expect(runs[0]?.options.resume).toBe(HARNESS_SESSION)
+    expect(outputs.at(-1)?.rawPayload).toMatchObject({
+      type: 'result',
+      result: 'done',
+      is_error: false,
+    })
+  })
+
+  it('restarts with resume when the model changes, at the next turn', async () => {
+    const { fake, runs } = recordedQuery([t1, t2])
+    const { turn } = harness({ query: fake })
+    await turn(turnRequest(t1))
+    await turn({ ...turnRequest(t2), model: 'claude-opus-5-5' })
+    expect(runs.map((r) => [r.options.model, r.options.resume, r.closed])).toEqual([
+      ['claude-haiku-5-5', undefined, true],
+      ['claude-opus-5-5', HARNESS_SESSION, false],
+    ])
+  })
+
+  it('ends the turn with an error result when Claude Code dies, and resumes on the next send', async () => {
+    const failing = recordedQuery([t1], { failAfter: 5 })
+    const crashed = harness({ query: failing.fake })
+    await crashed.turn(turnRequest(t1))
+    expect(crashed.outputs).toHaveLength(6)
+    expect(crashed.outputs.at(-1)).toMatchObject({
+      turnId: 't1',
+      rawPayload: { type: 'result', is_error: true, errors: ['claude exited with code 1'] },
+    })
+    expect(crashed.statuses).toEqual(['working', 'idle'])
+  })
+
+  it('ends an interrupted turn early, the way Claude Code does, and runs the next one', async () => {
+    const { fake } = recordedQuery([t1], { delayMs: 5, loop: true })
+    const { runner, outputs, statuses, untilIdle, turn } = harness({ query: fake })
+    const stopped = untilIdle()
+    runner.send({ userMessageId: 'm-t1', ...turnRequest(t1) })
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    await runner.interrupt()
+    await stopped
+    const result = outputs.at(-1)?.rawPayload as { type: string; is_error: boolean }
+    expect(result).toMatchObject({ type: 'result', is_error: true })
+    expect(outputs.length).toBeLessThan(t1.messages.length)
+    await turn({ ...turnRequest(t1), turnId: 't1b' })
+    expect(outputs.at(-1)?.rawPayload).toMatchObject({ type: 'result', is_error: false })
+    expect(statuses.at(-1)).toBe('idle')
+  })
+
+  it('interrupts a running turn and fails pending turns on close', async () => {
+    const { fake, runs } = recordedQuery([t1])
+    const { runner, outputs, statuses } = harness({ query: fake })
+    runner.send({ userMessageId: 'm-t1', ...turnRequest(t1) })
+    await runner.interrupt()
+    expect(runs[0]?.interrupted).toBe(1)
+    runner.close()
+    expect(outputs.at(-1)).toMatchObject({
+      turnId: 't1',
+      rawPayload: { type: 'result', is_error: true, errors: ['The session was closed.'] },
+    })
+    expect(statuses.at(-1)).toBe('idle')
+    expect(() => runner.send({ userMessageId: 'm', ...turnRequest(t2) })).toThrow('closed')
+  })
+})
+
+describe('editSandbox', () => {
+  const sandbox = editSandbox(['/workspace', '/shared'])
+  const check = (tool_name: string, tool_input: unknown) =>
+    sandbox(
+      {
+        hook_event_name: 'PreToolUse',
+        tool_name,
+        tool_input,
+        tool_use_id: 't',
+        cwd: '/workspace',
+        session_id: 's',
+        transcript_path: '',
+      } as unknown as HookInput,
+      't',
+      { signal: new AbortController().signal },
+    )
+  const denied = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny' } }
+
+  it('allows edits inside the workspace and its extra folders', async () => {
+    expect(await check('Edit', { file_path: '/workspace/src/a.ts' })).toEqual({})
+    expect(await check('Write', { file_path: 'relative/b.ts' })).toEqual({})
+    expect(await check('NotebookEdit', { notebook_path: '/shared/n.ipynb' })).toEqual({})
+  })
+
+  it('denies edits anywhere else, including escapes with ..', async () => {
+    expect(await check('Write', { file_path: '/etc/hosts' })).toMatchObject(denied)
+    expect(await check('Edit', { file_path: '../repo-root/file.ts' })).toMatchObject(denied)
+    expect(await check('MultiEdit', { file_path: '/workspace-other/x' })).toMatchObject(denied)
+  })
+
+  it('leaves other tools alone', async () => {
+    expect(await check('Read', { file_path: '/etc/hosts' })).toEqual({})
+    expect(await check('Bash', { command: 'ls /' })).toEqual({})
+  })
+})

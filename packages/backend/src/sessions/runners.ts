@@ -1,0 +1,272 @@
+import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import {
+  CLAUDE_NOT_INSTALLED,
+  ClaudeRunner,
+  type ClaudeRunnerOptions,
+  findInstalledClaude,
+  generateText,
+  type RecordedTurn,
+  type RemoteMcpServer,
+  recordedQuery,
+  toolServer,
+} from '@batonstand/agent-claude'
+import type { Logger } from '@batonstand/logger'
+import {
+  ANTHROPIC_API_KEY_SECRET,
+  agentToolShape,
+  ProtocolError,
+  SESSION_TOOLS_SERVER,
+} from '@batonstand/protocol'
+import { type ArtifactToolHandlers, artifactServerTools } from '../artifacts/tools.ts'
+import type { OfferedTools } from '../extensions/manager.ts'
+import type { GitHubProcessEnv } from '../github/process-env.ts'
+import { type Browser, browserServerTools } from '../preview/tools.ts'
+import type { Secrets } from '../secrets.ts'
+import { workspaceEnv } from '../workspaces/setup.ts'
+import { loginShellEnv } from '../workspaces/shell-env.ts'
+import {
+  ASKING_TOOL_NAMES,
+  type ControlToolHandlers,
+  controlServerTools,
+  createRateLimiter,
+} from './control-tools.ts'
+import type { GenerateText } from './naming.ts'
+import type { RunnerFactory } from './service.ts'
+import { type SessionToolHandlers, sessionServerTools } from './session-tools.ts'
+
+export interface RunnerFactoryOptions {
+  agentLog?: Logger
+  /** Where the Anthropic API key from Settings lives, if one is set. */
+  secrets?: Pick<Secrets, 'get'>
+  /** Whether "Claude Code tool approvals" is on, read when a runner starts. */
+  toolApprovals?: () => boolean
+  /** Tests: the SDK's `query` to use in place of the real one. */
+  query?: ClaudeRunnerOptions['query']
+  /**
+   * Debug builds' end-to-end tests: replay this recorded session (agent-claude's fixture
+   * format) through the real runner instead of starting Claude Code.
+   */
+  testRecording?: { path: string; delayMs: number }
+  /** Gives agents the GitHub token (`GH_TOKEN`, git's credential helper) and the bundled `gh`. */
+  githubEnv?: GitHubProcessEnv
+  /** The tools every chat gets, once the services they use exist. */
+  sessionTools?: () => SessionToolHandlers | undefined
+  /** Whether chats get GetDiffComments (a setting, read when a runner starts). */
+  diffCommentsTool?: () => boolean
+  /**
+   * The artifact tools, which every chat gets, in part, while artifacts are
+   * on.
+   */
+  artifactTools?: () => ArtifactToolHandlers | undefined
+  /** Whether artifacts are on, read at each call. */
+  artifactsEnabled?: () => boolean
+  /**
+   * The browser tools, given to chats while "Allow agents to use previews" is
+   * on when they start.
+   */
+  browser?: () => Browser | undefined
+  /** The user's own MCP servers for a repository's chats, read when a runner starts. */
+  userMcpServers?: (repoId: string) => Promise<Record<string, RemoteMcpServer>>
+  /** The tools extensions give a repository's chats, read when a runner starts. */
+  extensionTools?: (repoId: string) => Promise<OfferedTools[]>
+  /** The control tools, given to chats while "Allow agents to edit workspaces" is on. */
+  controlTools?: () => ControlToolHandlers | undefined
+}
+
+/**
+ * An API key from Settings wins; otherwise Claude Code uses its own login (or the
+ * ANTHROPIC_API_KEY the user's shell sets). The key itself is never logged.
+ */
+async function addApiKey(
+  env: Record<string, string>,
+  secrets: Pick<Secrets, 'get'> | undefined,
+  log: Logger | undefined,
+): Promise<string | undefined> {
+  const apiKey = await secrets?.get(ANTHROPIC_API_KEY_SECRET).catch((error: unknown) => {
+    log?.warn(`couldn't read the API key from Settings: ${String(error)}`)
+    return undefined
+  })
+  if (apiKey) env.ANTHROPIC_API_KEY = apiKey
+  return apiKey
+}
+
+/**
+ * Short one-off answers from Claude (branch names, titles), signed in the same way as runners.
+ * With a test recording there is no Claude Code: names come from the message's first words.
+ */
+export function claudeTextGenerator({
+  agentLog,
+  secrets,
+  query,
+  testRecording,
+}: RunnerFactoryOptions): GenerateText {
+  if (testRecording && !query) {
+    return async ({ prompt }) => {
+      const message = /<message>\n([\s\S]*)\n<\/message>/.exec(prompt)?.[1] ?? ''
+      const words = message.split(/\s+/).filter(Boolean).slice(0, 4)
+      return `branch: ${words.join('-')}\ntitle: ${words.join(' ')}`
+    }
+  }
+  return async ({ prompt, systemPrompt, cwd }) => {
+    const env: Record<string, string> = { ...(await loginShellEnv()) }
+    await addApiKey(env, secrets, agentLog)
+    const executablePath = query ? undefined : findInstalledClaude(env)
+    if (!query && !executablePath) throw new Error(CLAUDE_NOT_INSTALLED)
+    return generateText({ prompt, systemPrompt, cwd, env, executablePath, query })
+  }
+}
+
+/**
+ * Where and how to start Claude Code to ask it about MCP servers: in the home folder, with
+ * only the user's own settings. With a test recording there is no Claude Code, and the
+ * stand-in connects to the servers itself.
+ */
+export function claudeProbe({ query, testRecording }: RunnerFactoryOptions) {
+  return async () => {
+    const env: Record<string, string> = { ...(await loginShellEnv()) }
+    const fake = query ?? (testRecording && recordedQuery([], { loop: true }).fake)
+    const executablePath = fake ? undefined : findInstalledClaude(env)
+    if (!fake && !executablePath) {
+      throw new ProtocolError('agent_unavailable', CLAUDE_NOT_INSTALLED)
+    }
+    return { cwd: homedir(), env, executablePath, query: fake }
+  }
+}
+
+/**
+ * Extensions' tools as MCP servers. They're asked about as the user's own servers' are, and
+ * one that changes things every time, with a note saying whose it is.
+ */
+function extensionServers(
+  offered: OfferedTools[],
+  caller: { sessionId: string; workspaceId: string },
+) {
+  /** Tool name → what the user is told when asked. */
+  const asking: Record<string, string> = {}
+  const servers = Object.fromEntries(
+    offered.map(({ server, extension, tools }) => {
+      for (const tool of tools.filter((one) => !one.readOnly)) {
+        asking[`mcp__${server}__${tool.name}`] =
+          `A tool of the extension ${extension} that may change things, so you’re asked each time.`
+      }
+      return [
+        server,
+        toolServer(
+          server,
+          tools.map((tool) => ({
+            name: tool.name,
+            description: tool.description,
+            input: agentToolShape(tool.inputSchema),
+            readOnly: tool.readOnly,
+            run: (input: Record<string, unknown>) => tool.run(input, caller),
+          })),
+        ),
+      ]
+    }),
+  )
+  return { servers, asking, names: offered.map((one) => one.extension) }
+}
+
+/** Claude Code runners for sessions, using the installed `claude`. */
+export function claudeRunnerFactory({
+  agentLog,
+  secrets,
+  toolApprovals,
+  query: testQuery,
+  testRecording,
+  githubEnv,
+  sessionTools,
+  diffCommentsTool,
+  controlTools,
+  artifactTools,
+  artifactsEnabled = () => true,
+  browser: browserTools,
+  userMcpServers,
+  extensionTools,
+}: RunnerFactoryOptions): RunnerFactory {
+  const rateLimit = createRateLimiter()
+  const recorded = testRecording && {
+    turns: (JSON.parse(readFileSync(testRecording.path, 'utf8')) as { turns: RecordedTurn[] })
+      .turns,
+    delayMs: testRecording.delayMs,
+  }
+  return async ({ session, workspace, repo, resume, askBeforeWeb }, listeners) => {
+    // After a rewind, the conversation carries on from an earlier point, or starts afresh.
+    const harnessSession = resume ? resume.sessionId : (session.harnessSessionId ?? undefined)
+    const base = { ...(await loginShellEnv()), ...workspaceEnv(repo, workspace) }
+    const env: Record<string, string> = githubEnv ? await githubEnv.forProcess(base) : base
+    const log = agentLog?.child(`claude:${session.id.slice(0, 8)}`)
+    const apiKey = await addApiKey(env, secrets, log)
+    let executablePath: string | undefined
+    let query = testQuery
+    if (query) {
+      // Tests supply the SDK.
+    } else if (recorded) {
+      query = recordedQuery(recorded.turns, {
+        delayMs: recorded.delayMs,
+        loop: true,
+        freshIds: true,
+      }).fake
+    } else {
+      executablePath = findInstalledClaude(env)
+      if (!executablePath) throw new ProtocolError('agent_unavailable', CLAUDE_NOT_INSTALLED)
+    }
+    log?.info(
+      `starting in ${workspace.directoryPath}` +
+        (harnessSession ? `, resuming ${harnessSession}` : '') +
+        (resume?.at ? ` at ${resume.at}` : '') +
+        `, signing in with ${apiKey ? 'the API key from Settings' : 'Claude Code’s own login'}` +
+        (toolApprovals?.() ? ', asking before tool calls' : ''),
+    )
+    const handlers = sessionTools?.()
+    const control = controlTools?.()
+    const artifacts = artifactsEnabled() ? artifactTools?.() : undefined
+    const caller = { sessionId: session.id, workspaceId: workspace.id }
+    const browser = browserTools?.()
+    if (control) log?.info('with the control tools')
+    const userServers = (await userMcpServers?.(repo.id)) ?? {}
+    // Their names only: the addresses and headers stay out of the log.
+    const names = Object.keys(userServers)
+    if (names.length) log?.info(`with the MCP servers ${names.join(', ')}`)
+    const theirs = extensionServers((await extensionTools?.(repo.id)) ?? [], caller)
+    if (theirs.names.length) log?.info(`with the tools of ${theirs.names.join(', ')}`)
+    const alwaysAsk = [...(control ? ASKING_TOOL_NAMES : []), ...Object.keys(theirs.asking)]
+    return new ClaudeRunner(
+      {
+        cwd: workspace.directoryPath,
+        resume: harnessSession,
+        resumeAt: resume?.at,
+        executablePath,
+        env,
+        query,
+        toolApprovals: toolApprovals?.() ?? false,
+        askBeforeWeb,
+        userServers: { ...userServers, ...theirs.servers },
+        onStderr: (line) => log?.warn(line.trimEnd()),
+        ...(handlers && {
+          mcpServers: {
+            [SESSION_TOOLS_SERVER]: toolServer(SESSION_TOOLS_SERVER, [
+              ...sessionServerTools(handlers, caller, {
+                diffComments: diffCommentsTool?.() ?? true,
+              }),
+              ...(artifacts
+                ? artifactServerTools(artifacts, caller, {
+                    templateWrites: control !== undefined,
+                    enabled: artifactsEnabled,
+                  })
+                : []),
+              ...(browser ? browserServerTools(browser, caller) : []),
+              ...(control ? controlServerTools(control, caller, rateLimit) : []),
+            ]),
+          },
+        }),
+        ...(alwaysAsk.length > 0 && { alwaysAsk, askNotes: theirs.asking }),
+        ...(browser && {
+          askBefore: (tool, input, planning) => browser.askBefore(caller, tool, input, planning),
+        }),
+      },
+      listeners,
+    )
+  }
+}

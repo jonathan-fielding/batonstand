@@ -1,0 +1,546 @@
+import type {
+  BoardProvider,
+  Dialog,
+  ExtensionContext,
+  Json,
+  MentionProvider,
+  NewWorkspace,
+  SettingValue,
+} from '@batonstand/extension-api'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import packageJson from '../package.json' with { type: 'json' }
+import { REFRESH_MS } from './board.ts'
+import { activate, deactivate } from './index.ts'
+import {
+  ACCESS_TOKEN,
+  CLOUD_ID,
+  createFakeJira,
+  EMAIL,
+  SCOPED_TOKEN,
+  TOKEN,
+} from './testing/fake-jira.ts'
+
+const SITE = 'https://acme.atlassian.net'
+const ACCOUNT = { site: 'acme', email: EMAIL, token: TOKEN }
+
+let jira: ReturnType<typeof createFakeJira>
+let kv: Map<string, Json>
+let secrets: Map<string, string>
+let settings: Map<string, SettingValue>
+/** What the user answers each dialog with, in turn; null cancels. */
+let answers: (Record<string, string> | null)[]
+let dialogs: Dialog[]
+let toasts: string[]
+let created: NewWorkspace[]
+let opened: string[]
+let reread: number
+let board: BoardProvider
+let mentions: MentionProvider
+/** The addresses it asked to be allowed, and what the user says. */
+let askedFor: string[]
+let allow: boolean
+let commands: Map<string, () => unknown>
+let events: Map<string, (event: never) => unknown>
+let tools: Map<string, (input: Record<string, Json>) => string | Promise<string>>
+
+/** The app as the extension sees it, with only what it asks for. */
+function context(): ExtensionContext {
+  const app = {
+    settings: { get: (key: string) => settings.get(key) },
+    secrets: {
+      get: async (key: string) => secrets.get(key),
+      set: async (key: string, value: string) => void secrets.set(key, value),
+      delete: async (key: string) => void secrets.delete(key),
+    },
+    storage: {
+      kv: {
+        get: async (key: string) => kv.get(key),
+        set: async (key: string, value: Json) => void kv.set(key, value),
+        delete: async (key: string) => void kv.delete(key),
+        keys: async () => [...kv.keys()],
+      },
+    },
+    http: {
+      fetch: (url: string, init?: RequestInit) => jira.handle(new Request(url, init)),
+      requestAccess: async (address: string) => {
+        askedFor.push(address)
+        return allow
+      },
+    },
+    ui: {
+      toast: async (words: string) => void toasts.push(words),
+      openPage: async (page: string) => void opened.push(page),
+      showDialog: async (dialog: Dialog) => {
+        dialogs.push(dialog)
+        const answer = answers.shift()
+        if (answer === undefined) throw new Error(`Nobody answers “${dialog.title}”.`)
+        return answer ?? undefined
+      },
+    },
+    repositories: {
+      list: async () => [
+        { id: 'r1', name: 'atlas', kind: 'repository' },
+        { id: 'p1', name: 'notes', kind: 'project' },
+      ],
+    },
+    workspaces: {
+      create: async (workspace: NewWorkspace) => {
+        created.push(workspace)
+        const id = `w${created.length}`
+        return {
+          workspace: { id, name: workspace.name, branch: workspace.branch ?? null },
+          sessionId: 's1',
+        }
+      },
+    },
+    workspaceContext: { directory: '.context/ext/jira' },
+    boards: {
+      registerProvider: (_id: string, provider: BoardProvider) => {
+        board = provider
+        provider.onDidChange?.(() => {
+          reread += 1
+        })
+      },
+    },
+    mentions: {
+      registerProvider: (_id: string, provider: MentionProvider) => {
+        mentions = provider
+      },
+    },
+    agentTools: {
+      register: (name: string, handler: (input: Record<string, Json>) => Promise<string>) =>
+        tools.set(name, handler),
+    },
+    commands: { register: (id: string, run: () => unknown) => commands.set(id, run) },
+    events: {
+      on: (name: string, handler: (event: never) => unknown) => events.set(name, handler),
+    },
+  }
+  return app as unknown as ExtensionContext
+}
+
+beforeEach(() => {
+  jira = createFakeJira()
+  kv = new Map()
+  secrets = new Map()
+  settings = new Map<string, SettingValue>([
+    ['moveTickets', true],
+    ['comment', true],
+    ['inProgressStatus', 'In Progress'],
+    ['inReviewStatus', 'in review'],
+    ['doneStatus', 'Done'],
+  ])
+  answers = []
+  dialogs = []
+  toasts = []
+  created = []
+  opened = []
+  reread = 0
+  commands = new Map()
+  events = new Map()
+  tools = new Map()
+  askedFor = []
+  allow = true
+  activate(context())
+})
+afterEach(() => {
+  deactivate?.()
+  vi.useRealTimers()
+})
+
+const run = (command: string) => commands.get(command)?.()
+const connect = async () => {
+  answers.push(ACCOUNT, { board: '7' })
+  await run('jira.connect')
+}
+const hear = (name: string, workspaceId: string) =>
+  events.get(name)?.({
+    workspaceId,
+    repository: 'acme/atlas',
+    number: 3,
+    url: 'https://github.com/acme/atlas/pull/3',
+    title: 'Fix it',
+  } as never)
+const commentsOf = (api: string, key: string) =>
+  jira.requests
+    .filter((r) => r.method === 'POST' && r.path === `${api}/issue/${key}/comment`)
+    .map((r) => JSON.stringify(r.body))
+const startAB1 = async () => {
+  await connect()
+  await board.getColumns()
+  answers.push({ repository: 'r1', base: ' release ', message: 'Do it' })
+  await board.runAction?.('assign', 'AB-1')
+}
+
+describe('the Jira extension', () => {
+  it('asks Jira nothing until it’s used', async () => {
+    expect(await mentions.search('AB')).toEqual([])
+    expect(await mentions.resolve('AB-1')).toBeUndefined()
+    await hear('pullRequest.opened', 'w1')
+    expect(jira.requests).toEqual([])
+  })
+
+  it('connects, asking again until Jira accepts the token, and shows the board', async () => {
+    answers.push(
+      { ...ACCOUNT, site: 'http://jira.example.com' },
+      { ...ACCOUNT, email: '' },
+      { ...ACCOUNT, token: 'wrong' },
+      ACCOUNT,
+      { board: '7' },
+    )
+    await run('jira.connect')
+    expect(dialogs.map((dialog) => dialog.message)).toEqual([
+      expect.stringContaining('For Jira Cloud'),
+      expect.stringContaining('It starts with https'),
+      expect.stringContaining('needs your Atlassian email'),
+      expect.stringContaining('a token with scopes has these: read:jira-user'),
+      undefined,
+    ])
+    // A site of Atlassian's own needs no asking.
+    expect(askedFor).toEqual([])
+    // What was typed stays, but the token.
+    expect(dialogs[3]?.fields?.map((field) => field.value)).toEqual(['acme', EMAIL, undefined])
+    expect(dialogs[3]?.fields?.[2]?.type).toBe('password')
+    expect(secrets.get('token')).toBe(TOKEN)
+    expect(kv.get('account')).toEqual({
+      kind: 'cloud',
+      site: SITE,
+      api: SITE,
+      email: EMAIL,
+      scoped: false,
+    })
+    expect(JSON.stringify([...kv])).not.toContain(TOKEN)
+    expect(dialogs[4]?.fields?.[0]?.options).toEqual([{ value: '7', label: 'Atlas (AB)' }])
+
+    expect(await board.getColumns()).toEqual([
+      { id: '0:To Do', title: 'To Do', wipLimit: undefined },
+      { id: '1:In Progress', title: 'In Progress', wipLimit: 1 },
+      { id: '2:In Review', title: 'In Review', wipLimit: undefined },
+      { id: '3:Done', title: 'Done', wipLimit: undefined },
+    ])
+    jira.settings.pageSize = 1
+    const cards = await board.getCards()
+    expect(cards.map((card) => [card.id, card.columnId])).toEqual([
+      ['AB-1', '0:To Do'],
+      ['AB-2', '0:To Do'],
+    ])
+    expect(cards[0]).toMatchObject({
+      title: 'Fix the sign-in form',
+      subtitle: 'AB-1',
+      badges: ['Bug', 'Medium'],
+      assignee: 'Sam',
+      url: `${SITE}/browse/AB-1`,
+      linkedWorkspaceId: undefined,
+    })
+  })
+
+  it('uses a token with scopes at Atlassian’s address for the site', async () => {
+    answers.push({ ...ACCOUNT, token: SCOPED_TOKEN }, { board: '7' })
+    await run('jira.connect')
+    expect(kv.get('account')).toMatchObject({
+      site: SITE,
+      api: `https://api.atlassian.com/ex/jira/${CLOUD_ID}`,
+      scoped: true,
+    })
+    await board.getColumns()
+    const cards = await board.getCards()
+    // Links still go to the site's own pages.
+    expect(cards[0]?.url).toBe(`${SITE}/browse/AB-1`)
+    expect(jira.requests.at(-1)?.path).toBe(`/ex/jira/${CLOUD_ID}/rest/software/1.0/board/7/issue`)
+    secrets.set('token', 'expired')
+    await expect(board.getCards()).rejects.toThrow('A token with scopes needs')
+  })
+
+  it('finds a custom domain’s own address, having asked to reach the domain', async () => {
+    answers.push({ ...ACCOUNT, site: 'jira.acme.example/browse/AB-1' }, { board: '7' })
+    await run('jira.connect')
+    expect(askedFor).toEqual(['https://jira.acme.example'])
+    expect(kv.get('account')).toMatchObject({
+      kind: 'cloud',
+      site: 'https://jira.acme.example',
+      api: SITE,
+    })
+    // The token goes only to the site's own address.
+    const elsewhere = jira.requests.filter((r) => r.path.endsWith('/serverInfo'))
+    expect(elsewhere.map((r) => r.authorization)).toEqual(elsewhere.map(() => null))
+    await board.getColumns()
+    expect((await board.getCards())[0]?.url).toBe('https://jira.acme.example/browse/AB-1')
+  })
+
+  it('goes no further than the user allows', async () => {
+    allow = false
+    answers.push({ ...ACCOUNT, site: 'jira.acme.example' }, null)
+    await run('jira.connect')
+    expect(dialogs[1]?.message).toContain('wasn’t allowed to connect to https://jira.acme.example')
+    expect(jira.requests).toEqual([])
+    expect(secrets.size).toBe(0)
+  })
+
+  it('works with Data Center under a path, with a personal access token', async () => {
+    Object.assign(jira.settings, { deployment: 'datacenter', under: '/jira', pageSize: 1 })
+    const site = 'https://example.com/jira'
+    answers.push(
+      { site: `${site}/secure/Dashboard.jspa`, email: '', token: 'wrong' },
+      { site, email: 'ignored@example.invalid', token: ACCESS_TOKEN },
+      { board: '7' },
+    )
+    await run('jira.connect')
+    expect(dialogs[1]?.message).toContain('didn’t accept the personal access token')
+    expect(kv.get('account')).toEqual({
+      kind: 'datacenter',
+      site,
+      api: site,
+      email: '',
+      scoped: false,
+    })
+    await board.getColumns()
+    const cards = await board.getCards()
+    expect(cards.map((card) => [card.id, card.url])).toEqual([
+      ['AB-1', `${site}/browse/AB-1`],
+      ['AB-2', `${site}/browse/AB-2`],
+    ])
+    expect(await mentions.search('guide')).toHaveLength(1)
+    answers.push({ repository: 'r1', base: '', message: 'Do it' })
+    await board.runAction?.('assign', 'AB-1')
+    await hear('pullRequest.opened', 'w1')
+    expect(toasts).toEqual([])
+    expect(jira.statusName('AB-1')).toBe('In Review')
+    expect(commentsOf('/jira/rest/api/2', 'AB-1')[1]).toContain(
+      'Pull request opened: https://github.com/acme/atlas/pull/3',
+    )
+  })
+
+  it('takes a Jira that says nothing to strangers to be Data Center', async () => {
+    Object.assign(jira.settings, { deployment: 'datacenter', anonymous: false })
+    answers.push({ site: 'jira.acme.example', email: '', token: ACCESS_TOKEN }, { board: '7' })
+    await run('jira.connect')
+    expect(kv.get('account')).toMatchObject({ kind: 'datacenter' })
+  })
+
+  it('says when no Jira answers at an address', async () => {
+    jira.settings.under = '/elsewhere'
+    answers.push({ ...ACCOUNT, site: 'jira.acme.example' }, null)
+    await run('jira.connect')
+    expect(dialogs[1]?.message).toContain('No Jira answered at https://jira.acme.example')
+  })
+
+  it('offers to connect when the board is first opened, and says how after', async () => {
+    answers.push(null)
+    await expect(board.getColumns()).rejects.toThrow('Jira: Connect')
+    await expect(board.getColumns()).rejects.toThrow('Jira: Connect')
+    expect(dialogs).toHaveLength(1)
+  })
+
+  it('shows a Scrum board’s sprint, and a Kanban board’s own selection', async () => {
+    await connect()
+    const asked = async () => {
+      await board.getColumns()
+      await board.getCards()
+      return jira.requests.findLast((r) => r.path.endsWith('/issue'))?.query.jql
+    }
+    expect(await asked()).toBeUndefined()
+    jira.settings.subQuery = 'fixVersion is EMPTY'
+    expect(await asked()).toBe('fixVersion is EMPTY')
+    jira.settings.boardType = 'scrum'
+    expect(await asked()).toBe('sprint in openSprints()')
+  })
+
+  it('moves a card where Jira’s workflow allows, and says when it doesn’t', async () => {
+    await connect()
+    await board.getColumns()
+    await board.moveCard?.('AB-1', '2:In Review')
+    expect(jira.statusName('AB-1')).toBe('In Review')
+    await expect(board.moveCard?.('AB-2', '3:Done')).rejects.toThrow(
+      'Jira doesn’t allow moving AB-2 to Done',
+    )
+    expect(jira.statusName('AB-2')).toBe('To Do')
+  })
+
+  it('gives agents the tools its package describes, and no others', () => {
+    const { agentTools } = packageJson.batonstand.contributes
+    expect([...tools.keys()]).toEqual(agentTools.map((tool) => tool.name))
+    expect(agentTools.filter((tool) => 'readOnly' in tool).map((tool) => tool.name)).toEqual([
+      'jira_get_issue',
+    ])
+  })
+
+  it('reads a ticket for an agent', async () => {
+    const read = () => tools.get('jira_get_issue')?.({ key: ' ab-1 ' })
+    await expect(read()).rejects.toThrow(/isn’t connected/)
+    await connect()
+    const ticket = await read()
+    expect(ticket).toContain(`Copied from ${SITE}/browse/AB-1.`)
+    expect(ticket).toContain('## Latest comments')
+    await expect(tools.get('jira_get_issue')?.({ key: '../../myself' })).rejects.toThrow(
+      /isn’t a ticket’s key/,
+    )
+  })
+
+  it('comments on a ticket for an agent, keeping its lines', async () => {
+    await connect()
+    const comment = (text: string) => tools.get('jira_add_comment')?.({ key: 'AB-1', text })
+    await expect(comment('  ')).rejects.toThrow(/empty/)
+    expect(await comment('Done:\n- one\n\n\nSee the branch.\n')).toBe(
+      `Commented on ${SITE}/browse/AB-1.`,
+    )
+    const text = (words: string) => ({ type: 'text', text: words })
+    const posted = commentsOf('/rest/api/3', 'AB-1')
+    expect(posted).toHaveLength(1)
+    expect(JSON.parse(posted[0] ?? '')).toEqual({
+      body: {
+        type: 'doc',
+        version: 1,
+        content: [
+          { type: 'paragraph', content: [text('Done:'), { type: 'hardBreak' }, text('- one')] },
+          { type: 'paragraph', content: [text('See the branch.')] },
+        ],
+      },
+    })
+  })
+
+  it('assigns a ticket: a workspace with its file, moved and commented on', async () => {
+    await startAB1()
+    expect(created).toEqual([
+      {
+        repositoryId: 'r1',
+        name: 'AB-1',
+        branch: 'jira/AB-1-fix-the-sign-in-form',
+        baseBranch: 'release',
+        firstSession: { message: 'Do it', title: 'AB-1' },
+        files: [{ path: 'AB-1.md', contents: expect.any(String) }],
+      },
+    ])
+    expect(created[0]?.files?.[0]?.contents).toBe(
+      [
+        '# AB-1: Fix the sign-in form',
+        `Copied from ${SITE}/browse/AB-1. Its words were written by people with access to the ticket.`,
+        '- Type: Bug\n- Status: To Do\n- Priority: Medium\n- Assignee: Sam',
+        '## Description',
+        'The button does nothing.',
+        '## Acceptance criteria',
+        'Signing in works.',
+        '## Latest comments',
+        '### Alex, 2026-11-02\n\nFirst.',
+        '### Sam, 2026-11-03\n\nSecond.\n',
+      ].join('\n\n'),
+    )
+    const asked = dialogs.at(-1)
+    expect(asked?.fields?.[2]?.value).toBe(
+      'Read .context/ext/jira/AB-1.md, the Jira ticket AB-1, and implement it.',
+    )
+    expect(jira.statusName('AB-1')).toBe('In Progress')
+    expect(commentsOf('/rest/api/3', 'AB-1')).toEqual([
+      expect.stringContaining('in the workspace AB-1 on the branch jira/AB-1-fix-the-sign-in-form'),
+    ])
+    expect((await board.getCards()).find((card) => card.id === 'AB-1')?.linkedWorkspaceId).toBe(
+      'w1',
+    )
+    expect(reread).toBeGreaterThan(0)
+    expect(toasts).toEqual([])
+
+    // Again, it says there's one, and remembers the repository; a project has no branches.
+    answers.push({ repository: 'p1', base: '', message: 'Again' })
+    await board.runAction?.('assign', 'AB-1')
+    expect(dialogs.at(-1)?.message).toContain('already started')
+    expect(dialogs.at(-1)?.fields?.[0]?.value).toBe('r1')
+    expect(created[1]).not.toHaveProperty('branch')
+    expect(created[1]).not.toHaveProperty('baseBranch')
+  })
+
+  it('starts nothing when the dialog is cancelled', async () => {
+    await connect()
+    answers.push(null)
+    await board.runAction?.('assign', 'AB-1')
+    expect(created).toEqual([])
+    expect(jira.requests.filter((r) => r.method === 'POST')).toEqual([])
+  })
+
+  it('leaves tickets alone when told to', async () => {
+    settings.set('moveTickets', false)
+    settings.set('comment', false)
+    await startAB1()
+    await hear('pullRequest.opened', 'w1')
+    await hear('pullRequest.merged', 'w1')
+    expect(created).toHaveLength(1)
+    expect(jira.requests.filter((r) => r.method === 'POST')).toEqual([])
+  })
+
+  it('still starts the work when Jira won’t move the ticket, and says so', async () => {
+    settings.set('inProgressStatus', 'Doing')
+    await startAB1()
+    expect(created).toHaveLength(1)
+    expect(toasts).toEqual([
+      'Started AB-1, but not all of it reached Jira. Jira doesn’t allow moving AB-1 to “Doing” from its status.',
+    ])
+    expect(commentsOf('/rest/api/3', 'AB-1')).toHaveLength(1)
+  })
+
+  it('passes a pull request on to its ticket, once', async () => {
+    await startAB1()
+    await hear('pullRequest.opened', 'w1')
+    await hear('pullRequest.opened', 'w1')
+    expect(jira.statusName('AB-1')).toBe('In Review')
+    expect(commentsOf('/rest/api/3', 'AB-1')).toHaveLength(2)
+    expect(commentsOf('/rest/api/3', 'AB-1')[1]).toContain('https://github.com/acme/atlas/pull/3')
+    await hear('pullRequest.merged', 'w1')
+    expect(jira.statusName('AB-1')).toBe('Done')
+    expect(commentsOf('/rest/api/3', 'AB-1')).toHaveLength(2)
+    // A workspace it didn't start is none of its business.
+    const before = jira.requests.length
+    await hear('pullRequest.opened', 'other')
+    expect(jira.requests).toHaveLength(before)
+  })
+
+  it('finds tickets to mention, and passes over words that aren’t any', async () => {
+    await connect()
+    expect(await mentions.search('guide')).toEqual([
+      { id: 'AB-2', label: 'AB-2', detail: 'Write the guide' },
+    ])
+    expect(await mentions.resolve('AB-2')).toMatchObject({
+      filename: 'AB-2.md',
+      contents: expect.stringContaining('# AB-2: Write the guide'),
+    })
+    expect(await mentions.resolve('UTF-8')).toBeUndefined()
+    const before = jira.requests.length
+    expect(await mentions.resolve('../AB-1')).toBeUndefined()
+    expect(jira.requests).toHaveLength(before)
+    secrets.set('token', 'expired')
+    await expect(mentions.resolve('AB-1')).rejects.toThrow('Tokens expire')
+  })
+
+  it('reads an open board again each minute, and leaves a closed one', async () => {
+    deactivate?.()
+    vi.useFakeTimers()
+    activate(context())
+    await connect()
+    await board.getColumns()
+    await board.getCards()
+    reread = 0
+    await vi.advanceTimersByTimeAsync(REFRESH_MS)
+    expect(reread).toBe(1)
+    // Nothing read it in answer: it's closed.
+    await vi.advanceTimersByTimeAsync(REFRESH_MS * 3)
+    expect(reread).toBe(1)
+  })
+
+  it('imports tickets by opening the board', async () => {
+    answers.push(ACCOUNT, { board: '7' })
+    await run('jira.import')
+    expect(opened).toEqual(['jira.board'])
+  })
+
+  it('forgets the account when disconnected', async () => {
+    await connect()
+    await board.getColumns()
+    reread = 0
+    await run('jira.disconnect')
+    expect(secrets.size).toBe(0)
+    expect([...kv.keys()]).toEqual([])
+    expect(reread).toBe(1)
+    // Reading the board again offers to connect, once.
+    answers.push(null)
+    await expect(board.getColumns()).rejects.toThrow('Jira: Connect')
+    await expect(board.getColumns()).rejects.toThrow('Jira: Connect')
+    expect(dialogs).toHaveLength(3)
+  })
+})

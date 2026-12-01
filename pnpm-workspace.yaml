@@ -1,0 +1,16 @@
+packages:
+  - apps/*
+  - packages/*
+  # Published to npm. The built-in themes, in apps/desktop/themes, ship inside the app instead.
+  - plugins/*
+  - themes/*
+minimumReleaseAgeExclude:
+  - vite@8.4.0
+  - react-resizable-panels@4.25.1
+allowBuilds:
+  # Both ship Node-API prebuilds; their install scripts only check for them or build from source.
+  "@parcel/watcher": false
+  node-pty: false
+  # Its binary comes from @esbuild/<platform>; the install script only re-checks it.
+  esbuild: false
+  electron-winstaller: false

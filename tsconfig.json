@@ -1,0 +1,29 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/theme-schema"
+    },
+    {
+      "path": "packages/protocol"
+    },
+    {
+      "path": "packages/extension-api"
+    },
+    {
+      "path": "packages/logger"
+    },
+    {
+      "path": "packages/agent-claude"
+    },
+    {
+      "path": "packages/backend"
+    },
+    {
+      "path": "packages/ui"
+    },
+    {
+      "path": "apps/desktop"
+    }
+  ]
+}

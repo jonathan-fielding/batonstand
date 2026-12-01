@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: check (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-latest
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - name: End-to-end tests (packaged debug build)
+        run: pnpm test:e2e
+      - name: Package DMG and zip (ad-hoc signed)
+        run: pnpm --filter @batonstand/desktop package --${{ matrix.arch }}
+      - name: Check the DMG and zip
+        run: pnpm --filter @batonstand/desktop verify:package --arch ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Batonstand-${{ matrix.arch }}
+          path: |
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
+          retention-days: 7
+          if-no-files-found: error

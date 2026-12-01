@@ -1,0 +1,338 @@
+import { mkdir, stat, writeFile } from 'node:fs/promises'
+import { dirname, isAbsolute, join } from 'node:path'
+import {
+  decodeTarget,
+  type ExtensionMention,
+  MENTION,
+  parseExtensionMention,
+  TEMPLATE_MENTION,
+} from '@batonstand/protocol'
+
+/**
+ * What the agent sees for a message: the user's text with mentions
+ * rewritten, attachment lists before it, and on a session's first message a block about the
+ * workspace. The transcript keeps the user's own text.
+ */
+
+export interface WorkspaceContext {
+  /** The worktree the agent works in. */
+  directory: string
+  /** The user's own checkout, which the agent leaves alone. */
+  repoRoot: string
+  branch: string
+  /** The branch still has the name it was created with. */
+  placeholderBranch: boolean
+  targetBranch: string
+  /** The remote the target branch lives on, if the repository has one. */
+  remote?: string
+  /** `owner/name` on GitHub, for pull request links. */
+  githubRepo?: string
+  /** A project's workspace: its checkouts. `directory` then holds them and isn't one. */
+  checkouts?: readonly CheckoutContext[]
+}
+
+export interface CheckoutContext {
+  name: string
+  /** Its folder inside the workspace's. */
+  folder: string
+  repoRoot: string
+  branch: string
+  targetBranch: string
+  remote?: string
+  githubRepo?: string
+}
+
+export interface Attachment {
+  /** Where the file was saved, under `.context/attachments/`. */
+  path: string
+}
+
+export interface EnrichInput {
+  message: string
+  /** The session's first message: add the workspace block. */
+  first: boolean
+  workspace: WorkspaceContext
+  /** Files attached in the composer. */
+  attachments?: readonly Attachment[]
+  /** The user's general instructions for agents (settings), added to the first message. */
+  preferences?: string
+  /** Files whose changes the user undid since the agent's last message. */
+  revertedFiles?: readonly string[]
+  /** An artifact template a message mentions; undefined when it can't be used. */
+  template?: (id: string) => { name: string; instructions: string } | undefined
+  /** Saves what an extension's mention points at into the workspace; the file's path. */
+  extensionMention?: (mention: ExtensionMention, typed?: boolean) => Promise<string>
+  /** What a message's own words mention, such as a ticket's key. */
+  typedMentions?: (text: string) => Promise<ExtensionMention[]>
+}
+
+/** File access, replaceable in tests. */
+export interface EnrichIo {
+  /** The file's size in bytes, or undefined if it can't be read. */
+  size(path: string): Promise<number | undefined>
+  /** Creates a file unless it exists; false if it couldn't be written. */
+  createIfMissing(path: string, content: string): Promise<boolean>
+}
+
+export const fileIo: EnrichIo = {
+  async size(path) {
+    try {
+      return (await stat(path)).size
+    } catch {
+      return undefined
+    }
+  },
+  async createIfMissing(path, content) {
+    try {
+      await mkdir(dirname(path), { recursive: true })
+      await writeFile(path, content, { flag: 'wx' })
+      return true
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === 'EEXIST'
+    }
+  },
+}
+
+/** "12 B", "3.4 KB", "1.0 MB"; "unknown size" when it couldn't be read. */
+export function formatSize(bytes: number | undefined): string {
+  if (bytes === undefined) return 'unknown size'
+  if (bytes < 1024) return `${bytes} B`
+  const units = ['KB', 'MB', 'GB']
+  let value = bytes / 1024
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit++
+  }
+  return `${value.toFixed(1)} ${units[unit]}`
+}
+
+const instruction = (lines: readonly string[]) =>
+  `<system_instruction>\n${lines.join('\n')}\n</system_instruction>`
+
+async function fileList(
+  heading: string,
+  paths: readonly string[],
+  directory: string,
+  io: EnrichIo,
+): Promise<string> {
+  const lines = await Promise.all(
+    paths.map(async (path) => {
+      const size = await io.size(isAbsolute(path) ? path : join(directory, path))
+      return `- ${path} (${formatSize(size)})`
+    }),
+  )
+  return instruction([heading, ...lines])
+}
+
+/** What a mentioned template asks of the agent. */
+const templateBlock = (
+  id: string,
+  { name, instructions }: { name: string; instructions: string },
+) =>
+  instruction([
+    `The user mentioned the artifact template "${name}" (id ${id}). To make an artifact from it, follow these instructions, and give PublishArtifact the template "${id}".`,
+    '',
+    // So that nothing in them ends the block.
+    instructions.replaceAll('</system_instruction>', '</ system_instruction>'),
+  ])
+
+/**
+ * Rewrites mentions into what the agent can use, collecting the mentioned paths and the blocks
+ * about mentioned templates.
+ */
+async function rewriteMentions(
+  message: string,
+  workspace: WorkspaceContext,
+  io: EnrichIo,
+  {
+    template,
+    extensionMention,
+    typedMentions,
+  }: Pick<EnrichInput, 'template' | 'extensionMention' | 'typedMentions'>,
+): Promise<{ text: string; paths: string[]; templates: string[] }> {
+  const paths: string[] = []
+  const templates = new Map<string, string>()
+  const replacements = await Promise.all(
+    [...message.matchAll(MENTION)].map(async ([match, sigil, label = '', target = '']) => {
+      const mention = sigil === '#' ? parseExtensionMention(target) : undefined
+      if (mention) {
+        if (!extensionMention) return { match, text: label }
+        const path = await extensionMention(mention).catch((error) => {
+          console.warn(`[sessions] couldn’t attach ${label}:`, error)
+          return undefined
+        })
+        if (!path) return { match, text: `${label} (its details couldn’t be fetched)` }
+        if (!paths.includes(path)) paths.push(path)
+        return { match, text: `[${label}](${path})` }
+      }
+      if (sigil === '#') {
+        const pr = /^pull-request:(\d+)$/.exec(target)?.[1]
+        if (!pr) return { match, text: label }
+        const file = `.context/pull-requests/${pr}.md`
+        const url = workspace.githubRepo
+          ? `\n**GitHub URL:** https://github.com/${workspace.githubRepo}/pull/${pr}\n`
+          : ''
+        const written = await io.createIfMissing(
+          join(workspace.directory, file),
+          `# Pull request #${pr}\n${url}`,
+        )
+        return { match, text: written ? `[${label}](${file})` : label }
+      }
+      if (target.startsWith(TEMPLATE_MENTION)) {
+        const id = target.slice(TEMPLATE_MENTION.length)
+        const found = template?.(id)
+        if (!found) {
+          return { match, text: `the artifact template "${label}" (which no longer exists)` }
+        }
+        templates.set(id, templateBlock(id, found))
+        return { match, text: `the artifact template "${found.name}"` }
+      }
+      const kind = /^(user|agent|attachment):/.exec(target)?.[1]
+      if (kind === 'user' || kind === 'agent') return { match, text: `@${label}` }
+      if (kind) return { match, text: label }
+      const path = decodeTarget(target)
+      if (!paths.includes(path)) paths.push(path)
+      return { match, text: path }
+    }),
+  )
+  let text = message
+  for (const { match, text: replacement } of replacements) {
+    // As a function, so that a `$` in a name stays one.
+    text = text.replace(match, () => replacement)
+  }
+  // The message stays as typed; what it names is added to the files to read.
+  if (extensionMention && typedMentions) {
+    paths.push(...(await typedFiles(message, paths, extensionMention, typedMentions)))
+  }
+  return { text, paths, templates: [...templates.values()] }
+}
+
+/**
+ * The files of what a message's words mention, outside its other mentions. What can't be
+ * fetched is left as words: it may be nothing the extension knows.
+ */
+async function typedFiles(
+  message: string,
+  listed: readonly string[],
+  fetch: NonNullable<EnrichInput['extensionMention']>,
+  find: NonNullable<EnrichInput['typedMentions']>,
+): Promise<string[]> {
+  const found = await find(message.replace(MENTION, ' ')).catch((error) => {
+    console.warn('[sessions] couldn’t look for mentions:', error)
+    return []
+  })
+  const files = await Promise.all(
+    found.map((mention) => fetch(mention, true).catch(() => undefined)),
+  )
+  return [...new Set(files)].filter(
+    (path): path is string => path !== undefined && !listed.includes(path),
+  )
+}
+
+const branchLine = ({ branch, placeholderBranch }: WorkspaceContext) =>
+  placeholderBranch
+    ? `The branch ${branch} has a placeholder name. Keep it unless the user asks you to rename it.`
+    : `You are on the branch ${branch}. Keep it unless the user asks you to rename it.`
+
+const CLOSING = [
+  '',
+  'The user usually reads only your last message, so make it complete on its own.',
+  'Save screenshots under .context and show them with Markdown image syntax.',
+  'If the user asks for something unrelated to this task, suggest doing it in a new workspace.',
+  'If a message looks like it was meant for a different chat, ask before acting on it.',
+]
+
+/** What one checkout of a project's workspace is, and the commands for it. */
+function checkoutLine(checkout: CheckoutContext): string {
+  const { folder, name, branch, targetBranch, remote, repoRoot } = checkout
+  const target = remote ? `${remote}/${targetBranch}` : targetBranch
+  return [
+    `- ${name} in ${folder}/, on branch ${branch}, merging into ${target}.`,
+    `  Changes: \`git -C ${folder} diff ${target}...\`.`,
+    ...(remote
+      ? [`  Pull request: \`gh pr create --base ${targetBranch}\`, run in ${folder}/.`]
+      : []),
+    `  The user's own checkout, to leave alone: ${repoRoot}.`,
+  ].join('\n')
+}
+
+function projectBlock(workspace: WorkspaceContext, checkouts: readonly CheckoutContext[]): string {
+  return instruction([
+    'You are working in Batonstand, a Mac app that runs coding agents side by side, each in its own workspace.',
+    `Your workspace is ${workspace.directory}, set up for this task. It is a plain folder, not a git repository: it holds a git worktree for each repository of the project.`,
+    ...checkouts.map(checkoutLine),
+    'Run git and gh inside the repository’s folder, and keep your work inside those folders.',
+    'No repository’s CLAUDE.md or AGENTS.md has been loaded: read it before you work in that repository.',
+    `${workspace.directory}/.context belongs to no repository: use it for notes, screenshots and files to share with other agents.`,
+    branchLine(workspace),
+    ...CLOSING,
+  ])
+}
+
+/** The block before a session's first message. */
+export function workspaceBlock(workspace: WorkspaceContext): string {
+  if (workspace.checkouts) return projectBlock(workspace, workspace.checkouts)
+  const target = workspace.remote
+    ? `${workspace.remote}/${workspace.targetBranch}`
+    : workspace.targetBranch
+  const lines = [
+    'You are working in Batonstand, a Mac app that runs coding agents side by side, each in its own git worktree.',
+    `Your workspace is ${workspace.directory}, a worktree set up for this task. Work only there; don't change the user's own checkout at ${workspace.repoRoot}.`,
+    `${workspace.directory}/.context is ignored by git: use it for notes, screenshots and files to share with other agents.`,
+    `The work will merge into ${target}. See your changes with \`git diff ${target}...\`.`,
+  ]
+  if (workspace.remote) {
+    lines.push(
+      `Open a pull request with \`gh pr create --base ${workspace.targetBranch}\`. Batonstand shows the pull request of the branch that is checked out, so if you open one from another branch, check that branch out afterwards.`,
+    )
+  }
+  lines.push(branchLine(workspace), ...CLOSING)
+  return instruction(lines)
+}
+
+/** The text handed to the agent for a message. */
+export async function enrichMessage(input: EnrichInput, io: EnrichIo = fileIo): Promise<string> {
+  const { directory } = input.workspace
+  const { text, paths, templates } = await rewriteMentions(
+    input.message,
+    input.workspace,
+    io,
+    input,
+  )
+  const parts: string[] = []
+  // Attached files first, then mentioned files, then the message.
+  if (input.attachments?.length) {
+    parts.push(
+      await fileList(
+        'The user attached these files to their message. Read them before you start.',
+        input.attachments.map((a) => a.path),
+        directory,
+        io,
+      ),
+    )
+  }
+  if (paths.length) {
+    parts.push(
+      await fileList(
+        'The user mentioned these files in their message. Read them before you start.',
+        paths,
+        directory,
+        io,
+      ),
+    )
+  }
+  if (input.first) parts.unshift(workspaceBlock(input.workspace))
+  if (input.revertedFiles?.length) {
+    parts.push(
+      instruction([
+        'The user undid changes to these files, putting each back as it was before an earlier turn. Don’t redo those changes unless the user asks.',
+        ...input.revertedFiles.map((path) => `- ${path}`),
+      ]),
+    )
+  }
+  parts.push(...templates, text)
+  const preferences = input.first ? input.preferences?.trim() : undefined
+  if (preferences) parts.push(`<user-preferences>\n${preferences}\n</user-preferences>`)
+  return parts.join('\n\n')
+}

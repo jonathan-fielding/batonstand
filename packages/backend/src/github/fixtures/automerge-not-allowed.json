@@ -1,0 +1,46 @@
+{
+  "description": "Auto-merge where the repository doesn’t allow it",
+  "recorded": "2026-11-29",
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/graphql",
+        "body": {
+          "query": "mutation ($id: ID!, $method: PullRequestMergeMethod!, $sha: GitObjectID) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: $method, expectedHeadOid: $sha }) { pullRequest { autoMergeRequest { enabledAt } } } }",
+          "variables": {
+            "id": "PR_kwDOWAdMAc8AAAABSwDaVg",
+            "method": "SQUASH",
+            "sha": "1227991da9ca8625af1b00794321afea33c782ee"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-ratelimit-limit": "5000",
+          "x-ratelimit-remaining": "4986"
+        },
+        "body": {
+          "data": {
+            "enablePullRequestAutoMerge": null
+          },
+          "errors": [
+            {
+              "type": "UNPROCESSABLE",
+              "path": ["enablePullRequestAutoMerge"],
+              "locations": [
+                {
+                  "line": 1,
+                  "column": 76
+                }
+              ],
+              "message": "Auto merge is not allowed for this repository"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

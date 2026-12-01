@@ -1,0 +1,129 @@
+import { type ExtensionDialog, unwrap } from '@batonstand/protocol'
+import { useState } from 'react'
+import { ConfirmDialog } from './ConfirmDialog.tsx'
+import { type AskedDialog, useExtensionDialogs } from './extension-dialogs.ts'
+
+type Field = ExtensionDialog['fields'][number]
+
+const INPUT = 'w-full rounded-md border border-border bg-bg px-2 py-1 select-text'
+
+const fieldId = (field: Field) => `extension-field-${field.id}`
+
+const startingValue = ({ type, value, options = [] }: Field) => {
+  if (type !== 'select') return value ?? ''
+  return options.find((option) => option.value === value)?.value ?? options[0]?.value ?? ''
+}
+
+function Input({
+  field,
+  value,
+  onChange,
+}: {
+  field: Field
+  value: string
+  onChange: (value: string) => void
+}) {
+  const shared = {
+    id: fieldId(field),
+    name: field.id,
+    value,
+    required: field.required,
+    onChange: (event: { target: { value: string } }) => onChange(event.target.value),
+    className: INPUT,
+  }
+  if (field.type === 'multiline') return <textarea {...shared} rows={4} />
+  if (field.type === 'select') {
+    return (
+      <select {...shared}>
+        {field.options?.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    )
+  }
+  return (
+    <input
+      {...shared}
+      type={field.type === 'password' ? 'password' : 'text'}
+      autoComplete="off"
+      spellCheck={false}
+    />
+  )
+}
+
+/**
+ * An extension's form, named as its own so it can't pass for the app asking; or the app's own
+ * question about one.
+ */
+function Asked({ asked: { id, name, dialog, fromApp } }: { asked: AskedDialog }) {
+  const close = useExtensionDialogs((state) => state.close)
+  const [values, setValues] = useState(() =>
+    Object.fromEntries(dialog.fields.map((field) => [field.id, startingValue(field)])),
+  )
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const missing = dialog.fields.some((f) => f.required && !values[f.id]?.trim())
+
+  async function answer(given: Record<string, string> | null) {
+    setBusy(true)
+    setError(undefined)
+    try {
+      unwrap(await window.api.invoke('extensions.answerDialog', { id, values: given }))
+      close(id)
+    } catch (failure) {
+      // Cancelling always closes it: there may be nothing left to answer.
+      if (given === null) close(id)
+      else setError((failure as Error).message)
+      setBusy(false)
+    }
+  }
+
+  return (
+    <ConfirmDialog
+      title={dialog.title}
+      confirmLabel={dialog.confirmLabel ?? 'OK'}
+      busy={busy}
+      error={error}
+      disabled={missing}
+      cautious={fromApp}
+      fields={dialog.fields.length > 0}
+      onConfirm={() => void answer(values)}
+      onCancel={() => void answer(null)}
+    >
+      {!fromApp && <p className="text-xs text-fg-muted">Asked by the {name} extension</p>}
+      {dialog.message && (
+        <p className="whitespace-pre-wrap break-words select-text">{dialog.message}</p>
+      )}
+      {dialog.fields.length > 0 && (
+        <form
+          className="flex max-h-[50vh] flex-col gap-3 overflow-y-auto"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (!busy && !missing) void answer(values)
+          }}
+        >
+          {dialog.fields.map((field) => (
+            <div key={field.id} className="flex flex-col gap-1">
+              <label htmlFor={fieldId(field)}>{field.label}</label>
+              <Input
+                field={field}
+                value={values[field.id] ?? ''}
+                onChange={(value) => setValues((now) => ({ ...now, [field.id]: value }))}
+              />
+            </div>
+          ))}
+          {/* Return in a field confirms. */}
+          <button type="submit" hidden />
+        </form>
+      )}
+    </ConfirmDialog>
+  )
+}
+
+/** One question at a time, whatever is on screen. */
+export function ExtensionDialogs() {
+  const first = useExtensionDialogs((state) => state.asked[0])
+  return first ? <Asked key={first.id} asked={first} /> : null
+}

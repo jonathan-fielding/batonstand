@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Batonstand</title>
+  <!-- Batonstand app icon: a conductor's baton whose sweep brings up a group of AI agents
+       (the sparkles). Source for icon.icns: run `swift scripts/make-icon.swift` after changing it. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4C1D95"/>
+      <stop offset="0.55" stop-color="#1E1B4B"/>
+      <stop offset="1" stop-color="#0B0A1F"/>
+    </linearGradient>
+    <linearGradient id="spark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#DDD6FE"/>
+    </linearGradient>
+    <linearGradient id="trail" gradientUnits="userSpaceOnUse" x1="470" y1="600" x2="800" y2="330">
+      <stop offset="0" stop-color="#C4B5FD" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#C4B5FD" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#A78BFA" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#A78BFA" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <!-- The macOS icon grid: an 824 pt rounded square with a 100 pt margin. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <rect x="100.5" y="100.5" width="823" height="823" rx="184.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.12"/>
+  <circle cx="610" cy="400" r="280" fill="url(#glow)"/>
+  <!-- The baton's sweep, from its tip up and over. -->
+  <path d="M470 600 C 470 360, 700 250, 800 330" fill="none" stroke="url(#trail)" stroke-width="16" stroke-linecap="round"/>
+  <!-- The agents, brought up along the sweep. -->
+  <g fill="url(#spark)">
+    <path d="M612 250 C 625.5 356.8, 655.2 386.5, 762 400 C 655.2 413.5, 625.5 443.2, 612 550 C 598.5 443.2, 568.8 413.5, 462 400 C 568.8 386.5, 598.5 356.8, 612 250 Z"/>
+    <path d="M780 186 C 785.76 231.568, 798.432 244.24, 844 250 C 798.432 255.76, 785.76 268.432, 780 314 C 774.24 268.432, 761.568 255.76, 716 250 C 761.568 244.24, 774.24 231.568, 780 186 Z" fill-opacity="0.9"/>
+    <path d="M430 202 C 434.32 236.176, 443.824 245.68, 478 250 C 443.824 254.32, 434.32 263.824, 430 298 C 425.68 263.824, 416.176 254.32, 382 250 C 416.176 245.68, 425.68 236.176, 430 202 Z" fill-opacity="0.75"/>
+  </g>
+  <!-- The baton: tip at the sweep's start, handle towards the bottom left. -->
+  <g transform="translate(470 600) rotate(135)">
+    <path d="M0 -4 L 270 -12 L 270 12 L 0 4 Z" fill="#FFFFFF"/>
+    <path d="M262 -20 C 300 -26, 350 -30, 360 0 C 350 30, 300 26, 262 20 Z" fill="#F59E0B"/>
+  </g>
+</svg>

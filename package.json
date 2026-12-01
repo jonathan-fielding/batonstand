@@ -1,0 +1,30 @@
+{
+  "name": "batonstand",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": "24.22.3"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @batonstand/desktop dev",
+    "build": "turbo run build",
+    "check": "biome check . && turbo run typecheck test build",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:e2e": "pnpm --filter @batonstand/desktop test:e2e",
+    "plugins:check": "pnpm --filter @batonstand/backend exec vitest run src/plugins/official.test.ts",
+    "plugins:publish:dry": "node scripts/publish-plugins.mjs --dry-run",
+    "clean": "turbo run clean && rm -rf .turbo"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@types/node": "^24.19.4",
+    "turbo": "2.11.13",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

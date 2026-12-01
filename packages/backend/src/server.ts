@@ -1,0 +1,335 @@
+import type { Logger } from '@batonstand/logger'
+import {
+  type BackendReadyMessage,
+  DEFAULT_NPM_REGISTRY,
+  DISABLE_EXTENSIONS_SETTING,
+  NPM_REGISTRY_SETTING,
+  PROTOCOL_VERSION,
+  REQUIRE_PROVENANCE_SETTING,
+} from '@batonstand/protocol'
+import type { ArtifactService } from './artifacts/service.ts'
+import type { Changes } from './changes.ts'
+import type { Database } from './db/index.ts'
+import { createExtensionApp, type ExtensionApp } from './extensions/app.ts'
+import { offIn, offInWorkspace } from './extensions/enabled.ts'
+import { createAppEvents } from './extensions/events.ts'
+import { createExtensionManager, type ExtensionManager } from './extensions/manager.ts'
+import { createMainProcesses, type SpawnExtension } from './extensions/processes.ts'
+import { createExtensionStore } from './extensions/store.ts'
+import { createArchiveOnMerge } from './github/archive-on-merge.ts'
+import { createGitHubAuth, type GitHubAuth, type GitHubUrls } from './github/auth.ts'
+import { createGitHubClient, type GitHubClient } from './github/client.ts'
+import { ghAuthToken } from './github/gh.ts'
+import { createPullRequestPoller } from './github/poller.ts'
+import type { GitHubProcessEnv } from './github/process-env.ts'
+import { createPullRequestService, type PullRequestService } from './github/pull-requests.ts'
+import { createCommandHandlers, createStreamHandlers } from './handlers.ts'
+import { createHostClient, type HostClient } from './host-client.ts'
+import type { McpService } from './mcp/service.ts'
+import { createNotices, type Notices } from './notices.ts'
+import type { OpenInOptions } from './open-in/service.ts'
+import { createPluginService, type PluginService } from './plugins/service.ts'
+import { type CommandHandlers, createRpcServer, type StreamHandlers } from './rpc-server.ts'
+import { hostSecrets, type Secrets } from './secrets.ts'
+import type { SessionService } from './sessions/service.ts'
+import type { SpotlightService } from './spotlight/service.ts'
+import type { TerminalService } from './terminals/service.ts'
+import { createThemeService } from './themes/service.ts'
+import type { Transport } from './transport.ts'
+import type { Archiver } from './workspaces/archive.ts'
+import type { WorkspacePaths } from './workspaces/create.ts'
+import type { Env } from './workspaces/shell-env.ts'
+
+export interface Backend {
+  /** Secret storage in main, over the host channel. */
+  secrets: Secrets
+  /** GitHub sign-in and tokens. */
+  github: GitHubAuth
+  /** GitHub's API, as the signed-in user. */
+  githubApi: GitHubClient
+  /** Calls to main. */
+  host: HostClient
+  /** The commands windows call, for the control tools. */
+  commands: CommandHandlers
+  /** The installed extensions at work, for the mentions in messages. */
+  extensions: ExtensionManager | undefined
+  stop(): void
+}
+
+export interface StartBackendOptions {
+  db: Database
+  /** `agents.log`. Optional so tests needn't open a file. */
+  agentLog?: Logger
+  /** Called when the host closes the connection. The process entry exits here. */
+  onDisconnect?: () => void
+  /** Where workspaces and their logs go. */
+  paths?: WorkspacePaths
+  /** Chat sessions and their agents. */
+  sessions?: SessionService
+  /** Sidebar change notifications for the `workspaces.changes` stream. */
+  changes?: Changes
+  /** Terminals and their shells. */
+  terminals?: TerminalService
+  spotlight?: SpotlightService
+  /** The user's MCP servers. */
+  mcp?: McpService
+  archiver?: Archiver
+  /** GitHub sign-in; made here from `secrets` unless given (tests). */
+  github?: GitHubAuth
+  /** Where GitHub is: a local fake in debug builds' end-to-end tests. */
+  githubUrls?: GitHubUrls
+  /** The environment setup scripts start from; the login shell's by default. */
+  shellEnv?: () => Promise<Env>
+  /** The bundled ripgrep, for Search in files. */
+  rgPath?: string
+  /** The built-in theme packages; without it, there are no themes. */
+  themesDir?: string
+  /** Where plugins are installed; without it, there are none. */
+  pluginsDir?: string
+  /** Where extensions' settings and data go; without it, extensions don't run. */
+  extensionDataDir?: string
+  /** Starts extension processes; asked of main unless given (tests). */
+  spawnExtension?: SpawnExtension
+  /** No extension runs, and only the app's own themes are offered. */
+  safeMode?: boolean
+  /** The built file search worker; without it, files are ranked on this thread. */
+  searchWorker?: string | URL
+  /** Hands the GitHub token to workspace processes once sign-in exists. */
+  githubProcessEnv?: GitHubProcessEnv
+  /** Called with the pull request service once it exists (it needs sign-in, made here). */
+  onPullRequests?: (service: PullRequestService) => void
+  /** Poll GitHub for pull request status; on unless a test turns it off. */
+  pollPullRequests?: boolean
+  /** Published artifacts; without it, there are none. */
+  artifacts?: ArtifactService
+  /** Where other apps are looked for and how they're opened; replaced in tests. */
+  openIn?: OpenInOptions
+  /** Replace the built-in handlers (tests). */
+  commands?: CommandHandlers
+  streams?: Partial<StreamHandlers>
+}
+
+/** How often the app looks whether a day has passed since updates were last checked. */
+const PLUGIN_CHECK_TICK_MS = 60 * 60 * 1000
+
+/** The plugin service, which looks for updates daily while the app runs. */
+function createPlugins(
+  dir: string,
+  options: StartBackendOptions,
+  notices: Notices,
+  onChange: () => Promise<void>,
+): PluginService {
+  const { db } = options
+  const themes = createThemeService(options.themesDir)
+  const plugins = createPluginService({
+    dir,
+    registry: () => {
+      const chosen = db.reads.getSetting(NPM_REGISTRY_SETTING)?.value
+      return typeof chosen === 'string' && chosen.trim() ? chosen.trim() : DEFAULT_NPM_REGISTRY
+    },
+    requireProvenance: () => db.reads.getSetting(REQUIRE_PROVENANCE_SETTING)?.value === true,
+    reserved: themes.builtInPackages,
+    notices,
+    onChange,
+  })
+  const check = () =>
+    plugins
+      .checkIfDue()
+      .catch((error: Error) => console.warn('[plugins] couldn’t check for updates:', error.message))
+  setTimeout(check, 10_000).unref()
+  setInterval(check, PLUGIN_CHECK_TICK_MS).unref()
+  return plugins
+}
+
+/** Starts the backend on a connected transport and tells the host it's ready. */
+export function startBackend(transport: Transport, options: StartBackendOptions): Backend {
+  const host = createHostClient((message) => transport.send(message))
+  const secrets = hostSecrets(host)
+  const { db } = options
+  const github =
+    options.github ??
+    createGitHubAuth({
+      secrets,
+      getSetting: (key) => db.reads.getSetting(key)?.value,
+      setSetting: async (key, value) => {
+        await db.write('setSetting', { key, value: value as never })
+      },
+      listRepos: () => db.reads.listRepos(),
+      ghToken: ghAuthToken,
+      urls: options.githubUrls,
+    })
+  const githubApi = createGitHubClient({
+    token: () => github.token(),
+    unauthorized: () => github.check(),
+    apiUrl: options.githubUrls?.api,
+  })
+  const notices = createNotices()
+  const archiveOnMerge =
+    options.archiver && createArchiveOnMerge({ db, archiver: options.archiver, notices })
+  const pullRequests = createPullRequestService({
+    db,
+    api: githubApi,
+    onMerged: archiveOnMerge && ((pullRequest) => void archiveOnMerge(pullRequest)),
+    onLinksChanged: () => options.changes?.notify(),
+  })
+  options.onPullRequests?.(pullRequests)
+  const pullRequestPoller = createPullRequestPoller({
+    db,
+    refresh: (workspaceId) => pullRequests.refresh(workspaceId),
+    connected: () => github.status().state === 'connected',
+    rateLimits: () => githubApi.rateLimits(),
+  })
+  if (options.pollPullRequests !== false) pullRequestPoller.start()
+  options.githubProcessEnv?.attach(github)
+  let extensions: ExtensionManager | undefined
+  const plugins =
+    options.pluginsDir === undefined
+      ? undefined
+      : createPlugins(options.pluginsDir, options, notices, async () => {
+          await extensions
+            ?.reconcile()
+            .catch((error) => console.error('[extensions] reloading:', error))
+        })
+  const processes = createMainProcesses(host)
+  /** What extensions may ask of the app, and what they hear of it; made below. */
+  let extensionApp: ExtensionApp | undefined
+  let appEvents: ReturnType<typeof createAppEvents> | undefined
+  if (plugins && options.extensionDataDir !== undefined) {
+    extensions = createExtensionManager({
+      installed: async () =>
+        options.safeMode || db.reads.getSetting(DISABLE_EXTENSIONS_SETTING)?.value === true
+          ? []
+          : plugins.extensions(),
+      offIn: (name, repoId) => offIn(db, name, repoId),
+      offInWorkspace: (name, workspaceId) => offInWorkspace(db, name, workspaceId),
+      // Chats start again before their next turn, with the tools there are now.
+      onToolsChanged: () => options.sessions?.refreshRunners(),
+      spawn: options.spawnExtension ?? processes.spawn,
+      servePages: async (pages) => {
+        await host.call('extensions.servePages', { pages })
+      },
+      app: () => extensionApp,
+      onLoaded: async () => appEvents?.refresh(),
+      store: createExtensionStore(options.extensionDataDir),
+      secrets,
+      notices,
+    })
+  }
+  const commands =
+    options.commands ??
+    createCommandHandlers({
+      db: options.db,
+      secrets,
+      paths: options.paths,
+      sessions: options.sessions,
+      changes: options.changes,
+      terminals: options.terminals,
+      spotlight: options.spotlight,
+      mcp: options.mcp,
+      archiver: options.archiver,
+      github,
+      shellEnv: options.shellEnv,
+      pullRequests,
+      githubApi,
+      rgPath: options.rgPath,
+      themesDir: options.themesDir,
+      plugins,
+      extensions,
+      safeMode: options.safeMode,
+      searchWorker: options.searchWorker,
+      openIn: options.openIn,
+      artifacts: options.artifacts,
+    })
+  if (extensions && options.sessions && options.paths) {
+    extensionApp = createExtensionApp({
+      db,
+      commands,
+      sessions: options.sessions,
+      paths: options.paths,
+      shellEnv: options.shellEnv,
+    })
+  }
+  if (extensions && options.changes) {
+    const manager = extensions
+    appEvents = createAppEvents({
+      db,
+      changes: options.changes,
+      workspaces: async () => {
+        const lists = await Promise.all([
+          commands['workspaces.list']({}),
+          commands['workspaces.list']({ archived: true }),
+        ])
+        return lists.flatMap((list) => list.workspaces)
+      },
+      wanted: () => manager.wantsEvents(),
+      emit: (name, event) => manager.deliver(name, event),
+    })
+  }
+  const server = createRpcServer({
+    commands,
+    streams: {
+      ...createStreamHandlers({
+        db: options.db,
+        sessions: options.sessions,
+        changes: options.changes,
+        terminals: options.terminals,
+        spotlight: options.spotlight,
+        mcp: options.mcp,
+        artifacts: options.artifacts,
+        github,
+        pullRequests,
+        pullRequestPoller,
+        notices,
+        extensions,
+      }),
+      ...options.streams,
+    },
+    send: (message) => transport.send(message),
+    onInternalError: (error, context) => console.error(`[backend] ${context}:`, error),
+  })
+  // Main sends relayed window traffic, replies to host calls and news of extension processes.
+  transport.onMessage((message, ports = []) => {
+    if (processes.handle(message, ports)) return
+    if (!host.handle(message)) server.handle(message)
+  })
+  transport.onClose(() => {
+    github.close()
+    pullRequestPoller.stop()
+    options.githubProcessEnv?.close()
+    appEvents?.close()
+    // Extensions finish over their own ports, before the process is let go.
+    const deactivated = extensions?.close()
+    host.close()
+    server.close()
+    if (deactivated) void deactivated.finally(() => options.onDisconnect?.())
+    else options.onDisconnect?.()
+  })
+
+  const ready: BackendReadyMessage = {
+    kind: 'ready',
+    pid: process.pid,
+    protocolVersion: PROTOCOL_VERSION,
+  }
+  transport.send(ready)
+  // The ones that start with the app.
+  void extensions?.reconcile().catch((error) => console.error('[extensions] loading:', error))
+
+  return {
+    secrets,
+    github,
+    githubApi,
+    host,
+    commands,
+    extensions,
+    stop: () => {
+      github.close()
+      pullRequestPoller.stop()
+      options.githubProcessEnv?.close()
+      appEvents?.close()
+      void extensions?.close()
+      host.close()
+      server.close()
+      transport.close()
+    },
+  }
+}

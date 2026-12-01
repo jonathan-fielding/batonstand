@@ -1,0 +1,1 @@
+ALTER TABLE `workspaces` ADD `manual_status` text;

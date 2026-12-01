@@ -1,0 +1,1 @@
+ALTER TABLE `repos` ADD `delete_branch_on_archive` integer;

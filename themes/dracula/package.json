@@ -1,0 +1,38 @@
+{
+  "name": "@batonstand/theme-dracula",
+  "version": "1.0.0",
+  "description": "The Dracula theme for Batonstand",
+  "license": "MIT",
+  "keywords": [
+    "batonstand-plugin",
+    "batonstand-theme",
+    "dracula"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jonathan-fielding/batonstand.git",
+    "directory": "themes/dracula"
+  },
+  "engines": {
+    "batonstand": "^1.0.0"
+  },
+  "files": [
+    "*.json",
+    "syntax"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "batonstand": {
+    "kind": "theme",
+    "themes": [
+      {
+        "id": "dracula",
+        "label": "Dracula",
+        "appearance": "dark",
+        "tokens": "./dracula.json"
+      }
+    ]
+  }
+}

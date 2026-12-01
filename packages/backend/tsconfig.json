@@ -1,0 +1,28 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist/types",
+    "tsBuildInfoFile": "dist/tsconfig.tsbuildinfo",
+    "lib": ["es2024"],
+    "types": ["node"]
+  },
+  "include": ["src", "src/**/*.json", "drizzle.config.ts"],
+  "references": [
+    {
+      "path": "../protocol"
+    },
+    {
+      "path": "../theme-schema"
+    },
+    {
+      "path": "../extension-api"
+    },
+    {
+      "path": "../logger"
+    },
+    {
+      "path": "../agent-claude"
+    }
+  ]
+}

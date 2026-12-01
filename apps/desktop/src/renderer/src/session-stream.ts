@@ -1,0 +1,124 @@
+import type { ApprovalRequest, SessionStatus, StoredSessionEvent } from '@batonstand/protocol'
+import { useEffect } from 'react'
+import { create } from 'zustand'
+
+interface SessionFeed {
+  /** Stored events, index i at position i: no gaps, no repeats. */
+  events: StoredSessionEvent[]
+  status: SessionStatus
+  /** Tool calls waiting for the user's decision. */
+  approvals: ApprovalRequest[]
+  queuePaused: boolean
+  /** False while the stream is down (e.g. the backend is restarting). */
+  connected: boolean
+}
+
+const emptyFeed: SessionFeed = {
+  events: [],
+  status: 'idle',
+  approvals: [],
+  queuePaused: false,
+  connected: false,
+}
+
+/** Per-session event feeds, kept across re-renders and reconnects. */
+export const useSessionFeeds = create<{
+  feeds: Record<string, SessionFeed>
+  update(sessionId: string, change: (feed: SessionFeed) => Partial<SessionFeed>): void
+}>()((set) => ({
+  feeds: {},
+  update: (sessionId, change) =>
+    set((state) => {
+      const feed = state.feeds[sessionId] ?? emptyFeed
+      return { feeds: { ...state.feeds, [sessionId]: { ...feed, ...change(feed) } } }
+    }),
+}))
+
+export const useSessionFeed = (sessionId: string | undefined) =>
+  useSessionFeeds((state) => (sessionId ? state.feeds[sessionId] : undefined) ?? emptyFeed)
+
+const lastIndex = (sessionId: string) =>
+  (useSessionFeeds.getState().feeds[sessionId]?.events.length ?? 0) - 1
+
+/**
+ * Keeps a session's feed live: subscribes from the last index held, appends events in order,
+ * and after the stream drops (a backend restart) waits for the backend and resubscribes from
+ * where it left off. An out-of-order event also triggers a resubscribe, so gaps can't stay.
+ */
+export function useSessionStream(sessionId: string | undefined) {
+  useEffect(() => {
+    if (!sessionId) return
+    const { update } = useSessionFeeds.getState()
+    let stopped = false
+    let unsubscribe: (() => void) | undefined
+    let retry: ReturnType<typeof setTimeout> | undefined
+    let attempt = 0
+
+    const reconnect = (delayMs: number) => {
+      unsubscribe?.()
+      unsubscribe = undefined
+      update(sessionId, () => ({ connected: false }))
+      retry = setTimeout(() => void connect(), delayMs)
+    }
+
+    const connect = async () => {
+      if (stopped) return
+      const backend = await window.api.backend.getStatus()
+      // Closed while asking: subscribing now would never be undone.
+      if (stopped) return
+      if (backend.state !== 'running') {
+        reconnect(Math.min(250 * 2 ** attempt++, 4000))
+        return
+      }
+      unsubscribe = window.api.subscribe(
+        'sessions.events',
+        { sessionId, afterIndex: lastIndex(sessionId) },
+        {
+          onItem: (item) => {
+            attempt = 0
+            if (item.kind === 'status') {
+              update(sessionId, () => ({ status: item.status, connected: true }))
+              return
+            }
+            if (item.kind === 'approvals') {
+              update(sessionId, () => ({ approvals: item.pending }))
+              return
+            }
+            if (item.kind === 'queue') {
+              update(sessionId, () => ({ queuePaused: item.paused }))
+              return
+            }
+            if (item.kind === 'reverted') {
+              const reverted = new Map(item.events.map((e) => [e.sessionIndex, e.revertedAt]))
+              update(sessionId, (feed) => ({
+                events: feed.events.map((event) => {
+                  const revertedAt = reverted.get(event.sessionIndex)
+                  return revertedAt === undefined ? event : { ...event, revertedAt }
+                }),
+              }))
+              return
+            }
+            const expected = lastIndex(sessionId) + 1
+            if (item.event.sessionIndex < expected) return // already held
+            if (item.event.sessionIndex > expected) {
+              reconnect(0) // a gap: catch up from what we hold
+              return
+            }
+            update(sessionId, (feed) => ({ events: [...feed.events, item.event], connected: true }))
+          },
+          onEnd: (error) => {
+            if (stopped || error?.code === 'not_found') return
+            reconnect(Math.min(250 * 2 ** attempt++, 4000))
+          },
+        },
+      )
+    }
+
+    void connect()
+    return () => {
+      stopped = true
+      clearTimeout(retry)
+      unsubscribe?.()
+    }
+  }, [sessionId])
+}

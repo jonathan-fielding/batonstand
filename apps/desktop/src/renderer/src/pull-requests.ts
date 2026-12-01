@@ -1,0 +1,168 @@
+import {
+  type AgentAction,
+  type CommandInput,
+  type MergeMethod,
+  type ProtocolError,
+  type PullRequest,
+  unwrap,
+} from '@batonstand/protocol'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { create } from 'zustand'
+import { useActiveChats } from './chats.ts'
+import { useCenterTabs } from './diffs.ts'
+import { keepSubscribed } from './subscribe.ts'
+
+/**
+ * A workspace's linked pull requests, live; undefined until the backend answers, and with no
+ * workspace ('').
+ */
+export function usePullRequests(workspaceId: string): PullRequest[] | undefined {
+  const [list, setList] = useState<{ workspaceId: string; pullRequests: PullRequest[] }>()
+  useEffect(() => {
+    if (!workspaceId) return
+    return keepSubscribed((retry) =>
+      window.api.subscribe(
+        'pullRequests.list',
+        { workspaceId },
+        {
+          onItem: ({ pullRequests }) => setList({ workspaceId, pullRequests }),
+          onEnd: () => retry(),
+        },
+      ),
+    )
+  }, [workspaceId])
+  return list?.workspaceId === workspaceId ? list.pullRequests : undefined
+}
+
+/** The pull request the git header shows: an open one first, else the newest link. */
+export function shownPullRequest(list: PullRequest[] | undefined): PullRequest | undefined {
+  return list?.find((pr) => pr.state === 'open') ?? list?.[0]
+}
+
+/** Commit and push or Create PR from the menu, for the open workspace's git header to run. */
+export const useAgentActionRequests = create<{
+  request: { workspaceId: string; action: AgentAction; at: number } | undefined
+  ask(workspaceId: string, action: AgentAction): void
+}>((set) => ({
+  request: undefined,
+  ask: (workspaceId, action) => set({ request: { workspaceId, action, at: Date.now() } }),
+}))
+
+/** Sends one of the git header's prompts to the workspace's chat, and shows the chat. */
+export function useAgentAction(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation<
+    { sessionId: string },
+    ProtocolError,
+    Omit<CommandInput<'workspaces.agentAction'>, 'workspaceId'>
+  >({
+    mutationFn: async (input) =>
+      unwrap(
+        await window.api.invoke('workspaces.agentAction', {
+          workspaceId,
+          // The chat on screen is the one asked.
+          sessionId: useActiveChats.getState().active[workspaceId],
+          ...input,
+        }),
+      ),
+    onSuccess: async ({ sessionId }) => {
+      await queryClient.invalidateQueries({ queryKey: ['sessions', workspaceId] })
+      useActiveChats.getState().activate(workspaceId, sessionId)
+      useCenterTabs.getState().show(workspaceId, 'chat')
+    },
+  })
+}
+
+/**
+ * Where the workspace's branch stands. Refreshed when its files change (the diff stream), and
+ * every so often for what that doesn't see, such as a push from a terminal.
+ */
+export function useBranchStatus(workspaceId: string, enabled: boolean, folder?: string) {
+  return useQuery({
+    queryKey: ['branch-status', workspaceId, folder ?? ''],
+    queryFn: async () =>
+      unwrap(await window.api.invoke('git.branchStatus', { workspaceId, folder })),
+    enabled,
+    refetchInterval: 10_000,
+    retry: false,
+  })
+}
+
+export function usePullRequestLinks(workspaceId: string) {
+  return {
+    link: useMutation<PullRequest, ProtocolError, string>({
+      mutationFn: async (url) =>
+        unwrap(await window.api.invoke('pullRequests.link', { workspaceId, url })).pullRequest,
+    }),
+    unlink: useMutation<void, ProtocolError, string>({
+      mutationFn: async (id) => {
+        unwrap(await window.api.invoke('pullRequests.unlink', { id }))
+      },
+    }),
+    markReady: useMutation<void, ProtocolError, string>({
+      mutationFn: async (id) => {
+        unwrap(await window.api.invoke('pullRequests.markReady', { id }))
+      },
+    }),
+    replyToThread: useMutation<void, ProtocolError, { id: string; threadId: string; body: string }>(
+      {
+        mutationFn: async (input) => {
+          unwrap(await window.api.invoke('pullRequests.replyToThread', input))
+        },
+      },
+    ),
+    resolveThread: useMutation<
+      void,
+      ProtocolError,
+      { id: string; threadId: string; resolved: boolean }
+    >({
+      mutationFn: async (input) => {
+        unwrap(await window.api.invoke('pullRequests.resolveThread', input))
+      },
+    }),
+    refresh: useMutation<void, ProtocolError>({
+      mutationFn: async () => {
+        unwrap(await window.api.invoke('pullRequests.refresh', { workspaceId }))
+      },
+    }),
+  }
+}
+
+/** The merge methods the pull request's repository allows, and the one to use. */
+export function useMergeOptions(pullRequestId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ['merge-options', pullRequestId],
+    queryFn: async () =>
+      unwrap(await window.api.invoke('pullRequests.mergeOptions', { id: pullRequestId ?? '' })),
+    enabled: enabled && pullRequestId !== undefined,
+    staleTime: 5 * 60_000,
+    retry: false,
+  })
+}
+
+/** Merging, auto-merge and approving. */
+export function useMergeActions() {
+  const queryClient = useQueryClient()
+  return {
+    merge: useMutation<
+      { outcome: 'merged' | 'queued' | 'autoMerge' },
+      ProtocolError,
+      { id: string; method: MergeMethod; auto?: boolean }
+    >({
+      mutationFn: async (input) => unwrap(await window.api.invoke('pullRequests.merge', input)),
+      // The method chosen is remembered.
+      onSuccess: (_, { id }) => queryClient.invalidateQueries({ queryKey: ['merge-options', id] }),
+    }),
+    disableAutoMerge: useMutation<void, ProtocolError, string>({
+      mutationFn: async (id) => {
+        unwrap(await window.api.invoke('pullRequests.disableAutoMerge', { id }))
+      },
+    }),
+    approve: useMutation<void, ProtocolError, string>({
+      mutationFn: async (id) => {
+        unwrap(await window.api.invoke('pullRequests.approve', { id }))
+      },
+    }),
+  }
+}

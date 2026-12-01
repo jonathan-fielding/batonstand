@@ -1,0 +1,238 @@
+- main:
+  - region "Messages, Markdown and thinking":
+    - heading "Messages, Markdown and thinking" [level=2]
+    - list:
+      - listitem: What does this project do? Keep it short.
+      - listitem:
+        - button "Thinking" [expanded]
+        - paragraph: The user wants a short summary. The README should say what the project is for.
+      - listitem:
+        - button "Read 3 lines README.md" [expanded]
+        - code: "1 # Demo 2 3 A tiny maths library."
+      - listitem:
+        - paragraph:
+          - text: It's a
+          - strong: tiny maths library
+          - text: . It exports two functions from
+          - code: src/math.ts
+          - text: ":"
+        - table:
+          - rowgroup:
+            - row "Function Does":
+              - columnheader "Function"
+              - columnheader "Does"
+          - rowgroup:
+            - row "add adds two numbers":
+              - cell "add":
+                - code: add
+              - cell "adds two numbers"
+            - row "sub subtracts the second from the first":
+              - cell "sub":
+                - code: sub
+              - cell "subtracts the second from the first"
+        - paragraph: "Use it like this:"
+        - code: "import { add } from './math' add(1, 2) // 3"
+        - list:
+          - listitem:
+            - text: Install with
+            - code: pnpm add demo
+            - text: .
+          - listitem:
+            - text: See
+            - link "the docs":
+              - /url: https://example.com/docs
+            - text: for more.
+        - blockquote:
+          - paragraph: Nothing else is in the repository yet.
+      - listitem:
+        - paragraph:
+          - text: 4.9s ·
+          - time: 09:30
+  - region "Every tool card":
+    - heading "Every tool card" [level=2]
+    - list:
+      - listitem: Add a comment to sub, write some notes and check the tests.
+      - listitem:
+        - button "Todo list created" [expanded]
+        - list:
+          - listitem:
+            - img "in progress"
+            - text: Find the functions
+          - listitem:
+            - img "pending"
+            - text: Edit sub
+          - listitem:
+            - img "pending"
+            - text: Write notes
+      - listitem:
+        - 'button "Search for ''function'' in src (include: *.ts)" [expanded]'
+        - text: "src/math.ts:1:export function add(a: number, b: number) { src/math.ts:5:export function sub(a: number, b: number) {"
+      - listitem:
+        - button "Glob" [expanded]
+        - text: /workspace/src/math.test.ts
+      - listitem:
+        - button "Read 3 lines math.ts" [expanded]
+        - code: "5 export function sub(a: number, b: number) { 6 return a - b 7 }"
+      - listitem:
+        - button "Todo completed" [expanded]
+        - list:
+          - listitem:
+            - img "completed"
+            - text: Find the functions
+          - listitem:
+            - img "in progress"
+            - text: Edit sub
+          - listitem:
+            - img "pending"
+            - text: Write notes
+      - listitem:
+        - button "Edit" [expanded]
+        - text: "3 3 } 4 4 5 5 export function sub(a: number, b: number) { 6 + // Subtracts b from a. 6 7 return a - b 7 8 }"
+      - listitem:
+        - button "Edit" [expanded]
+        - text: 1 − A tiny maths library. 1 + A tiny maths library, with tests.
+      - listitem:
+        - button "Write 4 lines" [expanded]
+        - text: "1 + # Notes 2 + 3 + - sub has a comment now 4 + - tests live in src/math.test.ts"
+      - listitem:
+        - button "Write 122 lines" [expanded]
+        - text: "1 + # Changelog 2 + 3 + - Change number 1 to the library 4 + - Change number 2 to the library 5 + - Change number 3 to the library 6 + - Change number 4 to the library 7 + - Change number 5 to the library 8 + - Change number 6 to the library 9 + - Change number 7 to the library 10 + - Change number 8 to the library 11 + - Change number 9 to the library 12 + - Change number 10 to the library 13 + - Change number 11 to the library 14 + - Change number 12 to the library 15 + - Change number 13 to the library 16 + - Change number 14 to the library 17 + - Change number 15 to the library 18 + - Change number 16 to the library 19 + - Change number 17 to the library 20 + - Change number 18 to the library 21 + - Change number 19 to the library 22 + - Change number 20 to the library 23 + - Change number 21 to the library 24 + - Change number 22 to the library 25 + - Change number 23 to the library 26 + - Change number 24 to the library 27 + - Change number 25 to the library 28 + - Change number 26 to the library 29 + - Change number 27 to the library 30 + - Change number 28 to the library 31 + - Change number 29 to the library 32 + - Change number 30 to the library 33 + - Change number 31 to the library 34 + - Change number 32 to the library 35 + - Change number 33 to the library 36 + - Change number 34 to the library 37 + - Change number 35 to the library 38 + - Change number 36 to the library 39 + - Change number 37 to the library 40 + - Change number 38 to the library 41 + - Change number 39 to the library 42 + - Change number 40 to the library 43 + - Change number 41 to the library 44 + - Change number 42 to the library 45 + - Change number 43 to the library 46 + - Change number 44 to the library 47 + - Change number 45 to the library 48 + - Change number 46 to the library 49 + - Change number 47 to the library 50 + - Change number 48 to the library 51 + - Change number 49 to the library 52 + - Change number 50 to the library 53 + - Change number 51 to the library 54 + - Change number 52 to the library 55 + - Change number 53 to the library 56 + - Change number 54 to the library 57 + - Change number 55 to the library 58 + - Change number 56 to the library 59 + - Change number 57 to the library 60 + - Change number 58 to the library 61 + - Change number 59 to th"
+        - button "Show more"
+      - listitem:
+        - button "Run the tests" [expanded]
+        - code: "> pnpm test"
+        - text: "> ✓ src/math.test.ts (2 tests) 3ms > > Test Files 1 passed (1) > Tests 2 passed (2)"
+      - listitem:
+        - button "Bash" [expanded]
+        - code: "> cat missing.txt"
+        - alert: "Exit code 1 cat: missing.txt: No such file or directory"
+      - listitem:
+        - button "Todo list completed" [expanded]
+        - list:
+          - listitem:
+            - img "completed"
+            - text: Find the functions
+          - listitem:
+            - img "completed"
+            - text: Edit sub
+          - listitem:
+            - img "completed"
+            - text: Write notes
+      - listitem:
+        - button "websearch" [expanded]
+        - paragraph: "Input:"
+        - text: "{ \"query\": \"vitest coverage thresholds\" }"
+        - paragraph: "Output:"
+        - text: Coverage thresholds are set in vitest.config.ts under test.coverage.thresholds.
+      - listitem:
+        - button "List issues" [expanded]
+        - paragraph: "Tool: mcp__github__list_issues"
+        - paragraph: "Input:"
+        - text: "{ \"owner\": \"example\", \"repo\": \"demo\", \"state\": \"open\" }"
+        - paragraph: "Output:"
+        - text: "[]"
+      - listitem:
+        - paragraph:
+          - text: Done.
+          - code: sub
+          - text: has a comment, the notes are written and the tests pass.
+      - listitem:
+        - paragraph:
+          - text: 1m 23s ·
+          - time: 09:30
+  - region "Errors, a running call and compaction":
+    - heading "Errors, a running call and compaction" [level=2]
+    - list:
+      - listitem: Read the config.
+      - listitem:
+        - text: Read config.json
+        - alert: File does not exist.
+      - listitem: Read image logo.png
+      - listitem:
+        - button "Wait for the server" [expanded]
+        - code: "> sleep 600"
+      - listitem: Conversation compacted
+      - listitem:
+        - alert: The turn was interrupted because the backend restarted.
+      - listitem:
+        - paragraph:
+          - text: 12s ·
+          - time: 09:30
+  - region "A turn the user stopped":
+    - heading "A turn the user stopped" [level=2]
+    - list:
+      - listitem: Run the slow tests.
+      - listitem:
+        - button "Run the slow tests" [expanded]
+        - code: "> pnpm test:slow"
+        - text: "> The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed."
+      - listitem:
+        - paragraph: Stopped
+      - listitem:
+        - paragraph:
+          - text: 3.1s ·
+          - time: 09:30
+  - region "Claude Code isn’t signed in":
+    - heading "Claude Code isn’t signed in" [level=2]
+    - list:
+      - listitem: Hello?
+      - listitem:
+        - alert: "Claude Code couldn’t sign in (Not logged in · Please run /login). To fix it, run `claude` in Terminal and sign in with /login, or add an Anthropic API key in Settings."
+      - listitem:
+        - paragraph:
+          - text: 0.4s ·
+          - time: 09:30
+  - region "Plans and questions":
+    - heading "Plans and questions" [level=2]
+    - list:
+      - listitem: Add a greeting file. Plan first.
+      - listitem:
+        - button "Propose plan Changes requested" [expanded]
+        - button "Copy plan"
+        - 'heading "Plan: add a greeting file" [level=1]'
+        - heading "Approach" [level=2]
+        - list:
+          - listitem:
+            - text: Create
+            - code: hello.txt
+            - text: with the line
+            - code: hi
+            - text: .
+          - listitem:
+            - text: Check it with
+            - code: cat hello.txt
+            - text: .
+        - paragraph: "Your feedback: Call it greeting.txt instead."
+      - listitem:
+        - button "Propose plan Approved" [expanded]
+        - button "Copy plan"
+        - 'heading "Plan: add a greeting file" [level=1]'
+        - heading "Approach" [level=2]
+        - list:
+          - listitem:
+            - text: Create
+            - code: greeting.txt
+            - text: with the line
+            - code: hi
+            - text: .
+          - listitem:
+            - text: Check it with
+            - code: cat greeting.txt
+            - text: .
+      - listitem:
+        - button "User input Answered ✓" [expanded]
+        - term: Which greeting should the file contain?
+        - definition: hello
+      - listitem: User input Not answered
+      - listitem:
+        - paragraph:
+          - text: 9.0s ·
+          - time: 09:30
+      - listitem: Now plan the tests.
+      - listitem:
+        - button "Propose plan Awaiting approval" [expanded]
+        - button "Copy plan"
+        - 'heading "Plan: tests" [level=1]'
+        - list:
+          - listitem: Add a test for the greeting.
+      - listitem: User input Awaiting response

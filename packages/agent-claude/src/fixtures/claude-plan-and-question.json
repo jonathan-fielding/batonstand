@@ -1,0 +1,277 @@
+{
+  "description": "Hand-written in the shape of real Claude Agent SDK messages (not recorded): a plan-mode turn that proposes a plan with ExitPlanMode and then runs a command, and a turn that asks with AskUserQuestion. The tool results are what Claude Code returns for an approved plan and an answered question; the replay replaces them with the user's actual answer.",
+  "turns": [
+    {
+      "turnId": "p1",
+      "prompt": "Add a greeting file. Plan first.",
+      "messages": [
+        {
+          "type": "system",
+          "subtype": "init",
+          "session_id": "22222222-2222-4222-8222-000000000001",
+          "uuid": "00000000-0000-4000-9000-000000000001",
+          "cwd": "/workspace",
+          "model": "claude-haiku-5-5",
+          "tools": ["Bash", "Edit", "Read", "Write", "ExitPlanMode", "AskUserQuestion"],
+          "permissionMode": "plan"
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "id": "msg_p1a",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-haiku-5-5",
+            "content": [
+              {
+                "type": "text",
+                "text": "I'll plan this first."
+              }
+            ],
+            "stop_reason": null,
+            "usage": {
+              "input_tokens": 2,
+              "output_tokens": 40
+            }
+          },
+          "parent_tool_use_id": null,
+          "session_id": "22222222-2222-4222-8222-000000000001",
+          "uuid": "00000000-0000-4000-9000-000000000002"
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "id": "msg_p1b",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-haiku-5-5",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_plan1",
+                "name": "ExitPlanMode",
+                "input": {
+                  "plan": "# Plan: add a greeting file\n\n## Approach\n1. Create `hello.txt` in the workspace with the line `hi`.\n2. Check it with `cat hello.txt`.\n\n## Verification\n- `cat hello.txt` prints `hi`."
+                }
+              }
+            ],
+            "stop_reason": null,
+            "usage": {
+              "input_tokens": 2,
+              "output_tokens": 40
+            }
+          },
+          "parent_tool_use_id": null,
+          "session_id": "22222222-2222-4222-8222-000000000001",
+          "uuid": "00000000-0000-4000-9000-000000000003"
+        },
+        {
+          "type": "user",
+          "message": {
+            "role": "user",
+            "content": [
+              {
+                "tool_use_id": "toolu_plan1",
+                "type": "tool_result",
+                "content": "User has approved your plan. You can now start coding.",
+                "is_error": false
+              }
+            ]
+          },
+          "parent_tool_use_id": null,
+          "session_id": "22222222-2222-4222-8222-000000000001",
+          "uuid": "00000000-0000-4000-9000-000000000004"
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "id": "msg_p1c",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-haiku-5-5",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_bash1",
+                "name": "Bash",
+                "input": {
+                  "command": "printf 'hi\\n' > hello.txt && cat hello.txt",
+                  "description": "Create hello.txt and show it"
+                }
+              }
+            ],
+            "stop_reason": null,
+            "usage": {
+              "input_tokens": 2,
+              "output_tokens": 40
+            }
+          },
+          "parent_tool_use_id": null,
+          "session_id": "22222222-2222-4222-8222-000000000001",
+          "uuid": "00000000-0000-4000-9000-000000000005"
+        },
+        {
+          "type": "user",
+          "message": {
+            "role": "user",
+            "content": [
+              {
+                "tool_use_id": "toolu_bash1",
+                "type": "tool_result",
+                "content": "hi",
+                "is_error": false
+              }
+            ]
+          },
+          "parent_tool_use_id": null,
+          "session_id": "22222222-2222-4222-8222-000000000001",
+          "uuid": "00000000-0000-4000-9000-000000000006"
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "id": "msg_p1d",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-haiku-5-5",
+            "content": [
+              {
+                "type": "text",
+                "text": "Created `hello.txt` with `hi`."
+              }
+            ],
+            "stop_reason": null,
+            "usage": {
+              "input_tokens": 2,
+              "output_tokens": 40
+            }
+          },
+          "parent_tool_use_id": null,
+          "session_id": "22222222-2222-4222-8222-000000000001",
+          "uuid": "00000000-0000-4000-9000-000000000007"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "Created `hello.txt` with `hi`.",
+          "num_turns": 3,
+          "duration_ms": 6100,
+          "stop_reason": "end_turn",
+          "session_id": "22222222-2222-4222-8222-000000000001",
+          "uuid": "00000000-0000-4000-9000-000000000008",
+          "usage": {
+            "input_tokens": 6,
+            "output_tokens": 120
+          },
+          "total_cost_usd": 0.002
+        }
+      ]
+    },
+    {
+      "turnId": "q1",
+      "prompt": "Ask me which greeting to use.",
+      "messages": [
+        {
+          "type": "assistant",
+          "message": {
+            "id": "msg_q1a",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-haiku-5-5",
+            "content": [
+              {
+                "type": "tool_use",
+                "id": "toolu_ask1",
+                "name": "AskUserQuestion",
+                "input": {
+                  "questions": [
+                    {
+                      "question": "Which greeting should the file contain?",
+                      "header": "Greeting",
+                      "options": [
+                        {
+                          "label": "hi",
+                          "description": "Short and friendly."
+                        },
+                        {
+                          "label": "hello",
+                          "description": "A little more formal."
+                        }
+                      ],
+                      "multiSelect": false
+                    }
+                  ]
+                }
+              }
+            ],
+            "stop_reason": null,
+            "usage": {
+              "input_tokens": 2,
+              "output_tokens": 40
+            }
+          },
+          "parent_tool_use_id": null,
+          "session_id": "22222222-2222-4222-8222-000000000001",
+          "uuid": "00000000-0000-4000-9000-000000000009"
+        },
+        {
+          "type": "user",
+          "message": {
+            "role": "user",
+            "content": [
+              {
+                "tool_use_id": "toolu_ask1",
+                "type": "tool_result",
+                "content": "Your questions have been answered: \"Which greeting should the file contain?\"=\"hi\". You can now continue with these answers in mind.",
+                "is_error": false
+              }
+            ]
+          },
+          "parent_tool_use_id": null,
+          "session_id": "22222222-2222-4222-8222-000000000001",
+          "uuid": "00000000-0000-4000-9000-000000000010"
+        },
+        {
+          "type": "assistant",
+          "message": {
+            "id": "msg_q1b",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-haiku-5-5",
+            "content": [
+              {
+                "type": "text",
+                "text": "Keeping the greeting as you chose."
+              }
+            ],
+            "stop_reason": null,
+            "usage": {
+              "input_tokens": 2,
+              "output_tokens": 40
+            }
+          },
+          "parent_tool_use_id": null,
+          "session_id": "22222222-2222-4222-8222-000000000001",
+          "uuid": "00000000-0000-4000-9000-000000000011"
+        },
+        {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false,
+          "result": "Keeping the greeting as you chose.",
+          "num_turns": 3,
+          "duration_ms": 3200,
+          "stop_reason": "end_turn",
+          "session_id": "22222222-2222-4222-8222-000000000001",
+          "uuid": "00000000-0000-4000-9000-000000000012",
+          "usage": {
+            "input_tokens": 6,
+            "output_tokens": 120
+          },
+          "total_cost_usd": 0.002
+        }
+      ]
+    }
+  ]
+}

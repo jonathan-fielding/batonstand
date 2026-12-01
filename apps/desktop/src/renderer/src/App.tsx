@@ -1,0 +1,437 @@
+import type { BackendStatus, Workspace } from '@batonstand/protocol'
+import { BOTTOM_PANEL, RightPanelSplit, useShellLayout, WindowShell } from '@batonstand/ui'
+import { useEffect, useRef } from 'react'
+import { ArchiveFlows } from './ArchiveFlows.tsx'
+import { ArtifactsPage } from './ArtifactsPage.tsx'
+import { useArchiveRequests } from './archive-requests.ts'
+import { useAttachRequest, usePruneAttachments } from './attachments.ts'
+import { BackendErrorScreen } from './BackendErrorScreen.tsx'
+import { openNextAttention, useActiveChats } from './chats.ts'
+import { useCommands, useMenuBridge } from './commands.ts'
+import { DashboardView } from './DashboardView.tsx'
+import { useCenterTabs } from './diffs.ts'
+import { ExtensionDialogs } from './ExtensionDialogs.tsx'
+import { ExtensionPageView } from './ExtensionPage.tsx'
+import { splitPageId, useExtensionEvents, useExtensions } from './extensions.ts'
+import { GitPanel } from './GitPanel.tsx'
+import { HomeView } from './HomeView.tsx'
+import { NewWorkspaceDialog, useNewWorkspaceDialog } from './NewWorkspaceDialog.tsx'
+import { Overlays } from './Overlays.tsx'
+import { PreviewHost } from './PreviewHost.tsx'
+import { NewProjectDialog } from './ProjectViews.tsx'
+import { usePreviewEvents } from './preview.ts'
+import { useAgentActionRequests } from './pull-requests.ts'
+import { RepositoryView } from './RepositoryView.tsx'
+import { useAddRepository, useRepos } from './repositories.ts'
+import { useReviewNavigation } from './reviews.ts'
+import { useRunSelection } from './runs.ts'
+import { SettingsView } from './SettingsView.tsx'
+import { Sidebar } from './Sidebar.tsx'
+import { type Page, type Selection, useSelection } from './selection.ts'
+import { useShortcuts, useSyncShortcuts } from './shortcuts.ts'
+import { useMarkViewed, useSidebarChanges } from './sidebar-data.ts'
+import { TerminalPanel } from './TerminalPanel.tsx'
+import { Toasts } from './Toasts.tsx'
+import { useTerminalSelection } from './terminals.ts'
+import { useAppliedTheme } from './themes.ts'
+import { PRIMARY } from './ui.tsx'
+import { useBackendStatus } from './useBackendStatus.ts'
+import { WorkspaceView } from './WorkspaceView.tsx'
+import { shownWorkspaceIds, workspaceFor } from './workspace-keys.ts'
+import { useArchivedWorkspaces, useCreateWorkspace, useWorkspaces } from './workspaces.ts'
+
+/**
+ * Whether a page has nothing for a right panel: Settings, the app's or a repository's, Home,
+ * the Dashboard and Artifacts. With no repository yet, the welcome keeps it.
+ */
+const hasNoRightPanel = (selection: Selection, hasRepos: boolean) =>
+  selection?.kind === 'settings' ||
+  selection?.kind === 'repo' ||
+  selection?.kind === 'extension' ||
+  (hasRepos &&
+    (selection?.kind === 'home' ||
+      selection?.kind === 'dashboard' ||
+      selection?.kind === 'artifacts'))
+
+function statusText(status: BackendStatus | undefined): string {
+  switch (status?.state) {
+    case undefined:
+      return 'Connecting…'
+    case 'starting':
+      return 'Backend starting…'
+    case 'running':
+      return `Backend running (pid ${status.pid})`
+    case 'restarting':
+      return `Backend stopped; restarting in ${status.delayMs / 1000} s`
+    case 'failed':
+      return 'Backend failed'
+    case 'stopped':
+      return 'Backend stopped'
+  }
+}
+
+/**
+ * Menu items handled in the window: ⌘B, ⌥⌘B, ⇧⌘B, ⇧⌘D, ⌥⌘J/K, ⌘U, ⌘J, ⌥⌘T, ⌘R, ⇧⌘A, ⌥⌘L,
+ * File → New Workspace… (⌘N), Add Repository… (⌥⌘A) and Settings… (⌘,). The search dialogs'
+ * are Overlays'.
+ */
+function useMenuCommands(
+  addRepository: () => void,
+  list: Workspace[] | undefined,
+  pageExists: (page: Page) => boolean,
+  /** The page on screen has no right panel. */
+  noRightPanel: boolean,
+) {
+  const exists = useRef(pageExists)
+  exists.current = pageExists
+  /** The latest list, for the handler to read. */
+  const workspaces = useRef<Workspace[]>([])
+  workspaces.current = list ?? []
+  useCommands((command) => {
+    const { sidebarHidden, rightPanelCollapsed, setSidebar, setRightPanel } =
+      useShellLayout.getState()
+    switch (command) {
+      case 'toggle-sidebar':
+        setSidebar({ hidden: !sidebarHidden })
+        break
+      case 'toggle-right-panel':
+        // Not behind the user's back, where there is none to see.
+        if (!noRightPanel) {
+          setRightPanel({ collapsed: !rightPanelCollapsed })
+        }
+        break
+      case 'add-repository':
+        addRepository()
+        break
+      case 'new-workspace':
+        useNewWorkspaceDialog.getState().setOpen(true)
+        break
+      case 'toggle-terminal': {
+        // ⌘J: to the terminal, or, from inside it, collapses its panel.
+        const { selection } = useSelection.getState()
+        if (selection?.kind !== 'workspace') break
+        if (useTerminalSelection.getState().big[selection.id]) {
+          useCenterTabs.getState().show(selection.id, 'terminal')
+          useTerminalSelection.getState().focus()
+          break
+        }
+        const inside = document.activeElement?.closest('[data-testid="terminal"]')
+        const { splits, setBottomPanel } = useShellLayout.getState()
+        const hidden = (splits[selection.id] ?? BOTTOM_PANEL).collapsed
+        if (!rightPanelCollapsed && !hidden && inside) {
+          setBottomPanel(selection.id, { collapsed: true })
+          break
+        }
+        setRightPanel({ collapsed: false })
+        setBottomPanel(selection.id, { collapsed: false })
+        useTerminalSelection.getState().focus()
+        break
+      }
+      case 'commit-and-push':
+      case 'create-pull-request':
+      case 'review': {
+        const { selection } = useSelection.getState()
+        if (selection?.kind !== 'workspace') break
+        const actions = {
+          'commit-and-push': 'commitAndPush',
+          'create-pull-request': 'createPullRequest',
+          review: 'review',
+        } as const
+        useAgentActionRequests.getState().ask(selection.id, actions[command])
+        break
+      }
+      case 'toggle-run': {
+        const { selection } = useSelection.getState()
+        if (selection?.kind !== 'workspace') break
+        if (useTerminalSelection.getState().big[selection.id]) {
+          useCenterTabs.getState().show(selection.id, 'terminal')
+        } else {
+          setRightPanel({ collapsed: false })
+          useShellLayout.getState().setBottomPanel(selection.id, { collapsed: false })
+        }
+        useRunSelection.getState().requestToggle()
+        break
+      }
+      case 'toggle-big-terminal': {
+        const { selection } = useSelection.getState()
+        if (selection?.kind !== 'workspace') break
+        const { big, setBig, focus } = useTerminalSelection.getState()
+        const next = !big[selection.id]
+        useCenterTabs.getState().show(selection.id, next ? 'terminal' : 'chat')
+        if (!next) {
+          setRightPanel({ collapsed: false })
+          useShellLayout.getState().setBottomPanel(selection.id, { collapsed: false })
+        }
+        setBig(selection.id, next)
+        focus()
+        break
+      }
+      case 'next-attention': {
+        const { selection } = useSelection.getState()
+        void openNextAttention(
+          workspaces.current,
+          selection?.kind === 'workspace' ? selection.id : undefined,
+        )
+        break
+      }
+      case 'close-tab':
+        // A workspace closes its own tabs; elsewhere ⌘W closes the window.
+        if (
+          useSelection.getState().selection?.kind !== 'workspace' &&
+          !document.querySelector('dialog[open]')
+        ) {
+          window.close()
+        }
+        break
+      case 'archive-workspace': {
+        const { selection } = useSelection.getState()
+        if (selection?.kind === 'workspace') {
+          useArchiveRequests.getState().archive(selection.id)
+        }
+        break
+      }
+      case 'add-attachment': {
+        if (useNewWorkspaceDialog.getState().open) {
+          useAttachRequest.getState().request()
+          break
+        }
+        const { selection } = useSelection.getState()
+        if (selection?.kind !== 'workspace') break
+        useCenterTabs.getState().show(selection.id, 'chat')
+        useAttachRequest.getState().request()
+        break
+      }
+      case 'next-comment':
+      case 'previous-comment':
+        if (useSelection.getState().selection?.kind === 'workspace') {
+          useReviewNavigation.getState().step(command === 'next-comment' ? 1 : -1)
+        }
+        break
+      case 'toggle-diff':
+        if (useSelection.getState().selection?.kind === 'workspace') {
+          useCenterTabs.getState().requestToggle()
+        }
+        break
+      case 'open-home':
+        if (!document.querySelector('dialog[open]')) {
+          useSelection.getState().select({ kind: 'home' })
+        }
+        break
+      case 'shortcuts-help':
+        useSelection.getState().select({ kind: 'settings', id: 'shortcuts' })
+        break
+      case 'new-workspace-from':
+        useNewWorkspaceDialog.getState().openFrom()
+        break
+      case 'zen-mode':
+        useShellLayout.getState().toggleZen()
+        break
+      case 'navigate-back':
+      case 'navigate-forward':
+        // A dialog in front is about the page behind it.
+        if (!document.querySelector('dialog[open]')) {
+          useSelection
+            .getState()
+            .go(command === 'navigate-back' ? -1 : 1, (page) => exists.current(page))
+        }
+        break
+      case 'next-workspace':
+      case 'previous-workspace':
+      case 'workspace-1':
+      case 'workspace-2':
+      case 'workspace-3':
+      case 'workspace-4':
+      case 'workspace-5':
+      case 'workspace-6':
+      case 'workspace-7':
+      case 'workspace-8':
+      case 'workspace-9': {
+        if (document.querySelector('dialog[open]')) break
+        const { selection, select } = useSelection.getState()
+        const id = workspaceFor(command, shownWorkspaceIds(), selection?.id)
+        if (id) select({ kind: 'workspace', id })
+        break
+      }
+      case 'open-settings':
+        useSelection.getState().select({ kind: 'settings', id: 'claude-code' })
+        break
+    }
+  })
+}
+
+export function App() {
+  const status = useBackendStatus()
+  const repos = useRepos()
+  const addRepository = useAddRepository()
+  const workspaces = useWorkspaces()
+  const archived = useArchivedWorkspaces()
+  const createWorkspace = useCreateWorkspace()
+  const selection = useSelection((state) => state.selection)
+  useMenuBridge()
+  useAppliedTheme()
+  useExtensionEvents()
+  const extensions = useExtensions()
+  usePreviewEvents()
+  const hasRepos = (repos.data?.length ?? 0) > 0
+  const noRightPanel = hasNoRightPanel(selection, hasRepos)
+  useMenuCommands(
+    addRepository.mutate,
+    workspaces.data,
+    (page) => {
+      if (page.kind === 'repo') return repos.data?.some((r) => r.id === page.id) ?? false
+      if (page.kind === 'extension') {
+        const { name, page: id } = splitPageId(page.id)
+        const found = extensions.data?.find((one) => one.name === name)
+        return found?.pages.some((one) => one.id === id) ?? false
+      }
+      if (page.kind !== 'workspace') return true
+      return [...(workspaces.data ?? []), ...(archived.data ?? [])].some((w) => w.id === page.id)
+    },
+    noRightPanel,
+  )
+  useSyncShortcuts()
+  const shortcut = useShortcuts()
+  // A clicked notification opens its chat.
+  useEffect(
+    () =>
+      window.api.onOpenWorkspace((id, sessionId) => {
+        // The chat may have been closed since.
+        void window.api.invoke('sessions.reopen', { sessionId })
+        useActiveChats.getState().activate(id, sessionId)
+        useSelection.getState().select({ kind: 'workspace', id })
+        useCenterTabs.getState().show(id, 'chat')
+      }),
+    [],
+  )
+
+  const welcome = (
+    <div className="m-auto flex max-w-md flex-col items-center gap-3 px-6 text-center">
+      <h1 className="text-2xl font-semibold">Welcome to Batonstand</h1>
+      <p className="text-fg-muted">
+        Give Claude several tasks at once, each in its own copy of your repository.
+      </p>
+      {repos.data && !hasRepos && (
+        <>
+          <button type="button" className={PRIMARY} onClick={() => addRepository.mutate()}>
+            Add a repository
+          </button>
+          <p className="text-xs text-fg-muted">
+            Choose a folder with a Git repository in it ({shortcut('add-repository')}).
+          </p>
+        </>
+      )}
+      {/* Said only when something's wrong; always there for screen readers. */}
+      <p
+        className={status?.state === 'running' ? 'sr-only' : 'text-sm text-fg-muted'}
+        data-testid="backend-status"
+      >
+        {statusText(status)}
+      </p>
+    </div>
+  )
+  const selectedWorkspace =
+    selection?.kind === 'workspace'
+      ? (workspaces.data?.find((w) => w.id === selection.id) ??
+        archived.data?.find((w) => w.id === selection.id))
+      : undefined
+  // The sidebar's lists follow the backend's change signals; the open chat is never unread.
+  useSidebarChanges()
+  usePruneAttachments()
+  useMarkViewed(selectedWorkspace)
+  const bigTerminal = useTerminalSelection(
+    (s) => selectedWorkspace !== undefined && (s.big[selectedWorkspace.id] ?? false),
+  )
+  if (status?.state === 'failed') return <BackendErrorScreen crashes={status.crashes} />
+  const selectedRepo =
+    selection?.kind === 'repo' ? repos.data?.find((r) => r.id === selection.id) : undefined
+  const main =
+    selection?.kind === 'settings' ? (
+      <SettingsView page={selection.id} />
+    ) : selection?.kind === 'extension' ? (
+      <ExtensionPageView key={selection.id} id={selection.id} />
+    ) : selectedWorkspace ? (
+      <WorkspaceView
+        key={selectedWorkspace.id}
+        workspace={selectedWorkspace}
+        repos={repos.data ?? []}
+      />
+    ) : selectedRepo ? (
+      <RepositoryView key={selectedRepo.id} repo={selectedRepo} repos={repos.data ?? []} />
+    ) : hasRepos && selection?.kind === 'home' ? (
+      <HomeView workspaces={workspaces.data} archived={archived.data} repos={repos.data ?? []} />
+    ) : hasRepos && selection?.kind === 'dashboard' ? (
+      <DashboardView
+        workspaces={workspaces.data ?? []}
+        archived={archived.data ?? []}
+        repos={repos.data ?? []}
+      />
+    ) : hasRepos && selection?.kind === 'artifacts' ? (
+      <ArtifactsPage
+        workspaces={[...(workspaces.data ?? []), ...(archived.data ?? [])]}
+        repos={repos.data ?? []}
+      />
+    ) : (
+      welcome
+    )
+
+  return (
+    <>
+      <WindowShell
+        noRightPanel={noRightPanel}
+        sidebar={
+          <Sidebar
+            repos={repos.data}
+            workspaces={workspaces.data}
+            archived={archived.data}
+            addRepository={addRepository}
+            createWorkspace={createWorkspace}
+          />
+        }
+        main={
+          <>
+            {main}
+            <NewWorkspaceDialog repos={repos.data ?? []} />
+            <NewProjectDialog repos={repos.data ?? []} />
+            <Overlays
+              workspace={selectedWorkspace}
+              workspaces={workspaces.data ?? []}
+              archived={archived.data ?? []}
+              repos={repos.data ?? []}
+            />
+            <ArchiveFlows />
+            <ExtensionDialogs />
+            <Toasts />
+          </>
+        }
+        rightPanel={
+          selectedWorkspace &&
+          (selectedWorkspace.state === 'archived' ? (
+            <p className="m-auto px-4 text-center text-sm text-fg-muted">
+              Unarchive this workspace to use terminals.
+            </p>
+          ) : (
+            <RightPanelSplit
+              key={selectedWorkspace.id}
+              workspaceId={selectedWorkspace.id}
+              top={<GitPanel workspace={selectedWorkspace} />}
+              bottom={
+                bigTerminal ? (
+                  <p className="m-auto px-4 text-center text-sm text-fg-muted">
+                    The terminals are in the main area. {shortcut('toggle-big-terminal')} brings
+                    them back.
+                  </p>
+                ) : (
+                  <TerminalPanel
+                    workspace={selectedWorkspace}
+                    repo={repos.data?.find((r) => r.id === selectedWorkspace.repoId)}
+                  />
+                )
+              }
+            />
+          ))
+        }
+      />
+      <PreviewHost />
+    </>
+  )
+}

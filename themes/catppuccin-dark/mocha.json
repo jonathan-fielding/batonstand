@@ -1,0 +1,43 @@
+{
+  "ui": {
+    "bg": "#1e1e2e",
+    "bg-elevated": "#181825",
+    "fg": "#cdd6f4",
+    "fg-muted": "#a6adc8",
+    "border": "#313244",
+    "accent": "#cba6f7",
+    "danger": "#f38ba8",
+    "warning": "#f9e2af",
+    "success": "#a6e3a1"
+  },
+  "diff": {
+    "added-bg": "#a6e3a126",
+    "removed-bg": "#f38ba826",
+    "added-fg": "#a6e3a1",
+    "removed-fg": "#f38ba8"
+  },
+  "terminal": {
+    "background": "#1e1e2e",
+    "foreground": "#cdd6f4",
+    "cursor": "#f5e0dc",
+    "ansi": [
+      "#45475a",
+      "#f38ba8",
+      "#a6e3a1",
+      "#f9e2af",
+      "#89b4fa",
+      "#f5c2e7",
+      "#94e2d5",
+      "#a6adc8",
+      "#585b70",
+      "#f37799",
+      "#89d88b",
+      "#ebd391",
+      "#74a8fc",
+      "#f2aede",
+      "#6bd7ca",
+      "#bac2de"
+    ]
+  },
+  "syntax": "./syntax/mocha.json"
+}

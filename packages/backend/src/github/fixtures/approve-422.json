@@ -1,0 +1,30 @@
+{
+  "description": "Approving one’s own pull request: 422",
+  "recorded": "2026-11-29",
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/repos/acme/widgets/pulls/2/reviews",
+        "body": {
+          "event": "APPROVE",
+          "commit_id": "ca1a87e1dcf32e30bcc14ae33b1381932b285cde"
+        }
+      },
+      "response": {
+        "status": 422,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-ratelimit-limit": "5000",
+          "x-ratelimit-remaining": "4989"
+        },
+        "body": {
+          "message": "Unprocessable Entity",
+          "errors": ["Review Can not approve your own pull request"],
+          "documentation_url": "https://docs.github.com/rest/pulls/reviews#create-a-review-for-a-pull-request",
+          "status": "422"
+        }
+      }
+    }
+  ]
+}

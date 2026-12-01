@@ -1,0 +1,113 @@
+import { CLAUDE_MODELS, EFFORT_LEVELS, type EffortLevel } from '@batonstand/protocol'
+import * as Menu from '@radix-ui/react-dropdown-menu'
+import { Check, ChevronDown } from 'lucide-react'
+
+const DEFAULT = 'default'
+
+export interface ModelChoice {
+  /** Unset: Claude Code's own default. */
+  model?: string
+  effort?: EffortLevel
+  /** Plan mode (⇧Tab): Claude plans and asks for approval before changing anything. */
+  planMode?: boolean
+}
+
+/** Effort levels as they're said. */
+const EFFORT_LABELS: Record<EffortLevel, string> = {
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'Extra high',
+  max: 'Max',
+}
+
+const modelLabel = (id: string | undefined) =>
+  id ? (CLAUDE_MODELS.find((m) => m.id === id)?.label ?? id) : 'Default model'
+
+const ITEM =
+  'relative flex cursor-default items-center rounded px-2 py-1 pl-7 text-sm outline-none select-none data-[highlighted]:bg-fg/10'
+
+function Radio({ value, label }: { value: string; label: string }) {
+  return (
+    <Menu.RadioItem value={value} className={ITEM}>
+      <Menu.ItemIndicator className="absolute left-2">
+        <Check className="size-3.5" aria-hidden />
+      </Menu.ItemIndicator>
+      {label}
+    </Menu.RadioItem>
+  )
+}
+
+/**
+ * The composer's model and effort picker: the trigger reads
+ * "<model> · <effort>". Only Claude Code for now, so there's no agent submenu.
+ */
+export function ModelPicker({
+  value,
+  onChange,
+  disabled,
+  container,
+  open,
+  onOpenChange,
+}: {
+  value: ModelChoice
+  onChange: (value: ModelChoice) => void
+  disabled?: boolean
+  /** Where the menu opens (default: the end of the page). */
+  container?: HTMLElement | null
+  /** Whether the menu shows, to open it from elsewhere; left out, it looks after itself. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+}) {
+  return (
+    // Not modal: a modal menu locks scrolling with an injected <style>, which the CSP blocks.
+    <Menu.Root modal={false} open={open} onOpenChange={onOpenChange}>
+      <Menu.Trigger
+        disabled={disabled}
+        aria-label="Model and effort"
+        className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-fg-muted hover:bg-fg/10 hover:text-fg disabled:opacity-50"
+      >
+        {modelLabel(value.model)}
+        {value.effort && <span> · {EFFORT_LABELS[value.effort]}</span>}
+        <ChevronDown className="size-3" aria-hidden />
+      </Menu.Trigger>
+      <Menu.Portal container={container ?? undefined}>
+        <Menu.Content
+          side="top"
+          align="start"
+          sideOffset={4}
+          className="z-50 min-w-44 rounded-md border border-border bg-bg-elevated p-1 text-fg shadow-lg"
+        >
+          <Menu.Label className="px-2 py-1 text-xs text-fg-muted">Model</Menu.Label>
+          <Menu.RadioGroup
+            value={value.model ?? DEFAULT}
+            onValueChange={(model) =>
+              onChange({ ...value, model: model === DEFAULT ? undefined : model })
+            }
+          >
+            <Radio value={DEFAULT} label="Default" />
+            {CLAUDE_MODELS.map((model) => (
+              <Radio key={model.id} value={model.id} label={model.label} />
+            ))}
+          </Menu.RadioGroup>
+          <Menu.Separator className="my-1 h-px bg-border" />
+          <Menu.Label className="px-2 py-1 text-xs text-fg-muted">Effort</Menu.Label>
+          <Menu.RadioGroup
+            value={value.effort ?? DEFAULT}
+            onValueChange={(effort) =>
+              onChange({
+                ...value,
+                effort: effort === DEFAULT ? undefined : (effort as EffortLevel),
+              })
+            }
+          >
+            <Radio value={DEFAULT} label="Default" />
+            {EFFORT_LEVELS.map((effort) => (
+              <Radio key={effort} value={effort} label={EFFORT_LABELS[effort]} />
+            ))}
+          </Menu.RadioGroup>
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
+  )
+}

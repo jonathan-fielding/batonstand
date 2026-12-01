@@ -1,0 +1,30 @@
+{
+  "name": "@batonstand/theme-gruvbox",
+  "version": "1.0.0",
+  "description": "Gruvbox for Batonstand",
+  "license": "MIT",
+  "private": true,
+  "keywords": [
+    "batonstand-plugin"
+  ],
+  "engines": {
+    "batonstand": "^1.0.0"
+  },
+  "batonstand": {
+    "kind": "theme",
+    "themes": [
+      {
+        "id": "dark",
+        "label": "Gruvbox Dark",
+        "appearance": "dark",
+        "tokens": "./dark.json"
+      },
+      {
+        "id": "light",
+        "label": "Gruvbox Light",
+        "appearance": "light",
+        "tokens": "./light.json"
+      }
+    ]
+  }
+}

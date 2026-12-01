@@ -1,0 +1,43 @@
+{
+  "ui": {
+    "bg": "#282a36",
+    "bg-elevated": "#21222c",
+    "fg": "#f8f8f2",
+    "fg-muted": "#a9adc7",
+    "border": "#44475a",
+    "accent": "#bd93f9",
+    "danger": "#ff5555",
+    "warning": "#ffb86c",
+    "success": "#50fa7b"
+  },
+  "diff": {
+    "added-bg": "#50fa7b26",
+    "removed-bg": "#ff555526",
+    "added-fg": "#50fa7b",
+    "removed-fg": "#ff5555"
+  },
+  "terminal": {
+    "background": "#282a36",
+    "foreground": "#f8f8f2",
+    "cursor": "#f8f8f2",
+    "ansi": [
+      "#21222c",
+      "#ff5555",
+      "#50fa7b",
+      "#f1fa8c",
+      "#bd93f9",
+      "#ff79c6",
+      "#8be9fd",
+      "#f8f8f2",
+      "#6272a4",
+      "#ff6e6e",
+      "#69ff94",
+      "#ffffa5",
+      "#d6acff",
+      "#ff92df",
+      "#a4ffff",
+      "#ffffff"
+    ]
+  },
+  "syntax": "./syntax/dracula.json"
+}

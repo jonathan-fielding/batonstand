@@ -1,0 +1,270 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import type { Doc } from '../markdown.ts'
+
+/**
+ * A stand-in for Jira, for tests: the endpoints the extension uses, with invented tickets.
+ * Cloud's are shaped as Atlassian's published API describes them; Data Center's differ where
+ * the extension does.
+ */
+
+export const EMAIL = 'sam@example.invalid'
+/** A Cloud token without scopes, one with, and a Data Center personal access token. */
+export const TOKEN = 'a-test-token'
+export const SCOPED_TOKEN = 'a-scoped-token'
+export const ACCESS_TOKEN = 'a-personal-access-token'
+export const CLOUD_ID = 'cloud-1'
+/** The site's own address, which a custom domain's Jira names. */
+export const OWN_SITE = 'https://acme.atlassian.net'
+
+export const STATUSES = [
+  { id: '1', name: 'To Do' },
+  { id: '2', name: 'In Progress' },
+  { id: '3', name: 'In Review' },
+  { id: '4', name: 'Done' },
+]
+
+const text = (words: string): Doc => ({
+  type: 'doc',
+  version: 1,
+  content: [{ type: 'paragraph', content: [{ type: 'text', text: words }] }],
+})
+
+interface FakeIssue {
+  key: string
+  summary: string
+  status: string
+  type: string
+  assignee?: string
+  description?: Doc
+  criteria?: Doc
+  comments: { author: string; created: string; body: Doc }[]
+}
+
+export interface Asked {
+  method: string
+  path: string
+  query: Record<string, string>
+  body: unknown
+  authorization: string | null
+}
+
+export function createFakeJira() {
+  const issues: FakeIssue[] = [
+    {
+      key: 'AB-1',
+      summary: 'Fix the sign-in form',
+      status: '1',
+      type: 'Bug',
+      assignee: 'Sam',
+      description: text('The button does nothing.'),
+      criteria: text('Signing in works.'),
+      comments: [
+        { author: 'Alex', created: '2026-11-02T10:00:00.000+0000', body: text('First.') },
+        { author: 'Sam', created: '2026-11-03T10:00:00.000+0000', body: text('Second.') },
+      ],
+    },
+    { key: 'AB-2', summary: 'Write the guide', status: '1', type: 'Task', comments: [] },
+  ]
+  const requests: Asked[] = []
+  const settings = {
+    boardType: 'kanban',
+    subQuery: '',
+    /** How many issues a page of a board holds, however many are asked for. */
+    pageSize: 100,
+    deployment: 'cloud' as 'cloud' | 'datacenter',
+    /** The path Data Center sits under. */
+    under: '',
+    /** Whether it says what it is to those who haven't signed in. */
+    anonymous: true,
+  }
+  const cloud = () => settings.deployment === 'cloud'
+
+  const statusOf = (id: string) => STATUSES.find((status) => status.id === id)
+  const find = (key: string) => issues.find((issue) => issue.key === key)
+  const fieldsOf = (issue: FakeIssue) => ({
+    summary: issue.summary,
+    description: issue.description ?? null,
+    status: statusOf(issue.status),
+    issuetype: { name: issue.type },
+    priority: { name: 'Medium' },
+    assignee: issue.assignee ? { displayName: issue.assignee } : null,
+    customfield_10050: issue.criteria ?? null,
+  })
+  /** A ticket can go anywhere but straight from To Do to Done. */
+  const movesFrom = (status: string) =>
+    STATUSES.filter(({ id }) => id !== status && !(status === '1' && id === '4')).map((to) => ({
+      id: `to-${to.id}`,
+      name: to.name,
+      to,
+    }))
+
+  const json = (data: unknown, status = 200) =>
+    new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } })
+  const refuse = (status: number, message: string) =>
+    json({ errorMessages: [message], errors: {} }, status)
+
+  /** Answers one that's signed in; `path` is from where the API starts, without its version. */
+  function answer({ method, query, body }: Asked, path: string): Response {
+    if (path === '/myself') return json({ displayName: 'Sam' })
+    if (path === '/rest/agile/1.0/board') {
+      const boards = [
+        { id: 7, name: 'Atlas', type: settings.boardType, location: { projectKey: 'AB' } },
+      ]
+      const values = boards.filter((board) => board.name.includes(query.name ?? ''))
+      return json({ startAt: 0, maxResults: 50, isLast: true, values })
+    }
+    if (path === '/rest/agile/1.0/board/7/configuration') {
+      return json({
+        id: 7,
+        name: 'Atlas',
+        type: settings.boardType,
+        ...(settings.subQuery ? { subQuery: { query: settings.subQuery } } : {}),
+        columnConfig: {
+          constraintType: 'issueCount',
+          columns: STATUSES.map((status) => ({
+            name: status.name,
+            ...(status.id === '2' ? { max: 1 } : {}),
+            statuses: [{ id: status.id }],
+          })),
+        },
+      })
+    }
+    if (path === `/rest/${cloud() ? 'software' : 'agile'}/1.0/board/7/issue`) {
+      const from = Number((cloud() ? query.nextPageToken : query.startAt) ?? 0)
+      const size = Math.min(settings.pageSize, Number(query.maxResults))
+      const page = issues
+        .slice(from, from + size)
+        .map((issue) => ({ key: issue.key, fields: fieldsOf(issue) }))
+      if (!cloud()) return json({ startAt: from, total: issues.length, issues: page })
+      const isLast = from + size >= issues.length
+      return json({
+        isLast,
+        ...(isLast ? {} : { nextPageToken: String(from + size) }),
+        issues: page,
+      })
+    }
+    if (path === '/issue/picker') {
+      const wanted = (query.query ?? '').toLowerCase()
+      const found = issues
+        .filter((issue) => `${issue.key} ${issue.summary}`.toLowerCase().includes(wanted))
+        .map(({ key, summary }) => ({ key, summaryText: summary }))
+      // Jira may list one ticket in both.
+      return json({
+        sections: [
+          { id: 'hs', issues: found },
+          { id: 'cs', issues: found },
+        ],
+      })
+    }
+    const [, key = '', rest = ''] = /^\/issue\/([^/]+)(\/\w+)?$/.exec(path) ?? []
+    const issue = find(key)
+    if (!issue) return refuse(404, 'Issue does not exist or you do not have permission to see it.')
+    if (!rest) {
+      return json({
+        key,
+        fields: fieldsOf(issue),
+        names: { customfield_10050: 'Acceptance Criteria', summary: 'Summary' },
+      })
+    }
+    if (rest === '/comment' && method === 'GET') {
+      // Newest first, as asked.
+      const comments = issue.comments
+        .map(({ author, created, body }) => ({ author: { displayName: author }, created, body }))
+        .reverse()
+      return json({ startAt: 0, maxResults: 20, total: comments.length, comments })
+    }
+    if (rest === '/comment') {
+      const said = body as { body: Doc }
+      // Cloud takes a document, and Data Center text.
+      if ((typeof said.body === 'string') === cloud()) return refuse(400, 'Comment body is wrong.')
+      issue.comments.push({ author: 'Sam', created: new Date().toISOString(), body: said.body })
+      return json({ id: String(issue.comments.length) }, 201)
+    }
+    if (rest === '/transitions' && method === 'GET') {
+      return json({ transitions: movesFrom(issue.status) })
+    }
+    if (rest === '/transitions') {
+      const { transition } = body as { transition: { id: string } }
+      const move = movesFrom(issue.status).find(({ id }) => id === transition.id)
+      if (!move) return refuse(400, 'That transition isn’t available.')
+      issue.status = move.to.id
+      return new Response(null, { status: 204 })
+    }
+    return refuse(404, 'Not found')
+  }
+
+  /** What the Authorization header must say, where it's asked. */
+  function expected(gateway: boolean): string {
+    if (!cloud()) return `Bearer ${ACCESS_TOKEN}`
+    return `Basic ${Buffer.from(`${EMAIL}:${gateway ? SCOPED_TOKEN : TOKEN}`).toString('base64')}`
+  }
+
+  async function handle(request: Request): Promise<Response> {
+    const url = new URL(request.url)
+    const sent = await request.text()
+    const asked = {
+      method: request.method,
+      path: url.pathname,
+      query: Object.fromEntries(url.searchParams),
+      body: sent ? JSON.parse(sent) : undefined,
+      authorization: request.headers.get('authorization'),
+    }
+    requests.push(asked)
+    const gateway = url.hostname === 'api.atlassian.com'
+    const prefix = gateway ? `/ex/jira/${CLOUD_ID}` : settings.under
+    if (!url.pathname.startsWith(`${prefix}/`)) return refuse(404, 'Not found')
+    let path = url.pathname.slice(prefix.length)
+    if (cloud() && !gateway && path === '/_edge/tenant_info') return json({ cloudId: CLOUD_ID })
+    if (path === '/rest/api/2/serverInfo' && !gateway) {
+      if (!settings.anonymous) return refuse(401, 'Sign in first.')
+      return cloud()
+        ? json({ baseUrl: OWN_SITE, deploymentType: 'Cloud' })
+        : json({ baseUrl: 'http://jira.invalid', deploymentType: 'Server' })
+    }
+    if (!path.startsWith('/rest/')) return refuse(404, 'Not found')
+    if (asked.authorization !== expected(gateway)) {
+      return refuse(401, 'Client must be authenticated to access this resource.')
+    }
+    // Each kind answers its own version of the API only.
+    const version = `/rest/api/${cloud() ? 3 : 2}`
+    if (path.startsWith(`${version}/`)) path = path.slice(version.length)
+    else if (path.startsWith('/rest/api/')) return refuse(404, 'Not found')
+    return answer(asked, path)
+  }
+
+  return {
+    issues,
+    requests,
+    settings,
+    handle,
+    statusName: (key: string) => statusOf(find(key)?.status ?? '')?.name,
+    /** Serves it on this Mac. */
+    async listen() {
+      const server = createServer((incoming, outgoing) => {
+        const parts: Buffer[] = []
+        incoming.on('data', (part: Buffer) => parts.push(part))
+        incoming.on('end', async () => {
+          const response = await handle(
+            new Request(new URL(incoming.url ?? '/', 'http://127.0.0.1'), {
+              method: incoming.method,
+              headers: incoming.headers as Record<string, string>,
+              body: parts.length > 0 ? Buffer.concat(parts) : undefined,
+            }),
+          )
+          outgoing.writeHead(response.status, Object.fromEntries(response.headers))
+          outgoing.end(Buffer.from(await response.arrayBuffer()))
+        })
+      })
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+      return {
+        url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+        close: () =>
+          new Promise<void>((resolve) => {
+            server.closeAllConnections()
+            server.close(() => resolve())
+          }),
+      }
+    },
+  }
+}

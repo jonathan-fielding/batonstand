@@ -1,0 +1,50 @@
+{
+  "name": "@batonstand/theme-catppuccin-dark",
+  "version": "1.0.0",
+  "description": "The dark Catppuccin themes for Batonstand",
+  "license": "MIT",
+  "keywords": [
+    "batonstand-plugin",
+    "batonstand-theme",
+    "catppuccin"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jonathan-fielding/batonstand.git",
+    "directory": "themes/catppuccin-dark"
+  },
+  "engines": {
+    "batonstand": "^1.0.0"
+  },
+  "files": [
+    "*.json",
+    "syntax"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "batonstand": {
+    "kind": "theme",
+    "themes": [
+      {
+        "id": "frappe",
+        "label": "Catppuccin Frappé",
+        "appearance": "dark",
+        "tokens": "./frappe.json"
+      },
+      {
+        "id": "macchiato",
+        "label": "Catppuccin Macchiato",
+        "appearance": "dark",
+        "tokens": "./macchiato.json"
+      },
+      {
+        "id": "mocha",
+        "label": "Catppuccin Mocha",
+        "appearance": "dark",
+        "tokens": "./mocha.json"
+      }
+    ]
+  }
+}
