@@ -157,23 +157,6 @@ export function PreviewHost() {
   const workspaces = useWorkspaces()
   const repos = useRepos()
 
-  // Dragging a panel's edge across a page mustn't hand the pointer to the page.
-  useEffect(() => {
-    const root = document.documentElement
-    const down = (event: PointerEvent) => {
-      if ((event.target as Element).closest?.('[role="separator"]')) root.dataset.resizing = ''
-    }
-    const up = () => delete root.dataset.resizing
-    window.addEventListener('pointerdown', down, true)
-    window.addEventListener('pointerup', up, true)
-    window.addEventListener('pointercancel', up, true)
-    return () => {
-      window.removeEventListener('pointerdown', down, true)
-      window.removeEventListener('pointerup', up, true)
-      window.removeEventListener('pointercancel', up, true)
-    }
-  }, [])
-
   // An archived workspace has no preview; its tabs come back with it.
   return Object.entries(tabs).flatMap(([workspaceId, list]) => {
     const workspace = workspaces.data?.find((w) => w.id === workspaceId)
