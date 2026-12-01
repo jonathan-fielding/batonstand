@@ -494,6 +494,8 @@ describe('what an extension may do to the app', () => {
       .poll(() => log.read(sessionId).filter((e) => e.type === 'userMessage' && e.state === 'sent'))
       .toMatchObject([{ message: 'Mine' }, { message: 'Theirs', planMode: true }])
     expect(awaitsExtensionPlan(log.read(sessionId))).toBe(true)
+    // A message is stored as sent a moment before the agent is given it.
+    await expect.poll(() => prompts.at(-1)).toBe('Theirs')
     expect(planned.slice(-2)).toEqual([false, true])
     // Not once the user turns that off.
     await db.write('setSetting', { key: EXTENSION_PLAN_SETTING, value: false })
