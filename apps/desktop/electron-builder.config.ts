@@ -1,11 +1,12 @@
-import type { Configuration } from 'electron-builder'
+import { execFileSync } from 'node:child_process'
+import type { BuildResult, Configuration } from 'electron-builder'
 
 /**
  * Packaging. Two kinds of build:
  * - default: ad-hoc signed, for running locally, the e2e tests and CI once merged;
  * - release (BATON_RELEASE=1, CI on version tags): signed with the Developer ID certificate from
  *   CSC_LINK / CSC_KEY_PASSWORD, hardened runtime, and notarised with the App Store Connect API
- *   key (APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER).
+ *   key (APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER): the app, then the DMG it's in.
  * Architecture comes from the command line (`--arm64`, `--x64`), defaulting to this Mac's.
  */
 const release = process.env.BATON_RELEASE === '1'
@@ -13,6 +14,36 @@ const release = process.env.BATON_RELEASE === '1'
 if (release && !process.env.CSC_LINK && !process.env.CSC_NAME) {
   // Never ship an ad-hoc signed build by accident.
   throw new Error('BATON_RELEASE=1 needs a Developer ID certificate in CSC_LINK (or CSC_NAME)')
+}
+
+/**
+ * electron-builder notarises the app but not the disk image it puts it in, which is what's
+ * downloaded: this has Apple check each one, and staples the ticket to it.
+ */
+function notarizeDiskImages({ artifactPaths }: BuildResult): string[] {
+  const { APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER } = process.env
+  if (!APPLE_API_KEY || !APPLE_API_KEY_ID || !APPLE_API_ISSUER) {
+    throw new Error('Notarising needs APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER')
+  }
+  const key = ['--key', APPLE_API_KEY, '--key-id', APPLE_API_KEY_ID, '--issuer', APPLE_API_ISSUER]
+  const notarytool = (...args: string[]) =>
+    execFileSync('xcrun', ['notarytool', ...args, ...key], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'inherit'],
+    })
+  for (const image of artifactPaths.filter((path) => path.endsWith('.dmg'))) {
+    console.log(`Notarising ${image}`)
+    const answer = notarytool('submit', image, '--wait', '--output-format', 'json')
+    const { id, status } = JSON.parse(answer) as { id: string; status: string }
+    if (status !== 'Accepted') {
+      // Apple's reasons.
+      console.error(notarytool('log', id))
+      throw new Error(`Apple didn't accept ${image}: ${status}`)
+    }
+    execFileSync('xcrun', ['stapler', 'staple', image], { stdio: 'inherit' })
+  }
+  // Nothing new to publish.
+  return []
 }
 
 const config: Configuration = {
@@ -70,7 +101,8 @@ const config: Configuration = {
     entitlements: 'build/entitlements.mac.plist',
     entitlementsInherit: 'build/entitlements.mac.plist',
   },
-  dmg: { writeUpdateInfo: false },
+  dmg: { writeUpdateInfo: false, sign: release },
+  ...(release && { afterAllArtifactBuild: notarizeDiskImages }),
   // Releases are uploaded by the release workflow, as a draft.
   publish: null,
 }
