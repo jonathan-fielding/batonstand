@@ -312,7 +312,7 @@ describe('applying a suggestion', () => {
     await commands['sessions.send']({ sessionId, message: 'work' })
     await expect(apply(id)).rejects.toThrow('is working')
     finish()
-    for (let i = 0; i < 200 && db.reads.getSession(sessionId)?.status !== 'idle'; i++) {
+    for (let i = 0; i < 1500 && db.reads.getSession(sessionId)?.status !== 'idle'; i++) {
       await new Promise((resolve) => setTimeout(resolve, 10))
     }
     const outside = dir.path('outside.ts')

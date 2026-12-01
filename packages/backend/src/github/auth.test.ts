@@ -52,7 +52,7 @@ function setup({ ghToken }: { ghToken?: string } = {}) {
 async function signIn(t: ReturnType<typeof setup>, login = 'octocat') {
   const pending = await t.auth.signIn()
   t.github.approve(pending.userCode, login)
-  await vi.waitFor(() => expect(t.auth.status().state).toBe('connected'))
+  await vi.waitFor(() => expect(t.auth.status().state).toBe('connected'), { timeout: 15_000 })
   return pending
 }
 
@@ -66,8 +66,9 @@ describe('GitHub App sign-in (device flow)', () => {
     expect(t.auth.status().signIn).toEqual(pending)
 
     t.github.approve(pending.userCode, 'mona')
-    await vi.waitFor(() =>
-      expect(t.auth.status()).toMatchObject({ state: 'connected', login: 'mona' }),
+    await vi.waitFor(
+      () => expect(t.auth.status()).toMatchObject({ state: 'connected', login: 'mona' }),
+      { timeout: 15_000 },
     )
     expect(t.auth.status().signIn).toBeUndefined()
     const stored = JSON.parse(t.secrets.get(GITHUB_APP_TOKEN_SECRET) ?? '{}')
@@ -82,14 +83,17 @@ describe('GitHub App sign-in (device flow)', () => {
     const t = setup()
     t.github.state.slowDownOnce = true
     const pending = await t.auth.signIn()
-    await vi.waitFor(() =>
-      expect(
-        t.github.state.requests.filter((r) => r.includes('access_token')).length,
-      ).toBeGreaterThan(1),
+    await vi.waitFor(
+      () =>
+        expect(
+          t.github.state.requests.filter((r) => r.includes('access_token')).length,
+        ).toBeGreaterThan(1),
+      { timeout: 15_000 },
     )
     t.github.deny(pending.userCode)
-    await vi.waitFor(() =>
-      expect(t.auth.status().signInError).toBe('You cancelled the sign-in on GitHub.'),
+    await vi.waitFor(
+      () => expect(t.auth.status().signInError).toBe('You cancelled the sign-in on GitHub.'),
+      { timeout: 15_000 },
     )
     expect(t.auth.status()).toMatchObject({ state: 'signed_out', signIn: undefined })
   })
@@ -134,7 +138,9 @@ describe('GitHub App sign-in (device flow)', () => {
     await signIn(t)
     t.github.revoke()
     t.auth.reportUnauthorized()
-    await vi.waitFor(() => expect(t.auth.status().state).toBe('reconnect_needed'))
+    await vi.waitFor(() => expect(t.auth.status().state).toBe('reconnect_needed'), {
+      timeout: 15_000,
+    })
     expect(t.auth.status().message).toContain('Sign in again')
 
     await t.auth.signOut()

@@ -7,5 +7,8 @@ export default defineConfig({
     globalSetup: ['./src/test-setup.ts'],
     hookTimeout: 30_000,
     testTimeout: 20_000,
+    // The default second is too little for git and the database on a busy Mac. `vi.waitFor` has
+    // no setting for it, so each call says the same.
+    expect: { poll: { timeout: 15_000 } },
   },
 })
