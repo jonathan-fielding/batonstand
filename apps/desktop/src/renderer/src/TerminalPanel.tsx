@@ -1,8 +1,10 @@
 import {
   MAX_TERMINALS,
+  parseScrollback,
   type Repo,
   RUN_SCRIPT_ACTION,
   runnable,
+  TERMINAL_SCROLLBACK_SETTING,
   type TerminalTab,
   type Workspace,
 } from '@batonstand/protocol'
@@ -25,6 +27,7 @@ import { useCenterTabs } from './diffs.ts'
 import { openDefaultPreview, showPreview } from './preview.ts'
 import { useRunActions, useRunSelection } from './runs.ts'
 import { SpotlightLog } from './SpotlightLog.tsx'
+import { useSetting } from './settings.ts'
 import { useShortcuts } from './shortcuts.ts'
 import { SPOTLIGHT_ACTION, useSpotlight, useSpotlightActions } from './spotlight.ts'
 import {
@@ -74,6 +77,7 @@ export function TerminalPanel({
   big?: boolean
 }) {
   const shortcut = useShortcuts()
+  const scrollback = parseScrollback(useSetting(TERMINAL_SCROLLBACK_SETTING).data)
   const terminals = useTerminals(workspace.id)
   const { selected, focusRequest, select, setBig } = useTerminalSelection()
   const panel = useRef<HTMLElement>(null)
@@ -438,6 +442,7 @@ export function TerminalPanel({
             onInput={(data) => writeTerminal(current.id, data)}
             onResize={(size) => resizeTerminal(current.id, size)}
             focusRequest={focusRequest}
+            scrollback={scrollback}
           />
         </div>
       ) : (

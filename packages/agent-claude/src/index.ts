@@ -1,4 +1,4 @@
-export { CLAUDE_NOT_INSTALLED, findInstalledClaude } from './claude-executable.ts'
+export { CLAUDE_NOT_INSTALLED, findInstalledClaude, isExecutableFile } from './claude-executable.ts'
 export {
   type ApprovalNeeded,
   ClaudeRunner,

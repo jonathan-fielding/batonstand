@@ -9,12 +9,14 @@ import {
   AUTO_RENAME_SETTING,
   BRANCH_PREFIX_SETTING,
   BRANCH_RENAME_PROMPT_SETTING,
+  CLAUDE_EXECUTABLE_SETTING,
   CLAUDE_MODELS,
   CLAUDE_TOOL_APPROVALS_SETTING,
   COMPLETION_SOUNDS,
   CompletionSound,
   DEFAULT_GITHUB_APP_SLUG,
   DEFAULT_GITHUB_CLIENT_ID,
+  DEFAULT_SCROLLBACK,
   DEFAULT_SOUND,
   DELETE_BRANCH_SETTING,
   DIFF_COMMENTS_TOOL_SETTING,
@@ -26,13 +28,17 @@ import {
   GitHubSource,
   type GitHubStatus,
   isBranchPrefix,
+  MAX_SCROLLBACK,
+  MIN_SCROLLBACK,
   NOTIFICATIONS_SETTING,
   type ProtocolError,
+  parseScrollback,
   REVIEW_MODEL_SETTING,
   REVIEW_PREFERENCES_SETTING,
   type SecretStatus,
   SKIPPED_VERSION_SETTING,
   SOUND_SETTING,
+  TERMINAL_SCROLLBACK_SETTING,
   UPDATE_CHANNEL_SETTING,
   UPDATE_CHECKS_SETTING,
   unwrap,
@@ -42,6 +48,7 @@ import {
   Bell,
   Bot,
   Braces,
+  FolderGit2,
   GitBranch,
   GitPullRequest,
   Keyboard,
@@ -50,18 +57,22 @@ import {
   Plug,
   Puzzle,
   RefreshCw,
+  Search,
   Shapes,
+  SlidersHorizontal,
 } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { AppearancePage } from './AppearanceSettings.tsx'
 import { useArtifactsEnabled } from './artifacts.ts'
 import { EnvironmentEditor } from './EnvironmentEditor.tsx'
 import { useGitHubAccess, useGitHubActions, useGitHubStatus } from './github.ts'
 import { McpSettingsPage } from './McpSettings.tsx'
 import { PluginsPage } from './PluginsSettings.tsx'
+import { useRepos } from './repositories.ts'
 import { ShortcutsPage } from './ShortcutsPage.tsx'
 import { useSelection } from './selection.ts'
 import { useSetSetting, useSetting } from './settings.ts'
+import { pageMatches } from './settings-search.ts'
 import { TemplateLibrary } from './TemplateLibrary.tsx'
 import { BUTTON, PAGE_TITLE, Switch } from './ui.tsx'
 import { describeUpdateStatus, useUpdatePreferences, useUpdateStatus } from './updates.ts'
@@ -167,6 +178,27 @@ const GROUPS = [
         title: 'Artifacts',
         description: 'The pages agents publish, and the templates they can make them from.',
         keywords: 'enable artifacts tab published templates import export diagram slides',
+      },
+    ],
+  },
+  {
+    title: 'Repositories & advanced',
+    pages: [
+      {
+        id: 'repositories',
+        icon: FolderGit2,
+        title: 'Repositories',
+        description:
+          'Each repository’s scripts, preview addresses, variables and branch, on its own page.',
+        keywords:
+          'setup script archive script run script actions preview urls copy files default branch spotlight environment per repository',
+      },
+      {
+        id: 'advanced',
+        icon: SlidersHorizontal,
+        title: 'Advanced',
+        description: 'Where Claude Code is run from, and how much history a terminal keeps.',
+        keywords: 'claude executable path binary location cli terminal scrollback history lines',
       },
     ],
   },
@@ -992,37 +1024,203 @@ function ChatPage() {
   )
 }
 
+/** Settings → Advanced. */
+function AdvancedPage() {
+  const stored = useSetting(TERMINAL_SCROLLBACK_SETTING).data
+  const set = useSetSetting(TERMINAL_SCROLLBACK_SETTING)
+  const current = parseScrollback(stored)
+  const [draft, setDraft] = useState<string | null>(null)
+  const typed = draft ?? String(current)
+  const number = Number(typed)
+  const wrong =
+    !Number.isInteger(number) || number < MIN_SCROLLBACK || number > MAX_SCROLLBACK
+      ? `Use a whole number from ${MIN_SCROLLBACK.toLocaleString()} to ${MAX_SCROLLBACK.toLocaleString()}.`
+      : undefined
+  return (
+    <>
+      <Row
+        title="Claude Code executable"
+        description={
+          <>
+            The <code>claude</code> program to run for chats. Leave it empty to use the one found on
+            your PATH, then in the usual install places. If the path can’t be run, chats say so
+            instead of falling back.
+          </>
+        }
+      >
+        <TextSetting
+          settingKey={CLAUDE_EXECUTABLE_SETTING}
+          label="Claude Code executable"
+          placeholder="/usr/local/bin/claude"
+          problem={(value) =>
+            value.trim() !== '' && !value.trim().startsWith('/')
+              ? 'Give the full path, starting with “/”.'
+              : undefined
+          }
+        />
+      </Row>
+      <Row
+        title="Terminal scrollback"
+        description={`How many lines of history each terminal keeps (${DEFAULT_SCROLLBACK.toLocaleString()} to start with). Applies to terminals opened afterwards.`}
+      >
+        <form
+          className="flex flex-wrap items-center justify-end gap-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (wrong) return
+            set.mutate(number)
+            setDraft(null)
+          }}
+        >
+          <input
+            type="number"
+            aria-label="Terminal scrollback lines"
+            value={typed}
+            min={MIN_SCROLLBACK}
+            max={MAX_SCROLLBACK}
+            step={500}
+            onChange={(event) => setDraft(event.target.value)}
+            className="w-32 rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm select-text"
+          />
+          <button
+            type="submit"
+            aria-label="Save terminal scrollback"
+            disabled={Boolean(wrong) || number === current}
+            className={BUTTON}
+          >
+            Save
+          </button>
+          {wrong && (
+            <span role="alert" className="w-full text-right text-xs text-danger">
+              {wrong}
+            </span>
+          )}
+        </form>
+      </Row>
+    </>
+  )
+}
+
+/** Settings → Repositories: each repository's own settings are one click away. */
+function RepositoriesPage() {
+  const repos = useRepos().data
+  const select = useSelection((state) => state.select)
+  if (!repos) return null
+  if (repos.length === 0) {
+    return (
+      <p className="text-sm text-fg-muted">Add a repository from the sidebar to see it here.</p>
+    )
+  }
+  return (
+    <ul aria-label="Repositories" className="flex flex-col">
+      {repos.map((repo) => (
+        <li key={repo.id} className="border-b border-border last:border-b-0">
+          <button
+            type="button"
+            onClick={() => select({ kind: 'repo', id: repo.id })}
+            className="flex w-full items-center gap-3 py-3 text-left hover:bg-fg/5"
+          >
+            <FolderGit2 className="size-4 shrink-0 text-fg-muted" aria-hidden />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium">{repo.name}</span>
+              <span className="block truncate text-xs text-fg-muted">
+                {repo.kind === 'project' ? 'Project' : repo.rootPath}
+              </span>
+            </span>
+            <span className="text-xs text-fg-muted">Open settings</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 /** Settings: a tab list on the left and the page on the right. */
 export function SettingsView({ page }: { page: PageId }) {
   const select = useSelection((state) => state.select)
   const current = PAGES.find((p) => p.id === page)
+  const [query, setQuery] = useState('')
+  const search = useRef<HTMLInputElement>(null)
+  const found = query.trim() === '' ? undefined : PAGES.filter((p) => pageMatches(p, query))
+  // ⌘F searches the settings, as it searches a chat or a page elsewhere.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f') {
+        event.preventDefault()
+        search.current?.focus()
+        search.current?.select()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   return (
     <div className="flex min-h-0 flex-1">
       <nav
         aria-label="Settings"
         className="flex w-52 shrink-0 flex-col gap-6 overflow-y-auto border-r border-border px-2 pt-1 pb-6"
       >
-        {GROUPS.map((group) => (
-          <div key={group.title}>
-            {/* Lines up with the icons below it. */}
-            <h2 className="px-3 pb-2 text-xs font-medium text-fg-muted">{group.title}</h2>
-            <ul className="flex flex-col gap-0.5">
-              {group.pages.map((item) => (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    aria-current={item.id === page ? 'page' : undefined}
-                    onClick={() => select({ kind: 'settings', id: item.id })}
-                    className={`flex w-full items-center gap-3 rounded-lg px-3 py-1.5 text-left text-sm ${item.id === page ? 'bg-accent/15 text-fg' : 'text-fg/80 hover:bg-fg/5 hover:text-fg'}`}
-                  >
-                    <item.icon className="size-4 shrink-0 text-fg-muted" aria-hidden />
-                    {item.title}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
+        <div className="relative px-1">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-3.5 size-3.5 -translate-y-1/2 text-fg-muted"
+            aria-hidden
+          />
+          <input
+            ref={search}
+            type="search"
+            aria-label="Search settings"
+            placeholder="Search settings"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setQuery('')
+              if (event.key === 'Enter' && found?.[0]) {
+                select({ kind: 'settings', id: found[0].id })
+              }
+            }}
+            className="w-full rounded-lg border border-border bg-bg-elevated py-1.5 pr-2 pl-8 text-sm select-text"
+          />
+        </div>
+        {found ? (
+          <ul aria-label="Matching settings" className="flex flex-col gap-0.5">
+            {found.length === 0 && <li className="px-3 text-sm text-fg-muted">Nothing matches.</li>}
+            {found.map((item) => (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  aria-current={item.id === page ? 'page' : undefined}
+                  onClick={() => select({ kind: 'settings', id: item.id })}
+                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-1.5 text-left text-sm ${item.id === page ? 'bg-accent/15 text-fg' : 'text-fg/80 hover:bg-fg/5 hover:text-fg'}`}
+                >
+                  <item.icon className="size-4 shrink-0 text-fg-muted" aria-hidden />
+                  {item.title}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          GROUPS.map((group) => (
+            <div key={group.title}>
+              {/* Lines up with the icons below it. */}
+              <h2 className="px-3 pb-2 text-xs font-medium text-fg-muted">{group.title}</h2>
+              <ul className="flex flex-col gap-0.5">
+                {group.pages.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      aria-current={item.id === page ? 'page' : undefined}
+                      onClick={() => select({ kind: 'settings', id: item.id })}
+                      className={`flex w-full items-center gap-3 rounded-lg px-3 py-1.5 text-left text-sm ${item.id === page ? 'bg-accent/15 text-fg' : 'text-fg/80 hover:bg-fg/5 hover:text-fg'}`}
+                    >
+                      <item.icon className="size-4 shrink-0 text-fg-muted" aria-hidden />
+                      {item.title}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))
+        )}
       </nav>
       <section aria-label={current?.title} className="min-w-0 flex-1 overflow-y-auto px-6 pb-6">
         <h1 className={PAGE_TITLE}>{current?.title}</h1>
@@ -1040,6 +1238,8 @@ export function SettingsView({ page }: { page: PageId }) {
           {page === 'environment' && <EnvironmentEditor settingKey={ENVIRONMENT_SETTING} />}
           {page === 'mcp' && <McpSettingsPage />}
           {page === 'artifacts' && <ArtifactsSettingsPage />}
+          {page === 'repositories' && <RepositoriesPage />}
+          {page === 'advanced' && <AdvancedPage />}
         </div>
       </section>
     </div>

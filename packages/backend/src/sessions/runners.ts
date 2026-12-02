@@ -7,6 +7,7 @@ import {
   defaultModel,
   findInstalledClaude,
   generateText,
+  isExecutableFile,
   type RecordedTurn,
   type RemoteMcpServer,
   recordedQuery,
@@ -36,7 +37,27 @@ import type { GenerateText } from './naming.ts'
 import type { RunnerFactory } from './service.ts'
 import { type SessionToolHandlers, sessionServerTools } from './session-tools.ts'
 
+/**
+ * The Claude Code to run: the path chosen in Settings → Advanced, when there is one, else the
+ * one found on the PATH. A chosen path that can't be run is an error, not a quiet fallback.
+ */
+export function locateClaude(
+  env: Record<string, string | undefined>,
+  chosen: string | undefined,
+): string | undefined {
+  if (!chosen) return findInstalledClaude(env)
+  if (!isExecutableFile(chosen)) {
+    throw new ProtocolError(
+      'agent_unavailable',
+      `The Claude Code chosen in Settings → Advanced (${chosen}) can’t be run. Check the path, or clear it to use the one found on your PATH.`,
+    )
+  }
+  return chosen
+}
+
 export interface RunnerFactoryOptions {
+  /** The Claude Code path chosen in Settings → Advanced, read each time one is started. */
+  claudeExecutable?: () => string | undefined
   agentLog?: Logger
   /** Where the Anthropic API key from Settings lives, if one is set. */
   secrets?: Pick<Secrets, 'get'>
@@ -103,6 +124,7 @@ export function claudeTextGenerator({
   secrets,
   query,
   testRecording,
+  claudeExecutable,
 }: RunnerFactoryOptions): GenerateText {
   if (testRecording && !query) {
     return async ({ prompt }) => {
@@ -114,7 +136,7 @@ export function claudeTextGenerator({
   return async ({ prompt, systemPrompt, cwd }) => {
     const env: Record<string, string> = { ...(await loginShellEnv()) }
     await addApiKey(env, secrets, agentLog)
-    const executablePath = query ? undefined : findInstalledClaude(env)
+    const executablePath = query ? undefined : locateClaude(env, claudeExecutable?.())
     if (!query && !executablePath) throw new Error(CLAUDE_NOT_INSTALLED)
     return generateText({ prompt, systemPrompt, cwd, env, executablePath, query })
   }
@@ -129,12 +151,18 @@ export function claudeDefaultModel({
   secrets,
   query,
   testRecording,
+  claudeExecutable,
 }: RunnerFactoryOptions) {
   return async (): Promise<string | undefined> => {
     if (query || testRecording) return undefined
     const env: Record<string, string> = { ...(await loginShellEnv()) }
     await addApiKey(env, secrets, agentLog)
-    const executablePath = findInstalledClaude(env)
+    let executablePath: string | undefined
+    try {
+      executablePath = locateClaude(env, claudeExecutable?.())
+    } catch {
+      return undefined
+    }
     if (!executablePath) return undefined
     return defaultModel({ cwd: homedir(), env, executablePath })
   }
@@ -145,11 +173,11 @@ export function claudeDefaultModel({
  * only the user's own settings. With a test recording there is no Claude Code, and the
  * stand-in connects to the servers itself.
  */
-export function claudeProbe({ query, testRecording }: RunnerFactoryOptions) {
+export function claudeProbe({ query, testRecording, claudeExecutable }: RunnerFactoryOptions) {
   return async () => {
     const env: Record<string, string> = { ...(await loginShellEnv()) }
     const fake = query ?? (testRecording && recordedQuery([], { loop: true }).fake)
-    const executablePath = fake ? undefined : findInstalledClaude(env)
+    const executablePath = fake ? undefined : locateClaude(env, claudeExecutable?.())
     if (!fake && !executablePath) {
       throw new ProtocolError('agent_unavailable', CLAUDE_NOT_INSTALLED)
     }
@@ -208,6 +236,7 @@ export function claudeRunnerFactory({
   userMcpServers,
   extensionTools,
   environment,
+  claudeExecutable,
 }: RunnerFactoryOptions): RunnerFactory {
   const rateLimit = createRateLimiter()
   const recorded = testRecording && {
@@ -237,7 +266,7 @@ export function claudeRunnerFactory({
         freshIds: true,
       }).fake
     } else {
-      executablePath = findInstalledClaude(env)
+      executablePath = locateClaude(env, claudeExecutable?.())
       if (!executablePath) throw new ProtocolError('agent_unavailable', CLAUDE_NOT_INSTALLED)
     }
     log?.info(

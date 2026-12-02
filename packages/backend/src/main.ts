@@ -7,9 +7,11 @@ import { createLogger, LOG_FILES, RotatingFile } from '@batonstand/logger'
 import {
   AGENT_CONTROL_SETTING,
   AGENT_PREVIEW_SETTING,
+  CLAUDE_EXECUTABLE_SETTING,
   CLAUDE_TOOL_APPROVALS_SETTING,
   DIFF_COMMENTS_TOOL_SETTING,
   PROTOCOL_VERSION,
+  parseClaudeExecutable,
 } from '@batonstand/protocol'
 import { createArtifactService } from './artifacts/service.ts'
 import { createArtifactTools } from './artifacts/tools.ts'
@@ -138,6 +140,8 @@ const workspaceShellEnv = async () => githubEnv.forProcess(await loginShellEnv()
 let secrets: Secrets | undefined
 const agentOptions = {
   environment: (repoId: string) => environmentFor(db, repoId),
+  claudeExecutable: () =>
+    parseClaudeExecutable(db.reads.getSetting(CLAUDE_EXECUTABLE_SETTING)?.value),
   agentLog,
   toolApprovals: () => db.reads.getSetting(CLAUDE_TOOL_APPROVALS_SETTING)?.value === true,
   secrets: { get: async (key: string) => secrets?.get(key) },

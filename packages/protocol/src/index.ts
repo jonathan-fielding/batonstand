@@ -1,4 +1,13 @@
 export {
+  CLAUDE_EXECUTABLE_SETTING,
+  DEFAULT_SCROLLBACK,
+  MAX_SCROLLBACK,
+  MIN_SCROLLBACK,
+  parseClaudeExecutable,
+  parseScrollback,
+  TERMINAL_SCROLLBACK_SETTING,
+} from './advanced.ts'
+export {
   AgentQuestion,
   APPROVAL_DECISIONS,
   ApprovalDecision,
