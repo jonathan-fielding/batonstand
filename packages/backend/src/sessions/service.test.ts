@@ -381,3 +381,30 @@ describe('session service', () => {
     })
   })
 })
+
+describe('the default model', () => {
+  const withProbe = (probeDefaultModel: () => Promise<string | undefined>) =>
+    createSessionService({
+      db,
+      log,
+      createRunner: async () => undefined as never,
+      probeDefaultModel,
+    })
+
+  it('is asked of Claude Code once, saved, and asked again after a sign-in change', async () => {
+    let asked = 0
+    const sessions = withProbe(async () => `claude-model-${++asked}`)
+    expect(await sessions.defaultModel()).toBe('claude-model-1')
+    expect(await sessions.defaultModel()).toBe('claude-model-1')
+    expect(asked).toBe(1)
+    sessions.refreshRunners()
+    expect(await sessions.defaultModel()).toBe('claude-model-2')
+  })
+
+  it('keeps the one saved before when Claude Code can’t be asked', async () => {
+    const sessions = withProbe(async () => {
+      throw new Error('Claude Code isn’t installed')
+    })
+    expect(await sessions.defaultModel()).toBe('claude-model-2')
+  })
+})

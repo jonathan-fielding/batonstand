@@ -254,6 +254,14 @@ export const commands = {
    * one back: secrets are for the backend, and the UI only needs their status.
    */
   ...secretCommands,
+  /**
+   * The model Claude Code uses when none is chosen, such as "claude-opus-5-5"; null when it
+   * isn't known. The first call asks Claude Code, which takes a few seconds.
+   */
+  'claude.defaultModel': defineCommand({
+    input: z.object({}),
+    output: z.object({ model: z.string().nullable() }),
+  }),
   /** Repositories in sidebar order. */
   'repos.list': defineCommand({
     input: z.object({}),
