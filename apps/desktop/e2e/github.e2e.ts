@@ -197,9 +197,10 @@ describe('GitHub sign-in, end to end in the packaged app', () => {
 
     // Committed: polling brings the failing check, and Fix errors.
     rmSync(join(folder, 'notes.txt'))
+    // The badge follows GitHub's poll and the button the branch's status too: wait for both.
     const checks = page.getByTestId('pull-request-checks')
-    await expect.poll(() => checks.textContent(), { timeout: 30_000 }).toBe('1 failing')
-    expect(await button.textContent()).toBe('Fix errors')
+    await expect.poll(() => button.textContent(), { timeout: 30_000 }).toBe('Fix errors')
+    expect(await checks.textContent()).toBe('1 failing')
     // The badge says it; the header doesn't repeat it.
     expect(await status.count()).toBe(0)
     await checks.click()
