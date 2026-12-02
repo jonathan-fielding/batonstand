@@ -92,12 +92,23 @@ export function useBranchStatus(workspaceId: string, enabled: boolean, folder?: 
 export function usePullRequestLinks(workspaceId: string) {
   return {
     link: useMutation<PullRequest, ProtocolError, string>({
-      mutationFn: async (url) =>
-        unwrap(await window.api.invoke('pullRequests.link', { workspaceId, url })).pullRequest,
+      mutationFn: async (url) => {
+        const { pullRequest } = unwrap(
+          await window.api.invoke('pullRequests.link', { workspaceId, url }),
+        )
+        // Its checks and mergeability now, not at the next poll.
+        void window.api.invoke('pullRequests.refresh', { workspaceId })
+        return pullRequest
+      },
     }),
     unlink: useMutation<void, ProtocolError, string>({
       mutationFn: async (id) => {
         unwrap(await window.api.invoke('pullRequests.unlink', { id }))
+      },
+    }),
+    close: useMutation<void, ProtocolError, string>({
+      mutationFn: async (id) => {
+        unwrap(await window.api.invoke('pullRequests.close', { id }))
       },
     }),
     markReady: useMutation<void, ProtocolError, string>({

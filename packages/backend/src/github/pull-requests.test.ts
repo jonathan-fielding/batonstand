@@ -305,6 +305,21 @@ describe('linking', () => {
     expect(t.service.list(t.workspace.id)[0]).toMatchObject({ number: 3, state: 'merged' })
   })
 
+  it('runs once more when asked while a refresh runs, as it may have missed a new link', async () => {
+    const t = await setup([
+      get(BRANCH_QUERY, []),
+      get(BRANCH_QUERY, [pull(3)]),
+      statusAnswer([{ number: 3 }]),
+    ])
+    const first = t.service.refresh(t.workspace.id)
+    const second = t.service.refresh(t.workspace.id)
+    // A third asked meanwhile joins the second.
+    expect(t.service.refresh(t.workspace.id)).toBe(second)
+    await Promise.all([first, second])
+    expect(t.service.list(t.workspace.id)[0]).toMatchObject({ number: 3, state: 'open' })
+    expect(t.server.pending()).toEqual([])
+  })
+
   it('doesn’t search for the placeholder branch a new workspace starts on', async () => {
     const t = await setup([])
     await db.write('updateWorkspace', { id: t.workspace.id, branch: t.workspace.name })

@@ -78,9 +78,10 @@ export function prButton({
   // 2. In a merge queue.
   if (open && status?.inMergeQueue)
     return { kind: 'queued', label: 'In the merge queue', tone: 'muted' }
-  // 3. No pull request yet, and something to make one of.
+  // 3. No pull request yet (or only a closed one), and something to make one of. A linked
+  // one GitHub hasn't described yet counts as there.
   const changes = (branch?.commitsAhead ?? 0) > 0 || (branch?.uncommitted ?? 0) > 0
-  if (!open && onGitHub && branch?.hasRemote && changes) {
+  if ((!pr || pr.state === 'closed') && onGitHub && branch?.hasRemote && changes) {
     return {
       kind: 'create',
       label: pr?.state === 'closed' ? `#${pr.number} was closed` : '',
@@ -102,6 +103,8 @@ export function prButton({
   if (!open) {
     if (pr?.state === 'closed')
       return { kind: 'closed', label: `#${pr.number} was closed`, tone: 'muted' }
+    // Linked, and GitHub not asked yet.
+    if (pr) return { kind: 'loading', label: 'Loading status…', tone: 'muted' }
     // Nothing on GitHub to compare with (rule 15), or nothing changed.
     return { kind: 'none', label: '', tone: 'muted' }
   }

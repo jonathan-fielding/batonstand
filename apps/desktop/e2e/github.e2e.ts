@@ -187,20 +187,24 @@ describe('GitHub sign-in, end to end in the packaged app', () => {
     await page.getByLabel('Pull request URL').fill('https://github.com/acme/widgets/pull/12')
     await page.getByRole('button', { name: 'Link', exact: true }).click()
     const badge = page.getByTestId('pull-request')
-    await expect.poll(() => badge.textContent()).toBe('#12OpenAdd widgets')
+    await expect.poll(() => badge.textContent()).toContain('#12Add widgets')
+    // Linked: Create PR gives way to the pull request.
+    expect(await page.getByRole('button', { name: 'Create PR' }).count()).toBe(0)
     await expect.poll(() => status.textContent()).toBe('Uncommitted changes')
     expect(await button.textContent()).toBe('Commit and push')
-    await badge.getByRole('button', { name: '#12 Open Add widgets' }).click()
+    await badge.getByRole('button', { name: '#12 Add widgets' }).click()
     await expect.poll(() => app.opened()).toContain('https://github.com/acme/widgets/pull/12')
 
     // Committed: polling brings the failing check, and Fix errors.
     rmSync(join(folder, 'notes.txt'))
     await expect.poll(() => status.textContent(), { timeout: 30_000 }).toBe('1 check failing')
     expect(await button.textContent()).toBe('Fix errors')
-    await page.getByRole('button', { name: 'Checks' }).click()
+    const checks = page.getByTestId('pull-request-checks')
+    expect(await checks.textContent()).toBe('1 failing')
+    await checks.click()
     expect(
       await page
-        .getByRole('list', { name: 'Checks' })
+        .getByRole('menu', { name: 'Checks' })
         .locator('[data-check-state]')
         .evaluateAll((items) => items.map((item) => item.getAttribute('data-check-state'))),
     ).toEqual(['failure'])

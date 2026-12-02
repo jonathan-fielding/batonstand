@@ -289,14 +289,32 @@ export function createPullRequestService({
     }
   }
 
-  /** Finds pull requests from the workspace's branch and updates the linked ones. */
+  /** A refresh asked for while one runs, to run once that one ends. */
+  const queued = new Map<string, Promise<void>>()
+
+  /**
+   * Finds pull requests from the workspace's branch and updates the linked ones. Asked while
+   * one runs, it runs once more afterwards: the running one may have read the links before
+   * one was added.
+   */
   function refresh(workspaceId: string): Promise<void> {
-    let running = refreshing.get(workspaceId)
-    if (!running) {
-      running = runRefresh(workspaceId).finally(() => refreshing.delete(workspaceId))
-      refreshing.set(workspaceId, running)
+    const running = refreshing.get(workspaceId)
+    if (running) {
+      let next = queued.get(workspaceId)
+      if (!next) {
+        next = running
+          .catch(() => undefined)
+          .then(() => {
+            queued.delete(workspaceId)
+            return refresh(workspaceId)
+          })
+        queued.set(workspaceId, next)
+      }
+      return next
     }
-    return running
+    const started = runRefresh(workspaceId).finally(() => refreshing.delete(workspaceId))
+    refreshing.set(workspaceId, started)
+    return started
   }
 
   /**

@@ -52,6 +52,7 @@ import {
   approve,
   autoMergeOrMerge,
   chooseMethod,
+  closePullRequest,
   disableAutoMerge,
   HEAD_MISMATCH,
   localHead,
@@ -632,6 +633,17 @@ export function createCommandHandlers({
       const { row, api } = threadOf(id, threadId)
       await resolveThread(api, threadId, resolved)
       await requirePullRequests(pullRequests).refresh(row.workspaceId)
+      return {}
+    },
+    'pullRequests.close': async ({ id }) => {
+      const service = requirePullRequests(pullRequests)
+      const row = db.reads.getPullRequest(id)
+      if (!row) throw new ProtocolError('not_found', 'That pull request is no longer linked.')
+      if (!row.status?.nodeId || !githubApi) {
+        throw new ProtocolError('invalid_input', 'GitHub hasn’t been asked about it yet.')
+      }
+      await closePullRequest(githubApi, { ...row, nodeId: row.status.nodeId })
+      await service.refresh(row.workspaceId)
       return {}
     },
     'pullRequests.markReady': async ({ id }) => {

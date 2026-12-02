@@ -6,6 +6,7 @@ import {
   approve,
   autoMergeOrMerge,
   chooseMethod,
+  closePullRequest,
   enableAutoMerge,
   HEAD_MISMATCH,
   localHead,
@@ -169,5 +170,22 @@ describe('the head to merge at', () => {
     await expect(localHead(dir.path('missing'))).rejects.toThrow(
       'Couldn’t read the workspace’s commit',
     )
+  })
+})
+
+describe('closing', () => {
+  it('closes the pull request without merging it', async () => {
+    const { api, server } = client([
+      {
+        request: { method: 'POST', path: '/graphql' },
+        response: {
+          status: 200,
+          body: { data: { closePullRequest: { pullRequest: { state: 'CLOSED' } } } },
+        },
+      },
+    ])
+    await closePullRequest(api, { githubRepo: 'acme/widgets', number: 7, nodeId: 'PR_7' })
+    expect(server.sent[0]?.body).toMatchObject({ variables: { id: 'PR_7' } })
+    expect(server.pending()).toEqual([])
   })
 })
