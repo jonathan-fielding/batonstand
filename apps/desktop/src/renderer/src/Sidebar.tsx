@@ -266,29 +266,22 @@ function WorkspaceRow({
   )
 }
 
-/**
- * A list that accepts dropped workspaces (pinned, a section, or the main list), or with
- * `REPO_DRAG_TYPE`, dropped repositories (a group, or the ungrouped ones).
- */
+/** A list that accepts dropped workspaces: pinned, a section, or the main list. */
 function DropList({
   label,
   onDrop,
   children,
   empty,
-  dragType = DRAG_TYPE,
-  className = '',
 }: {
   label: string
   onDrop: (id: string) => void
   children: ReactNode
   /** Shown when there are no rows. */
   empty?: string
-  dragType?: string
-  className?: string
 }) {
   const [over, setOver] = useState(false)
   const accept = (event: DragEvent) => {
-    if (!event.dataTransfer.types.includes(dragType)) return
+    if (!event.dataTransfer.types.includes(DRAG_TYPE)) return
     event.preventDefault()
     setOver(true)
   }
@@ -301,12 +294,12 @@ function DropList({
       // Capture: a row that takes the drop stops it bubbling, but the highlight must still go.
       onDropCapture={() => setOver(false)}
       onDrop={(event) => {
-        const id = event.dataTransfer.getData(dragType)
+        const id = event.dataTransfer.getData(DRAG_TYPE)
         if (!id) return
         event.preventDefault()
         onDrop(id)
       }}
-      className={`min-h-2 rounded-md ${over ? 'bg-accent/10' : ''} ${className}`}
+      className={`min-h-2 rounded-md ${over ? 'bg-accent/10' : ''}`}
     >
       {children}
       {empty && (
@@ -656,8 +649,56 @@ const repoSortOrder = (list: readonly Repo[], id: string, before?: string) =>
   )
 
 /**
- * The Groups layout: the user's groups of repositories, then the ungrouped ones, each
- * repository with all its workspaces. Repositories drag into a group, out of one, or into place.
+ * A group in the Groups layout, or Other projects: the whole of it, header included, takes a
+ * dropped repository, so one can be dropped on a closed group. Dropped on a repository inside,
+ * it goes before that one instead (the repository's row takes the drop).
+ */
+function RepoDropSection({
+  label,
+  name,
+  onDrop,
+  children,
+}: {
+  label: string
+  name: string
+  onDrop: (id: string) => void
+  children: ReactNode
+}) {
+  const [over, setOver] = useState(false)
+  const accept = (event: DragEvent) => {
+    if (!event.dataTransfer.types.includes(REPO_DRAG_TYPE)) return
+    event.preventDefault()
+    setOver(true)
+  }
+  return (
+    <section
+      aria-label={label}
+      data-group={name}
+      onDragEnter={accept}
+      onDragOver={accept}
+      onDragLeave={(event) => {
+        // Moving onto a child leaves this too; only leaving the section counts.
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false)
+      }}
+      onDropCapture={() => setOver(false)}
+      onDrop={(event) => {
+        const id = event.dataTransfer.getData(REPO_DRAG_TYPE)
+        if (!id) return
+        event.preventDefault()
+        onDrop(id)
+      }}
+      className={`rounded-lg pb-1 ${over ? 'bg-accent/10' : ''}`}
+    >
+      {children}
+    </section>
+  )
+}
+
+/**
+ * The Groups layout, laid out like Slack's sidebar: the user's groups of repositories, each
+ * opening and closing, then the ungrouped ones under Other projects, each repository with all
+ * its workspaces. Repositories drag into a group, into Other projects to leave their group, or
+ * into place.
  */
 function GroupsTree({
   repos,
@@ -684,19 +725,11 @@ function GroupsTree({
   )
   const moveTo = (groupId: string | null, list: Repo[]) => (id: string, before?: string) =>
     placeRepo.mutate({ id, groupId, sortOrder: repoSortOrder(list, id, before) })
-  const repoList = (
-    label: string,
-    list: Repo[],
-    groupId: string | null,
-    empty?: string,
-    className = '',
-  ) => (
-    <DropList
-      label={label}
-      dragType={REPO_DRAG_TYPE}
-      onDrop={(id) => moveTo(groupId, list)(id)}
-      empty={empty}
-      className={`flex flex-col gap-4 ${className}`}
+  const repoList = (label: string, list: Repo[], groupId: string | null, empty?: string) => (
+    <ul
+      aria-label={label}
+      // Indented under the header, so the nesting shows.
+      className={`flex flex-col gap-4 ${groups.length > 0 ? 'pl-3' : ''}`}
     >
       {list.map((repo) => (
         <RepoNode
@@ -711,13 +744,23 @@ function GroupsTree({
           onDropBefore={(id) => moveTo(groupId, list)(id, repo.id)}
         />
       ))}
-    </DropList>
+      {empty && (
+        <li className="px-3 py-1.5 text-xs text-fg-muted" data-testid="drop-hint">
+          {empty}
+        </li>
+      )}
+    </ul>
   )
 
   return (
     <>
       {tree.groups.map(({ group, repos: members }) => (
-        <section key={group.id} aria-label={`Group ${group.name}`} data-group={group.name}>
+        <RepoDropSection
+          key={group.id}
+          label={`Group ${group.name}`}
+          name={group.name}
+          onDrop={moveTo(group.id, members)}
+        >
           {renaming === group.id ? (
             <NameInput
               label="Group name"
@@ -769,22 +812,10 @@ function GroupsTree({
               members,
               group.id,
               members.length === 0 ? 'Drag a repository here' : undefined,
-              // Indented under the group's header, so the nesting shows.
-              'pl-3',
             )}
-        </section>
+        </RepoDropSection>
       ))}
-      {repoList(
-        'Ungrouped repositories',
-        tree.ungrouped,
-        null,
-        groups.length > 0 && tree.ungrouped.length === 0
-          ? 'Drag a repository here to take it out of its group'
-          : undefined,
-        // Apart from the last group, as a group's header is.
-        groups.length > 0 ? 'mt-5' : '',
-      )}
-      {creatingGroup ? (
+      {creatingGroup && (
         <NameInput
           label="New group name"
           placeholder="🗂️ Group name"
@@ -793,17 +824,24 @@ function GroupsTree({
             if (text) createGroup.mutate(splitIcon(text))
           }}
         />
-      ) : (
-        repos.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setCreatingGroup(true)}
-            className={`${NAV_ITEM} mt-3 text-fg-muted hover:bg-fg/5 hover:text-fg`}
+      )}
+      {groups.length > 0 ? (
+        <RepoDropSection
+          label="Other projects"
+          name="Other projects"
+          onDrop={moveTo(null, tree.ungrouped)}
+        >
+          <GroupHeader
+            prominent
+            open={!view.otherCollapsed}
+            onToggle={() => view.set({ otherCollapsed: !view.otherCollapsed })}
           >
-            <Plus className={NAV_ICON} aria-hidden />
-            New group
-          </button>
-        )
+            Other projects
+          </GroupHeader>
+          {!view.otherCollapsed && repoList('Ungrouped repositories', tree.ungrouped, null)}
+        </RepoDropSection>
+      ) : (
+        repoList('Ungrouped repositories', tree.ungrouped, null)
       )}
     </>
   )
@@ -1058,6 +1096,15 @@ export function Sidebar({
             {repos.length > 0 && (
               <div className="flex items-center px-3 pt-5 pb-1.5">
                 <h2 className="flex-1 text-xs font-medium text-fg-muted">Projects</h2>
+                <button
+                  type="button"
+                  aria-label="New group"
+                  title="New group"
+                  onClick={() => useSidebarUi.getState().setCreatingGroup(true)}
+                  className="rounded p-0.5 text-fg-muted hover:bg-fg/10 hover:text-fg"
+                >
+                  <Plus className="size-3.5" aria-hidden />
+                </button>
                 <ViewMenu repos={repos} groupBy={false} />
               </div>
             )}

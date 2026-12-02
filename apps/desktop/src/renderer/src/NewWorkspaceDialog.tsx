@@ -17,6 +17,7 @@ import { CreateFromPicker, type PickedSource } from './CreateFromPicker.tsx'
 import { useComposerState } from './composer-state.ts'
 import { useMentionSearch } from './extensions.ts'
 import { useSelection } from './selection.ts'
+import { useDefaultModel } from './settings.ts'
 
 /** The composer draft and model choice of the New workspace dialog. */
 const DRAFT_KEY = 'new-workspace'
@@ -95,6 +96,7 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
       branch ??
       (remembered && available.includes(remembered) ? remembered : branches.data?.defaultBranch))
 
+  const defaultModel = useDefaultModel()
   const choice = useComposerState(
     (state) => state.choices[DRAFT_KEY] ?? state.lastChoice ?? NO_CHOICE,
   )
@@ -247,6 +249,7 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
         onStop={() => {}}
         choice={choice}
         onChoiceChange={(next) => setChoice(DRAFT_KEY, next)}
+        defaultModel={defaultModel}
         submitLabel="Create workspace"
         tall
         autoFocus

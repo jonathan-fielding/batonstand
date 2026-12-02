@@ -542,6 +542,10 @@ export class ClaudeRunner implements AgentRunner {
       turnId: turn?.turnId,
       userMessageId: turn?.userMessageId,
     })
+    // With no model chosen, Claude Code says which one it picked.
+    if (message.type === 'system' && message.subtype === 'init' && !this.config?.model) {
+      this.listeners.onDefaultModel?.(message.model)
+    }
     if (isToolResult(message)) this.unconsumedSteers = 0
     // The shortened conversation now has an answer: a restart resumes all of it.
     if (message.type === 'assistant' && !message.error) this.resumeAt = undefined

@@ -211,12 +211,15 @@ export const useSidebarView = create<{
   show: ShowWorkspaces
   /** A repository id, or null for all projects. */
   project: string | null
+  /** The Groups layout's Other projects (the ungrouped ones) is closed. */
+  otherCollapsed: boolean
   set: (
     view: Partial<{
       groupBy: GroupBy
       sortBy: SortBy
       show: ShowWorkspaces
       project: string | null
+      otherCollapsed: boolean
     }>,
   ) => void
 }>()(
@@ -226,6 +229,7 @@ export const useSidebarView = create<{
       sortBy: 'updated',
       show: 'active',
       project: null,
+      otherCollapsed: false,
       set: (view) => set(view),
     }),
     { name: 'batonstand.sidebar-view', version: 1 },

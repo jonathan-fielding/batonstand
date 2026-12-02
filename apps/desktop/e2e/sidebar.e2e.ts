@@ -213,11 +213,23 @@ describe('the sidebar, end to end in the packaged app', () => {
     expect(await group.locator('li[data-workspace]').count()).toBe(5)
     await sidebarShot('sidebar-groups')
 
-    // And out again from its menu.
+    // Out again by dragging it onto Other projects, even closed.
+    const other = page.getByRole('region', { name: 'Other projects' })
+    await other.getByRole('button', { name: 'Other projects' }).click()
+    await page.locator('li[data-repo="web"]').dragTo(other)
+    await expect.poll(() => group.locator('li[data-repo="web"]').count()).toBe(0)
+    await other.getByRole('button', { name: 'Other projects' }).click()
+    const ungrouped = page.getByRole('list', { name: 'Ungrouped repositories' })
+    await expect.poll(() => ungrouped.locator('li[data-repo="web"]').count()).toBe(1)
+
+    // And in and out from its menu.
+    await page.locator('li[data-repo="web"] > div').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Move to group' }).click()
+    await page.getByRole('menuitem', { name: /Work/ }).click()
+    await expect.poll(() => group.locator('li[data-repo="web"]').count()).toBe(1)
     await page.locator('li[data-repo="web"] > div').click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Move to group' }).click()
     await page.getByRole('menuitem', { name: 'Remove from group' }).click()
-    const ungrouped = page.getByRole('list', { name: 'Ungrouped repositories' })
     await expect.poll(() => ungrouped.locator('li[data-repo="web"]').count()).toBe(1)
 
     // The other layout is as it was.

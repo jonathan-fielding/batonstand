@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1
+
+### Patch Changes
+
+- [#27](https://github.com/jonathan-fielding/batonstand/pull/27) [`4cdab8e`](https://github.com/jonathan-fielding/batonstand/commit/4cdab8e02b0c036a792661ef14dbb623b9b021c4) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - The model picker names the model Claude Code uses by default, such as "Default model (Opus 5.5)", once a chat has run with it.
+
+- [#28](https://github.com/jonathan-fielding/batonstand/pull/28) [`94ac135`](https://github.com/jonathan-fielding/batonstand/commit/94ac135722133785e38f81dfbee1518bc4fc7870) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Lay out the Groups sidebar more like Slack: each group opens and closes, and repositories in no group sit under their own Other projects section, which also opens and closes. Drag a repository onto Other projects to take it out of its group, or onto a group (even a closed one) to put it in. New groups are made with the + next to the filter button on the Projects heading.
+
 ## 0.4.0
 
 ### Minor Changes
