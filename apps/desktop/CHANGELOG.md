@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+### Minor Changes
+
+- [#24](https://github.com/jonathan-fielding/batonstand/pull/24) [`a5f3887`](https://github.com/jonathan-fielding/batonstand/commit/a5f3887c88e776aab7ad14f5a6622319b45c9d85) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Batonstand now runs on Apple Silicon Macs only: releases no longer include an Intel build.
+
 ## 0.3.2
 
 ### Patch Changes
