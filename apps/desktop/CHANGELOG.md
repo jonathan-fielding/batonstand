@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2
+
+### Patch Changes
+
+- [#22](https://github.com/jonathan-fielding/batonstand/pull/22) [`557d6f8`](https://github.com/jonathan-fielding/batonstand/commit/557d6f80a6e13a3afdf6cef3c55251cd37b1156e) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Make the Groups sidebar clearer: group names are larger and darker, repositories have more room and a bolder name, and each repository's workspaces are indented under it with a line down the side.
+
 ## [0.3.1](https://github.com/jonathan-fielding/batonstand/compare/v0.3.0...v0.3.1) (2026-12-02)
 
 ### Bug Fixes
