@@ -258,24 +258,33 @@ export function WorkspaceView({ workspace, repos }: { workspace: Workspace; repo
   const log = useWorkspaceLog(workspace, shownLog)
   const { run } = useSetupActions()
 
+  const title = (
+    <>
+      <h1 className={`truncate ${PAGE_TITLE}`}>{workspace.name}</h1>
+      <p className="truncate text-sm text-fg-muted" title={workspace.directoryPath}>
+        {workspace.checkouts.some((checkout) => checkout.folder)
+          ? `${workspace.branch} in ${workspace.checkouts.map((c) => c.folder).join(', ')}`
+          : `${workspace.branch} from ${workspace.targetBranch}`}
+      </p>
+    </>
+  )
+
   return (
     <section
       aria-label={`Workspace ${workspace.name}`}
       className="flex min-h-0 flex-1 flex-col gap-3 px-6 pb-6"
     >
-      <header className="flex flex-col gap-2">
-        <div className="flex items-start gap-3">
-          <div className="min-w-0 flex-1">
-            <h1 className={`truncate ${PAGE_TITLE}`}>{workspace.name}</h1>
-            <p className="truncate text-sm text-fg-muted" title={workspace.directoryPath}>
-              {workspace.checkouts.some((checkout) => checkout.folder)
-                ? `${workspace.branch} in ${workspace.checkouts.map((c) => c.folder).join(', ')}`
-                : `${workspace.branch} from ${workspace.targetBranch}`}
-            </p>
-          </div>
-          {!archived && <OpenInButton workspaceId={workspace.id} />}
-        </div>
-        {!archived && <WorkspaceGitActions workspace={workspace} repos={repos} />}
+      <header>
+        {archived ? (
+          title
+        ) : (
+          <WorkspaceGitActions
+            workspace={workspace}
+            repos={repos}
+            lead={title}
+            trailing={<OpenInButton workspaceId={workspace.id} />}
+          />
+        )}
       </header>
 
       {/* Shown for an archived workspace; the chat's card says the rest. Always there for
