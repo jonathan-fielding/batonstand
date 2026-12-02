@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0
+
+### Minor Changes
+
+- [#44](https://github.com/jonathan-fielding/batonstand/pull/44) [`2422b3c`](https://github.com/jonathan-fielding/batonstand/commit/2422b3c26a08bfe753ef4644dbb0cd487835df5e) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Settings → Appearance lists every theme, light ones first, and choosing one is all it takes: the app goes light or dark to suit it.
+
 ## 0.7.0
 
 ### Minor Changes
