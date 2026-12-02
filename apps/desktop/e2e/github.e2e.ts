@@ -204,7 +204,7 @@ describe('GitHub sign-in, end to end in the packaged app', () => {
     await checks.click()
     expect(
       await page
-        .getByRole('list', { name: 'Checks' })
+        .getByRole('menu', { name: 'Checks' })
         .locator('[data-check-state]')
         .evaluateAll((items) => items.map((item) => item.getAttribute('data-check-state'))),
     ).toEqual(['failure'])

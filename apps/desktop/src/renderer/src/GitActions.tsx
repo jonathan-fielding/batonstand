@@ -65,32 +65,35 @@ const CHECK_ICONS = {
   neutral: { Icon: CircleMinus, className: 'text-fg-muted', label: 'Neutral' },
 } as const
 
-/** The pull request's checks, failed ones first, each linking to its details. */
-function ChecksList({ checks }: { checks: PullRequestCheck[] }) {
+/** The pull request's checks, failed ones first, each opening its details: over the page. */
+function ChecksMenu({ checks }: { checks: PullRequestCheck[] }) {
   const order = ['failure', 'pending', 'success', 'neutral', 'skipped']
   const sorted = [...checks].sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state))
   return (
-    <ul
-      aria-label="Checks"
-      className="max-h-64 w-96 self-start overflow-y-auto rounded-md border border-border bg-bg-elevated p-1 text-sm"
-    >
-      {sorted.map((check) => {
-        const { Icon, className, label } = CHECK_ICONS[check.state]
-        return (
-          <li key={`${check.name}:${check.url}`} data-check-state={check.state}>
-            <button
-              type="button"
+    <DropdownMenu.Portal>
+      <DropdownMenu.Content
+        aria-label="Checks"
+        align="start"
+        sideOffset={4}
+        className="z-50 max-h-[min(16rem,var(--radix-dropdown-menu-content-available-height))] w-96 overflow-y-auto rounded-md border border-border bg-bg-elevated p-1 text-fg shadow-lg"
+      >
+        {sorted.map((check) => {
+          const { Icon, className, label } = CHECK_ICONS[check.state]
+          return (
+            <DropdownMenu.Item
+              key={`${check.name}:${check.url}`}
+              data-check-state={check.state}
               disabled={!check.url}
-              onClick={() => check.url && window.open(check.url)}
-              className="flex w-full items-center gap-2 rounded px-1.5 py-1 text-left enabled:hover:bg-fg/5"
+              onSelect={() => check.url && window.open(check.url)}
+              className={MENU_ITEM}
             >
               <Icon className={`size-3.5 shrink-0 ${className}`} aria-label={label} />
               <span className="truncate">{check.name}</span>
-            </button>
-          </li>
-        )
-      })}
-    </ul>
+            </DropdownMenu.Item>
+          )
+        })}
+      </DropdownMenu.Content>
+    </DropdownMenu.Portal>
   )
 }
 
@@ -120,17 +123,7 @@ function badgeStatus(pr: PullRequest): { text: string; className: string; Icon?:
 }
 
 /** The linked pull request: its number and title open it; its checks open their list. */
-function PullRequestBadge({
-  pr,
-  showingChecks,
-  onToggleChecks,
-  onUnlink,
-}: {
-  pr: PullRequest
-  showingChecks: boolean
-  onToggleChecks: () => void
-  onUnlink: () => void
-}) {
+function PullRequestBadge({ pr, onUnlink }: { pr: PullRequest; onUnlink: () => void }) {
   const status = badgeStatus(pr)
   const listable = pr.state === 'open' && (pr.status?.checks.length ?? 0) > 0
   const Icon = status.Icon
@@ -158,17 +151,17 @@ function PullRequestBadge({
         {pr.title && <span className="truncate text-fg-muted">{pr.title}</span>}
       </button>
       {listable ? (
-        <button
-          type="button"
-          data-testid="pull-request-checks"
-          aria-label={`Checks: ${status.text}`}
-          aria-expanded={showingChecks}
-          title="Show the checks"
-          onClick={onToggleChecks}
-          className="flex shrink-0 items-center gap-1 border-l border-border px-2 py-1 text-sm whitespace-nowrap hover:bg-fg/5"
-        >
-          {statusContent}
-        </button>
+        <DropdownMenu.Root modal={false}>
+          <DropdownMenu.Trigger
+            data-testid="pull-request-checks"
+            aria-label={`Checks: ${status.text}`}
+            title="Show the checks"
+            className="flex shrink-0 items-center gap-1 border-l border-border px-2 py-1 text-sm whitespace-nowrap hover:bg-fg/5"
+          >
+            {statusContent}
+          </DropdownMenu.Trigger>
+          <ChecksMenu checks={pr.status?.checks ?? []} />
+        </DropdownMenu.Root>
       ) : (
         <span
           data-testid="pull-request-checks"
@@ -320,7 +313,6 @@ function GitActions({
   const action = useAgentAction(workspace.id)
   const { link, unlink, markReady } = usePullRequestLinks(workspace.id)
   const [linking, setLinking] = useState(false)
-  const [showChecks, setShowChecks] = useState(false)
   const [url, setUrl] = useState('')
   const mergeActions = useMergeActions()
   const open = shown?.state === 'open'
@@ -338,7 +330,6 @@ function GitActions({
     onGitHub,
     autoMergeAllowed: options.data?.autoMergeAllowed,
   })
-  const checks = shown?.state === 'open' ? (shown.status?.checks ?? []) : []
   const shortcut = useShortcuts()
 
   /** From the menu, about the whole workspace; from a button, about this line's repository. */
@@ -434,14 +425,7 @@ function GitActions({
         {(shown || creates || state.label) && (
           // The pull request's title gives way before the buttons move to a line of their own.
           <span className="flex min-w-0 flex-[1_1_16rem] items-center gap-2">
-            {shown && (
-              <PullRequestBadge
-                pr={shown}
-                showingChecks={showChecks}
-                onToggleChecks={() => setShowChecks(!showChecks)}
-                onUnlink={() => unlink.mutate(shown.id)}
-              />
-            )}
+            {shown && <PullRequestBadge pr={shown} onUnlink={() => unlink.mutate(shown.id)} />}
             {creates && (
               <CreatePullRequestButton
                 disabled={busy || state.button?.action !== 'createPullRequest'}
@@ -527,7 +511,6 @@ function GitActions({
           <Link2 className="size-4" aria-hidden />
         </button>
       </div>
-      {showChecks && checks.length > 0 && <ChecksList checks={checks} />}
       {linking && (
         <form
           className="flex items-center gap-2"
