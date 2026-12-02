@@ -70,6 +70,8 @@ export interface RunnerFactoryOptions {
   userMcpServers?: (repoId: string) => Promise<Record<string, RemoteMcpServer>>
   /** The tools extensions give a repository's chats, read when a runner starts. */
   extensionTools?: (repoId: string) => Promise<OfferedTools[]>
+  /** The variables from Settings → Environment for a repository's chats, read when a runner starts. */
+  environment?: (repoId: string) => Record<string, string>
   /** The control tools, given to chats while "Allow agents to edit workspaces" is on. */
   controlTools?: () => ControlToolHandlers | undefined
 }
@@ -184,6 +186,7 @@ export function claudeRunnerFactory({
   browser: browserTools,
   userMcpServers,
   extensionTools,
+  environment,
 }: RunnerFactoryOptions): RunnerFactory {
   const rateLimit = createRateLimiter()
   const recorded = testRecording && {
@@ -194,7 +197,11 @@ export function claudeRunnerFactory({
   return async ({ session, workspace, repo, resume, askBeforeWeb }, listeners) => {
     // After a rewind, the conversation carries on from an earlier point, or starts afresh.
     const harnessSession = resume ? resume.sessionId : (session.harnessSessionId ?? undefined)
-    const base = { ...(await loginShellEnv()), ...workspaceEnv(repo, workspace) }
+    const base = {
+      ...(await loginShellEnv()),
+      ...environment?.(repo.id),
+      ...workspaceEnv(repo, workspace),
+    }
     const env: Record<string, string> = githubEnv ? await githubEnv.forProcess(base) : base
     const log = agentLog?.child(`claude:${session.id.slice(0, 8)}`)
     const apiKey = await addApiKey(env, secrets, log)

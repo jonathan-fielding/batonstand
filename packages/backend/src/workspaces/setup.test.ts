@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { ENVIRONMENT_SETTING } from '@batonstand/protocol'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Database, openDatabase } from '../db/index.ts'
 import { inspectRepository } from '../git/repository.ts'
@@ -66,6 +67,22 @@ describe('setup script', () => {
     expect(log).toContain('to stderr')
     expect(log).toContain('no stdin')
     expect(log).toContain('Setup finished.')
+  })
+
+  it('passes the variables from Settings → Environment, but not over the ones Batonstand sets', async () => {
+    await db.write('setSetting', {
+      key: ENVIRONMENT_SETTING,
+      value: { FROM_SETTINGS: 'yes', BATONSTAND_WORKSPACE_NAME: 'hijacked' },
+    })
+    try {
+      const { initialized } = await workspaceWithScript(
+        'echo "settings=$FROM_SETTINGS name=$BATONSTAND_WORKSPACE_NAME"',
+      )
+      const done = await initialized
+      expect(logOf(done)).toContain(`settings=yes name=${done.name}`)
+    } finally {
+      await db.write('setSetting', { key: ENVIRONMENT_SETTING, value: {} })
+    }
   })
 
   it('leaves a failing script’s workspace failed, with the log kept', async () => {

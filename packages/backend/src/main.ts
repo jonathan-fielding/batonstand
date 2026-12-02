@@ -19,6 +19,7 @@ import { pruneCheckpoints } from './checkpoints/prune.ts'
 import { turnCheckpointer } from './checkpoints/turns.ts'
 import { openDatabase } from './db/index.ts'
 import { createDiffService } from './diff/service.ts'
+import { environmentFor } from './environment.ts'
 import type { ExtensionManager } from './extensions/manager.ts'
 import { createGitHubProcessEnv } from './github/process-env.ts'
 import type { PullRequestService } from './github/pull-requests.ts'
@@ -126,6 +127,7 @@ const workspaceShellEnv = async () => githubEnv.forProcess(await loginShellEnv()
 // Secrets live in main and are reachable once it connects; runners only start after that.
 let secrets: Secrets | undefined
 const agentOptions = {
+  environment: (repoId: string) => environmentFor(db, repoId),
   agentLog,
   toolApprovals: () => db.reads.getSetting(CLAUDE_TOOL_APPROVALS_SETTING)?.value === true,
   secrets: { get: async (key: string) => secrets?.get(key) },

@@ -4,6 +4,7 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Database } from '../db/index.ts'
+import { environmentFor } from '../environment.ts'
 import { checkoutsOf } from './checkouts.ts'
 import { type Env, loginShellEnv } from './shell-env.ts'
 
@@ -119,7 +120,10 @@ export function scriptSteps(
         script: repo[key]?.trim() ?? '',
         cwd: path,
         // What the repository's script expects in a workspace of its own.
-        env: workspaceEnv(repo, { ...workspace, directoryPath: path, targetBranch }),
+        env: {
+          ...environmentFor(db, repo.id),
+          ...workspaceEnv(repo, { ...workspace, directoryPath: path, targetBranch }),
+        },
       }))
     : []
   return [
@@ -128,7 +132,7 @@ export function scriptSteps(
       folder: '',
       script: repo[key]?.trim() ?? '',
       cwd: workspace.directoryPath,
-      env: workspaceEnv(repo, workspace),
+      env: { ...environmentFor(db, repo.id), ...workspaceEnv(repo, workspace) },
     },
   ].filter((step) => step.script)
 }

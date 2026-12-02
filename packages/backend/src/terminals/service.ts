@@ -16,6 +16,7 @@ import headless from '@xterm/headless'
 import pty from 'node-pty'
 import type { Database } from '../db/index.ts'
 import { PORTS_EACH } from '../db/writes.ts'
+import { environmentFor } from '../environment.ts'
 import type { GitHubProcessEnv } from '../github/process-env.ts'
 import { workspaceEnv } from '../workspaces/setup.ts'
 import { loginShellEnv } from '../workspaces/shell-env.ts'
@@ -226,7 +227,10 @@ export function createTerminalService({
     const shell = env.SHELL || '/bin/zsh'
     const nonce = randomUUID()
     const base = githubEnv ? githubEnv.forProcessNow(env) : env
-    const shellEnv = terminalEnv(base, workspaceEnv(repo, workspace))
+    const shellEnv = terminalEnv(base, {
+      ...environmentFor(db, repo.id),
+      ...workspaceEnv(repo, workspace),
+    })
     if (basename(shell) === 'zsh') {
       if (env.ZDOTDIR !== undefined) shellEnv.BATONSTAND_USER_ZDOTDIR = env.ZDOTDIR
       shellEnv.ZDOTDIR = integration
@@ -405,7 +409,7 @@ export function createTerminalService({
       terminal,
       action.command,
       workspace.directoryPath,
-      terminalEnv(base, workspaceEnv(latest, workspace)),
+      terminalEnv(base, { ...environmentFor(db, latest.id), ...workspaceEnv(latest, workspace) }),
     )
     return toTab(row)
   }

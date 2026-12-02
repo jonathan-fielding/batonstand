@@ -17,6 +17,7 @@ import {
   DEFAULT_SOUND,
   DELETE_BRANCH_SETTING,
   DIFF_COMMENTS_TOOL_SETTING,
+  ENVIRONMENT_SETTING,
   FOLLOW_UP_SETTING,
   GENERAL_PROMPT_SETTING,
   GITHUB_APP_SLUG_SETTING,
@@ -36,6 +37,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Bell,
   Bot,
+  Braces,
   GitBranch,
   GitPullRequest,
   Keyboard,
@@ -48,6 +50,7 @@ import {
 import { type ReactNode, useState } from 'react'
 import { AppearancePage } from './AppearanceSettings.tsx'
 import { useArtifactsEnabled } from './artifacts.ts'
+import { EnvironmentEditor } from './EnvironmentEditor.tsx'
 import { useGitHubAccess, useGitHubActions, useGitHubStatus } from './github.ts'
 import { McpSettingsPage } from './McpSettings.tsx'
 import { PluginsPage } from './PluginsSettings.tsx'
@@ -128,6 +131,14 @@ const GROUPS = [
         description: 'How Claude Code runs in your workspaces.',
         keywords:
           'sign in tool approvals api key review comments edit workspaces review model preferences',
+      },
+      {
+        id: 'environment',
+        icon: Braces,
+        title: 'Environment',
+        description:
+          'Variables passed to agents, terminals and scripts in every repository. They reach chats, terminals and scripts started after you save.',
+        keywords: 'environment variables env vars api key path token',
       },
       {
         id: 'mcp',
@@ -944,6 +955,7 @@ export function SettingsView({ page }: { page: PageId }) {
           {page === 'git' && <GitPage />}
           {page === 'github' && <GitHubPage />}
           {page === 'shortcuts' && <ShortcutsPage />}
+          {page === 'environment' && <EnvironmentEditor settingKey={ENVIRONMENT_SETTING} />}
           {page === 'mcp' && <McpSettingsPage />}
           {page === 'artifacts' && <ArtifactsSettingsPage />}
         </div>
