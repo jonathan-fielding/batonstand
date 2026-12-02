@@ -54,7 +54,7 @@ function Toast({ notice, onClose }: { notice: Notice; onClose: () => void }) {
   )
 }
 
-/** The backend's notices (archived on merge, say), bottom right. */
+/** The backend's notices (archived on merge, say), in the corner `App` puts them in. */
 export function Toasts() {
   const [notices, setNotices] = useState<Notice[]>([])
   const queryClient = useQueryClient()
@@ -77,11 +77,7 @@ export function Toasts() {
   )
   if (notices.length === 0) return null
   return (
-    <ol
-      aria-label="Notifications"
-      aria-live="polite"
-      className="fixed right-4 bottom-4 z-50 flex w-96 flex-col gap-2"
-    >
+    <ol aria-label="Notifications" aria-live="polite" className="flex flex-col gap-2">
       {notices.map((notice) => (
         <Toast
           key={notice.id}

@@ -18,6 +18,7 @@ export type Selection =
         | 'git'
         | 'github'
         | 'shortcuts'
+        | 'updates'
         | 'artifacts'
         | 'mcp'
         | 'environment'

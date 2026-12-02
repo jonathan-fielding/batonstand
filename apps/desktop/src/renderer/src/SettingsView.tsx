@@ -5,6 +5,7 @@ import {
   ARCHIVE_ON_MERGE_SETTING,
   ARTIFACTS_ENABLED_SETTING,
   ARTIFACTS_TAB_SETTING,
+  AUTO_DOWNLOAD_SETTING,
   AUTO_RENAME_SETTING,
   BRANCH_PREFIX_SETTING,
   BRANCH_RENAME_PROMPT_SETTING,
@@ -30,7 +31,10 @@ import {
   REVIEW_MODEL_SETTING,
   REVIEW_PREFERENCES_SETTING,
   type SecretStatus,
+  SKIPPED_VERSION_SETTING,
   SOUND_SETTING,
+  UPDATE_CHANNEL_SETTING,
+  UPDATE_CHECKS_SETTING,
   unwrap,
 } from '@batonstand/protocol'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -45,6 +49,7 @@ import {
   Palette,
   Plug,
   Puzzle,
+  RefreshCw,
   Shapes,
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
@@ -59,6 +64,7 @@ import { useSelection } from './selection.ts'
 import { useSetSetting, useSetting } from './settings.ts'
 import { TemplateLibrary } from './TemplateLibrary.tsx'
 import { BUTTON, PAGE_TITLE, Switch } from './ui.tsx'
+import { describeUpdateStatus, useUpdatePreferences, useUpdateStatus } from './updates.ts'
 
 /** Settings pages, by group. Only what exists so far. */
 const GROUPS = [
@@ -106,6 +112,13 @@ const GROUPS = [
         title: 'Keyboard shortcuts',
         description: 'The keys for what you do most. Click one to change it.',
         keywords: 'keys bindings hotkeys',
+      },
+      {
+        id: 'updates',
+        icon: RefreshCw,
+        title: 'Updates',
+        description: 'New versions of Batonstand, from its releases on GitHub.',
+        keywords: 'update upgrade version release beta channel download check skip',
       },
     ],
   },
@@ -889,6 +902,74 @@ function GitHubAccess() {
   )
 }
 
+/** General → Updates: how Batonstand looks for and gets new versions of itself. */
+function UpdatesPage() {
+  const status = useUpdateStatus()
+  const preferences = useUpdatePreferences()
+  const setChannel = useSetSetting(UPDATE_CHANNEL_SETTING)
+  const setSkipped = useSetSetting(SKIPPED_VERSION_SETTING)
+  const busy =
+    status?.state === 'checking' || status?.state === 'downloading' || status?.state === 'ready'
+  return (
+    <>
+      <Row title="Status" description={describeUpdateStatus(status)}>
+        <button
+          type="button"
+          className={BUTTON}
+          disabled={busy}
+          onClick={() => window.api.updates.check()}
+        >
+          Check Now
+        </button>
+      </Row>
+      <Row
+        title="Check for updates automatically"
+        description="Look for a new version when Batonstand starts and every six hours. Only GitHub is asked, without signing in, and all it’s told is the version you have."
+      >
+        <Toggle
+          settingKey={UPDATE_CHECKS_SETTING}
+          label="Check for updates automatically"
+          fallback={true}
+        />
+      </Row>
+      <Row
+        title="Download updates automatically"
+        description="Download a new version as soon as it’s found, ready to install when Batonstand restarts. Otherwise you’re asked first."
+      >
+        <Toggle
+          settingKey={AUTO_DOWNLOAD_SETTING}
+          label="Download updates automatically"
+          fallback={true}
+        />
+      </Row>
+      <Row
+        title="Update channel"
+        description="Beta also offers pre-releases: new things sooner, with more rough edges."
+      >
+        <select
+          aria-label="Update channel"
+          value={preferences?.channel ?? 'stable'}
+          onChange={(event) => setChannel.mutate(event.target.value)}
+          className="rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm"
+        >
+          <option value="stable">Stable</option>
+          <option value="beta">Beta</option>
+        </select>
+      </Row>
+      {preferences?.skipped && (
+        <Row
+          title="Skipped version"
+          description={`Batonstand ${preferences.skipped} isn’t offered unless you check by hand.`}
+        >
+          <button type="button" className={BUTTON} onClick={() => setSkipped.mutate(null)}>
+            Offer It Again
+          </button>
+        </Row>
+      )}
+    </>
+  )
+}
+
 /** General → Chat: what a message sent while the agent works does. */
 function ChatPage() {
   const value = useSetting(FOLLOW_UP_SETTING).data
@@ -955,6 +1036,7 @@ export function SettingsView({ page }: { page: PageId }) {
           {page === 'git' && <GitPage />}
           {page === 'github' && <GitHubPage />}
           {page === 'shortcuts' && <ShortcutsPage />}
+          {page === 'updates' && <UpdatesPage />}
           {page === 'environment' && <EnvironmentEditor settingKey={ENVIRONMENT_SETTING} />}
           {page === 'mcp' && <McpSettingsPage />}
           {page === 'artifacts' && <ArtifactsSettingsPage />}

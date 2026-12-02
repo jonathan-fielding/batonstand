@@ -34,7 +34,9 @@ import { TerminalPanel } from './TerminalPanel.tsx'
 import { Toasts } from './Toasts.tsx'
 import { useTerminalSelection } from './terminals.ts'
 import { useAppliedTheme } from './themes.ts'
+import { UpdateBanner } from './UpdateBanner.tsx'
 import { PRIMARY } from './ui.tsx'
+import { useSyncUpdatePreferences } from './updates.ts'
 import { useBackendStatus } from './useBackendStatus.ts'
 import { WorkspaceView } from './WorkspaceView.tsx'
 import { shownWorkspaceIds, workspaceFor } from './workspace-keys.ts'
@@ -290,6 +292,7 @@ export function App() {
     noRightPanel,
   )
   useSyncShortcuts()
+  useSyncUpdatePreferences()
   const shortcut = useShortcuts()
   // A clicked notification opens its chat.
   useEffect(
@@ -400,7 +403,11 @@ export function App() {
             />
             <ArchiveFlows />
             <ExtensionDialogs />
-            <Toasts />
+            {/* Bottom right: the backend's notices, then the app's update. */}
+            <div className="fixed right-4 bottom-4 z-50 flex w-96 flex-col gap-2">
+              <Toasts />
+              <UpdateBanner />
+            </div>
           </>
         }
         rightPanel={
