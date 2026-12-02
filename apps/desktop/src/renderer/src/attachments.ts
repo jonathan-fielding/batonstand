@@ -48,6 +48,37 @@ export function useAttachmentImage(workspaceId: string | null, path: string) {
   })
 }
 
+/**
+ * The file a message's picture names: a path, or a `file:` address. Null for the web, which the
+ * app doesn't reach.
+ */
+export function imagePath(src: string): string | null {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(src) && !/^file:/i.test(src)) return null
+  const path = src.replace(/^file:\/\/(localhost)?/i, '').replace(/[?#].*$/, '')
+  try {
+    return decodeURIComponent(path) || null
+  } catch {
+    return path || null
+  }
+}
+
+/** A picture a message shows, from the workspace, as a data URL; null if it can't be shown. */
+export function useMessageImage(workspaceId: string, src: string) {
+  const path = imagePath(src)
+  return useQuery({
+    queryKey: ['message-image', workspaceId, path],
+    enabled: path !== null,
+    // An agent may save over a screenshot it showed before.
+    staleTime: 30_000,
+    queryFn: async () => {
+      const { image } = unwrap(
+        await window.api.invoke('files.image', { workspaceId, path: path ?? '' }),
+      )
+      return image && `data:${image.type};base64,${image.data}`
+    },
+  })
+}
+
 /** Once, at the start: old copies of files that will never be sent are deleted. */
 export function usePruneAttachments() {
   useQuery({

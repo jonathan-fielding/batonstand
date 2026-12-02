@@ -3,6 +3,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { ScrollText, TriangleAlert, X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { ArtifactTab } from './ArtifactViews.tsx'
+import { WorkspaceImages } from './AttachmentChips.tsx'
 import { useArchiveRequests } from './archive-requests.ts'
 import { useArtifact, useArtifactsEnabled } from './artifacts.ts'
 import { ChatTabs } from './ChatTabs.tsx'
@@ -415,7 +416,9 @@ export function WorkspaceView({ workspace, repos }: { workspace: Workspace; repo
         </div>
       )}
       {tab === 'terminal' ? null : tab === 'chat' ? (
-        <ChatView workspace={workspace} hasSetup={hasSetup} onFork={actions.fork} />
+        <WorkspaceImages workspaceId={workspace.id}>
+          <ChatView workspace={workspace} hasSetup={hasSetup} onFork={actions.fork} />
+        </WorkspaceImages>
       ) : tab === 'diff' && file !== undefined ? (
         <DiffTab workspace={workspace} path={file} />
       ) : tab === 'file' && view ? (

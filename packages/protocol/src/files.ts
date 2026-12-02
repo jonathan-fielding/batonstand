@@ -71,4 +71,19 @@ export const fileCommands = {
       size: z.int().nonnegative(),
     }),
   },
+  /**
+   * A picture in the workspace, for one an agent's message shows: absolute, or relative to the
+   * workspace. Null when it isn't a picture that can be shown.
+   */
+  image: {
+    input: z.object({ workspaceId: z.string(), path: z.string().min(1).max(4096) }),
+    output: z.object({
+      image: z
+        .object({
+          type: z.enum(['image/png', 'image/jpeg', 'image/gif', 'image/webp']),
+          data: z.base64(),
+        })
+        .nullable(),
+    }),
+  },
 }

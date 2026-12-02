@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { countChanges, diffHunks } from './DiffView.tsx'
 import { TRANSCRIPT_FIXTURES } from './fixtures.ts'
 import { languageFor, languageForPath } from './highlight.ts'
+import { Markdown, MarkdownImages } from './Markdown.tsx'
 import { buildTranscript, resultText, type ToolCall } from './model.ts'
 import { formatDuration, Transcript } from './Transcript.tsx'
 import { genericDetail, humanToolName, parseAnswers, todoChange, toolView } from './tools.tsx'
@@ -449,5 +450,32 @@ describe('changed files', () => {
     expect(html).toContain('aria-label="Show 2 more changed files"')
     expect(html).not.toContain('title="c"')
     expect(html.replaceAll(/<[^>]+>/g, '')).toContain('+12 −5')
+  })
+})
+
+describe('pictures in Markdown', () => {
+  const render = (text: string, withApp = true) =>
+    renderToStaticMarkup(
+      withApp ? (
+        <MarkdownImages value={(src, alt) => <i data-src={src}>{alt}</i>}>
+          <Markdown text={text} />
+        </MarkdownImages>
+      ) : (
+        <Markdown text={text} />
+      ),
+    )
+
+  it('has the app show a path or file: address, which the page can’t load itself', () => {
+    expect(render('![Shot](/Users/me/work/.context/shot.png)')).toContain(
+      '<i data-src="/Users/me/work/.context/shot.png">Shot</i>',
+    )
+    expect(render('![Shot](file:///Users/me/shot.png)')).toContain(
+      'data-src="file:///Users/me/shot.png"',
+    )
+    expect(render('![Shot](/Users/me/shot.png)')).not.toContain('<img')
+  })
+
+  it('shows its description without the app', () => {
+    expect(render('![Shot](/Users/me/shot.png)', false)).toContain('>Shot</span>')
   })
 })

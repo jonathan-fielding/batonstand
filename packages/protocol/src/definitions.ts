@@ -644,6 +644,7 @@ export const commands = {
   'workspaces.openIn': defineCommand(openInCommands.open),
   'files.list': defineCommand(fileCommands.list),
   'files.read': defineCommand(fileCommands.read),
+  'files.image': defineCommand(fileCommands.image),
   /**
    * Runs the repository's run script or one of its actions in a workspace, in a terminal of its
    * own, stopping it first if it's running. In `nonconcurrent` run mode, the same action is
