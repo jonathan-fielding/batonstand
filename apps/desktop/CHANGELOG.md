@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0
+
+### Minor Changes
+
+- [#33](https://github.com/jonathan-fielding/batonstand/pull/33) [`2bce62d`](https://github.com/jonathan-fielding/batonstand/commit/2bce62d5beb3bcbabe5b5be344363221e3ef902f) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - The × on an open pull request in the git header closes it on GitHub, after asking first. On a merged or closed one it still only unlinks it.
+
+### Patch Changes
+
+- [#33](https://github.com/jonathan-fielding/batonstand/pull/33) [`2bce62d`](https://github.com/jonathan-fielding/batonstand/commit/2bce62d5beb3bcbabe5b5be344363221e3ef902f) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - The git header keeps one place for the pull request: Create PR (with a menu to make it a draft) until there is one, then the pull request with its checks. A linked pull request whose state hasn't loaded yet no longer offers Create PR beside it.
+
 ## 0.5.0
 
 ### Minor Changes
