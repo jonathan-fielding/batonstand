@@ -7,16 +7,43 @@ Batonstand is in early development and is for macOS. Download the latest signed 
 build, for Apple Silicon Macs, from the
 [Releases](https://github.com/jonathan-fielding/batonstand/releases) page.
 
+## Using it
+
+You need, on the Mac you run it on:
+
+- **Claude Code**, installed and signed in (run `claude` once in a terminal). Batonstand runs
+  your own copy and never ships one. If it isn't on your `PATH`, choose it in
+  **Settings → Advanced**.
+- **Git**. macOS asks to install the Command Line Tools the first time you use it.
+- Optionally a **GitHub** account, for pull requests and checks (**Settings → GitHub**).
+
+Add a repository from the sidebar, make a workspace (a git worktree on its own branch) and start
+a chat. Everything stays on your Mac, apart from what you send to GitHub and npm, and what
+Claude Code itself sends. There is no telemetry. New versions come from this repository's
+releases; **Settings → Updates** says when one is out.
+
 ## Development
 
-Requires Node 24.22.3 (the version bundled with Electron 45, see `.nvmrc`) and pnpm 12
-(pinned in `packageManager`).
+Requires macOS on Apple Silicon, Node 24.22.3 (the version bundled with Electron 45, see
+`.nvmrc`) and pnpm 12 (pinned in `packageManager`; `corepack enable` provides it).
 
 ```sh
-pnpm install
-pnpm check      # Biome lint + format check, typecheck (tsc -b), Vitest
+pnpm install    # also downloads Electron
+pnpm dev        # the app, with live reload. Its data is kept apart, in "Batonstand Dev"
+pnpm check      # Biome lint + format check, typecheck (tsc -b), Vitest, builds
 pnpm format     # apply Biome fixes
+pnpm test:e2e   # builds the app and drives it; opens windows (see CONTRIBUTING.md)
 ```
+
+The first `pnpm dev` or build downloads two small pinned tools (ripgrep and GitHub's `gh`),
+checks them against a SHA-256 and keeps them under `resources/`.
+
+[`CONTRIBUTING.md`](CONTRIBUTING.md) covers the workflow, tests and what a pull request needs.
+
+## Plugins
+
+Themes and extensions are npm packages people install from **Settings → Plugins**. To make one,
+read [`docs/writing-plugins.md`](docs/writing-plugins.md).
 
 ## Releasing
 
@@ -38,6 +65,7 @@ publishes the app.
 - `packages/agent-claude`, `packages/logger`: the Claude Code runner and logging
 - `themes/`: official themes people can install, published to npm (see `themes/README.md`)
 - `plugins/`: official plugins people can install, published to npm (see `plugins/README.md`)
+- `docs/`: guides, such as writing a plugin
 - `resources/`: bundled binaries (signed in CI)
 
 ## Licence
