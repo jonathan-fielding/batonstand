@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -152,6 +153,20 @@ describe('updater', () => {
 
     updates.install()
     expect(install).toHaveBeenCalledOnce()
+  })
+
+  it('clears what an earlier try left, with the host’s way of deleting', async () => {
+    publish(github, '0.5.0')
+    mkdirSync(join(dir, 'check-left/Batonstand.app/Contents/Resources'), { recursive: true })
+    writeFileSync(join(dir, 'check-left/Batonstand.app/Contents/Resources/app.asar'), 'asar')
+    const remove = vi.fn((path: string) => rm(path, { recursive: true, force: true }))
+    const updates = updater({ remove })
+    updates.configure(preferences())
+    await updates.check(false)
+
+    expect(updates.status).toMatchObject({ state: 'ready', release: { version: '0.5.0' } })
+    expect(remove).toHaveBeenCalledWith(join(dir, 'check-left'))
+    expect(readdirSync(dir)).toEqual([])
   })
 
   it('rejects a corrupted download, deletes it, and links to the release', async () => {

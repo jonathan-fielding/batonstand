@@ -80,6 +80,11 @@ export function UpdateBanner() {
     status.manual &&
     (status.state === 'up-to-date' || status.state === 'unavailable')
 
+  // Waved away until the status changes: trying again and failing again shows the card again.
+  useEffect(() => {
+    if (dismissed !== undefined && dismissed !== key) setDismissed(undefined)
+  }, [dismissed, key])
+
   // An answer to Check for Updates… goes by itself.
   useEffect(() => {
     if (!answer) return
