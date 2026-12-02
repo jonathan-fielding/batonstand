@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { mkdtemp, readdir, rm, stat } from 'node:fs/promises'
+import { mkdtemp, readdir, stat } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { dirname, join, resolve } from 'node:path'
@@ -21,6 +21,14 @@ import { createUpdater, type Updater } from './updater.ts'
  */
 
 const run = promisify(execFile)
+
+/**
+ * Deletes `path` and all in it. Not `fs.rm`: in Electron's main process `fs` treats `.asar` files
+ * as folders, so it can't delete the `app.asar` in a downloaded app and fails with ENOTEMPTY.
+ */
+async function removeAll(path: string): Promise<void> {
+  await run('/bin/rm', ['-rf', path])
+}
 
 /** The running app's bundle, `…/Batonstand.app`. */
 const runningBundle = () => resolve(app.getPath('exe'), '../../..')
@@ -85,7 +93,10 @@ async function verifyApp(zipPath: string, version: string): Promise<void> {
       throw new Error(`The download is version ${stdout.trim()}, not ${version}`)
     }
   } finally {
-    await rm(dir, { recursive: true, force: true })
+    // Left behind, it's deleted before the next download; it mustn't hide how the check went.
+    await removeAll(dir).catch((error: Error) => {
+      console.warn('[updates] couldn’t delete', dir, error.message)
+    })
   }
 }
 
@@ -148,6 +159,7 @@ export function startUpdater({
     version: app.getVersion(),
     arch: process.arch,
     dir: join(app.getPath('userData'), 'updates'),
+    remove: removeAll,
     unavailable: whyUnavailable,
     verify: verifyApp,
     stage: stageWithSquirrel,

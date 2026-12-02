@@ -57,6 +57,11 @@ export interface UpdaterOptions {
    * run from the disk image), or undefined when it can.
    */
   unavailable: () => Promise<string | undefined>
+  /**
+   * Deletes a file or folder and all in it. In Electron's main process `fs` treats `.asar` files
+   * as folders, so `fs.rm` can't delete a downloaded app; the host passes one that can.
+   */
+  remove?: (path: string) => Promise<void>
   /** Checks the downloaded zip holds a properly signed app of `version`; throws if not. */
   verify: (zipPath: string, version: string) => Promise<void>
   /** Gives the checked zip to macOS's updater, which installs it on the next quit. */
@@ -71,6 +76,7 @@ export type Updater = ReturnType<typeof createUpdater>
 
 export function createUpdater(options: UpdaterOptions) {
   const fetchImpl = options.fetch ?? fetch
+  const remove = options.remove ?? ((path: string) => rm(path, { recursive: true, force: true }))
   const apiUrl = (options.apiUrl ?? 'https://api.github.com').replace(/\/$/, '')
   const repo = options.repo ?? RELEASES_REPO
   const headers = {
@@ -172,7 +178,7 @@ export function createUpdater(options: UpdaterOptions) {
   async function emptyDir(): Promise<void> {
     await mkdir(options.dir, { recursive: true })
     for (const name of await readdir(options.dir)) {
-      await rm(join(options.dir, name), { recursive: true, force: true })
+      await remove(join(options.dir, name))
     }
   }
 
