@@ -151,26 +151,33 @@ const LIGHT = { bg: '#ffffff', red: '#cc0000', keyword: '#d73a49' }
 const NORD = { bg: '#2e3440', red: '#bf616a', keyword: '#81a1c1' }
 
 describe('themes, end to end in the packaged app', () => {
-  it('chooses light or dark, and a theme for each', async () => {
+  it('chooses a theme, and goes light or dark to suit it', async () => {
     // Proof of there being no reload: this goes if the page does.
     await page.evaluate(() => Object.assign(window, { sameDocument: true }))
     await app.clickMenuItem('open-settings')
     await page.getByRole('button', { name: 'Appearance' }).click()
     const settings = page.getByRole('region', { name: 'Appearance' })
-    expect(await settings.getByRole('radio', { name: 'System' }).isChecked()).toBe(true)
-    await settings.getByText('Light', { exact: true }).click()
+    // The sidebar layout's two, and the seven built-in themes: no light/dark/system choice.
+    expect(await settings.getByRole('radio').count()).toBe(2 + 7)
+    expect(await settings.getByRole('radio', { name: 'System' }).count()).toBe(0)
+    expect(await settings.getByRole('img', { name: /^Hard to read/ }).count()).toBe(0)
+    // The three light themes first, then the four dark ones.
+    const labels = await settings
+      .getByRole('group', { name: 'Theme' })
+      .getByRole('radio')
+      .evaluateAll((radios) => radios.map((radio) => radio.getAttribute('aria-label')))
+    const light = ['Batonstand Light', 'Catppuccin Latte', 'Gruvbox Light']
+    expect(labels.slice(0, 3).sort()).toEqual(light)
+    expect(labels.slice(3)).not.toEqual(expect.arrayContaining(light))
+
+    await settings.locator('label', { hasText: 'Batonstand Light' }).click()
     await expect.poll(background).toBe(css(LIGHT.bg))
     await expect.poll(() => keyword('[data-testid="theme-preview"]')).toBe(css(LIGHT.keyword))
-    // Light/dark/system, the sidebar layout's two, and the seven built-in themes.
-    expect(await settings.getByRole('radio').count()).toBe(3 + 2 + 7)
-    expect(await settings.getByRole('img', { name: /^Hard to read/ }).count()).toBe(0)
     await shot('appearance-light')
 
-    // The dark theme is chosen while the app stays light, and shows once it's dark.
+    // One click on a dark theme makes the app dark in it.
     await settings.locator('label', { hasText: 'Nord' }).click()
     await expect.poll(() => settings.getByRole('radio', { name: 'Nord' }).isChecked()).toBe(true)
-    expect(await background()).toBe(css(LIGHT.bg))
-    await settings.getByText('Dark', { exact: true }).click()
     await expect.poll(background).toBe(css(NORD.bg))
     await expect.poll(() => keyword('[data-testid="theme-preview"]')).toBe(css(NORD.keyword))
     expect(await themeNow()).toBe('@batonstand/theme-nord/nord')

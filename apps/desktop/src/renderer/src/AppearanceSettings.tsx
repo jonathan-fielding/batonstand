@@ -1,15 +1,9 @@
-import { ANSI_COLORS, type Appearance, type AppearanceMode, type Theme } from '@batonstand/protocol'
+import { ANSI_COLORS, type Theme } from '@batonstand/protocol'
 import { CodeBlock } from '@batonstand/ui/transcript'
 import { Check, TriangleAlert } from 'lucide-react'
 import { useSetSetting } from './settings.ts'
 import { SIDEBAR_LAYOUT_SETTING, type SidebarLayout, useSidebarLayout } from './sidebar-data.ts'
 import { themeFor, useThemeChoice, useThemes } from './themes.ts'
-
-const MODES: [AppearanceMode, string][] = [
-  ['system', 'System'],
-  ['light', 'Light'],
-  ['dark', 'Dark'],
-]
 
 const SAMPLE = `// Counts the files a workspace changed.
 export function changed(files: Change[]): number {
@@ -35,7 +29,7 @@ function ThemeCard({
     >
       <input
         type="radio"
-        name={`${theme.appearance}-theme`}
+        name="theme"
         aria-label={theme.label}
         checked={chosen}
         onChange={onChoose}
@@ -77,11 +71,6 @@ function ThemeCard({
       </span>
     </label>
   )
-}
-
-const SECTIONS: Record<Appearance, [string, string]> = {
-  light: ['Light theme', 'Used while the app is light.'],
-  dark: ['Dark theme', 'Used while the app is dark.'],
 }
 
 const LAYOUTS: [SidebarLayout, string][] = [
@@ -129,62 +118,38 @@ export function AppearancePage() {
   const choice = useThemeChoice()
   const list = useThemes()
   const themes = list.data?.themes ?? []
+  const chosen = themeFor(themes, choice.appearance, choice.ids[choice.appearance])
+  // Light ones first, then dark.
+  const ordered = [
+    ...themes.filter((theme) => theme.appearance === 'light'),
+    ...themes.filter((theme) => theme.appearance === 'dark'),
+  ]
   return (
     <>
-      <div className="flex flex-wrap items-center gap-6 border-b border-border py-4">
-        <div className="min-w-48 flex-1">
-          <h3 className="text-sm font-medium">Theme</h3>
-          <p className="mt-1 text-sm text-fg-muted">Light, dark, or whichever macOS is set to.</p>
-        </div>
-        <fieldset className="flex rounded-md border border-border p-0.5">
-          <legend className="sr-only">Light or dark</legend>
-          {MODES.map(([mode, name]) => (
-            <label
-              key={mode}
-              className="cursor-pointer rounded px-3 py-0.5 text-sm text-fg-muted has-checked:bg-accent/15 has-checked:text-fg has-focus-visible:outline-2 has-focus-visible:outline-accent"
-            >
-              <input
-                type="radio"
-                name="appearance-mode"
-                checked={choice.mode === mode}
-                onChange={() => choice.setMode(mode)}
-                className="sr-only"
+      <SidebarLayoutChoice />
+      <div className="border-b border-border py-4">
+        <fieldset>
+          <legend className="text-sm font-medium">Theme</legend>
+          <p className="mt-1 text-sm text-fg-muted">
+            The app goes light or dark to suit the theme you choose.
+          </p>
+          {list.error && (
+            <p role="alert" className="mt-3 text-sm text-danger">
+              {list.error.message}
+            </p>
+          )}
+          <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3">
+            {ordered.map((theme) => (
+              <ThemeCard
+                key={theme.id}
+                theme={theme}
+                chosen={theme.id === chosen?.id}
+                onChoose={() => choice.choose(theme)}
               />
-              {name}
-            </label>
-          ))}
+            ))}
+          </div>
         </fieldset>
       </div>
-      <SidebarLayoutChoice />
-      {list.error && (
-        <p role="alert" className="py-4 text-sm text-danger">
-          {list.error.message}
-        </p>
-      )}
-      {(['light', 'dark'] as const).map((appearance) => {
-        const [title, description] = SECTIONS[appearance]
-        const chosen = themeFor(themes, appearance, choice.ids[appearance])
-        return (
-          <div key={appearance} className="border-b border-border py-4">
-            <fieldset>
-              <legend className="text-sm font-medium">{title}</legend>
-              <p className="mt-1 text-sm text-fg-muted">{description}</p>
-              <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3">
-                {themes
-                  .filter((theme) => theme.appearance === appearance)
-                  .map((theme) => (
-                    <ThemeCard
-                      key={theme.id}
-                      theme={theme}
-                      chosen={theme.id === chosen?.id}
-                      onChoose={() => choice.setTheme(appearance, theme.id)}
-                    />
-                  ))}
-              </div>
-            </fieldset>
-          </div>
-        )
-      })}
       <div className="py-4">
         <h3 className="text-sm font-medium">Preview</h3>
         <p className="mt-1 text-sm text-fg-muted">Code and the terminal’s colours, as now.</p>
