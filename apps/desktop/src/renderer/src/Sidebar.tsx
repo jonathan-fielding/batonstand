@@ -622,20 +622,22 @@ function RepoNode({
         </ContextMenu.Portal>
       </ContextMenu.Root>
       {/* Indented under the repository, with a line down its side, so the nesting shows. */}
-      <ul
-        aria-label={`Workspaces in ${repo.name}`}
-        className="mt-0.5 ml-4 flex flex-col gap-0.5 border-l border-border pl-1"
-      >
-        {workspaces.map((workspace) => (
-          <WorkspaceRow
-            key={workspace.id}
-            workspace={workspace}
-            sections={sections}
-            now={now}
-            placeable={false}
-          />
-        ))}
-      </ul>
+      {workspaces.length > 0 && (
+        <ul
+          aria-label={`Workspaces in ${repo.name}`}
+          className="mt-0.5 ml-4 flex flex-col gap-0.5 border-l border-border pl-1"
+        >
+          {workspaces.map((workspace) => (
+            <WorkspaceRow
+              key={workspace.id}
+              workspace={workspace}
+              sections={sections}
+              now={now}
+              placeable={false}
+            />
+          ))}
+        </ul>
+      )}
     </li>
   )
 }
@@ -729,7 +731,7 @@ function GroupsTree({
     <ul
       aria-label={label}
       // Indented under the header, so the nesting shows.
-      className={`flex flex-col gap-4 ${groups.length > 0 ? 'pl-3' : ''}`}
+      className={`flex flex-col gap-1.5 ${groups.length > 0 ? 'pl-3' : ''}`}
     >
       {list.map((repo) => (
         <RepoNode
