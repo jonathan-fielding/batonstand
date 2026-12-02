@@ -39,6 +39,18 @@ export const settings = sqliteTable('settings', {
   updatedAt: updatedAt(),
 })
 
+/** User-made sidebar groups of repositories and projects (the Groups layout). */
+export const sidebarGroups = sqliteTable('sidebar_groups', {
+  id: id(),
+  name: text('name').notNull(),
+  /** An emoji shown before the name. */
+  icon: text('icon'),
+  sortOrder: real('sort_order').notNull().default(0),
+  collapsed: integer('collapsed', { mode: 'boolean' }).notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+})
+
 export const repos = sqliteTable(
   'repos',
   {
@@ -82,6 +94,10 @@ export const repos = sqliteTable(
     fileIncludeGlobs: text('file_include_globs', { mode: 'json' }).$type<string[]>(),
     displayOrder: integer('display_order').notNull().default(0),
     hidden: integer('hidden', { mode: 'boolean' }).notNull().default(false),
+    /** The sidebar group it's in (Groups layout); null when ungrouped. */
+    groupId: text('group_id').references(() => sidebarGroups.id, { onDelete: 'set null' }),
+    /** Position within its group, or among the ungrouped; lower comes first. */
+    groupSortOrder: real('group_sort_order').notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

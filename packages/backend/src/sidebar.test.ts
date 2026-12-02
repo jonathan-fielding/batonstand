@@ -94,6 +94,35 @@ describe('sidebar data', () => {
     expect((await find(id))?.sectionId).toBeNull()
   })
 
+  it('groups and orders repositories; deleting a group ungroups them', async () => {
+    const repo = async () => (await commands['repos.list']({})).repos.find((r) => r.id === repoId)
+    expect(await repo()).toMatchObject({ groupId: null, groupSortOrder: 0 })
+
+    const { group } = await commands['groups.create']({ name: 'Work', icon: '💼' })
+    const { group: second } = await commands['groups.create']({ name: 'Side' })
+    expect(second.sortOrder).toBeGreaterThan(group.sortOrder)
+    await commands['repos.place']({ id: repoId, groupId: group.id, sortOrder: 3 })
+    expect(await repo()).toMatchObject({ groupId: group.id, groupSortOrder: 3 })
+    await commands['repos.place']({ id: repoId, sortOrder: 1.5 })
+    expect(await repo()).toMatchObject({ groupId: group.id, groupSortOrder: 1.5 })
+    await expect(
+      Promise.resolve(commands['repos.place']({ id: repoId, groupId: 'missing' })),
+    ).rejects.toThrow('group no longer exists')
+    await expect(
+      Promise.resolve(commands['repos.place']({ id: 'gone', groupId: null })),
+    ).rejects.toThrow('repository no longer exists')
+
+    await commands['groups.update']({ id: group.id, name: 'Client work', collapsed: true })
+    expect((await commands['groups.list']({})).groups[0]).toMatchObject({
+      name: 'Client work',
+      icon: '💼',
+      collapsed: true,
+    })
+    await commands['groups.delete']({ id: group.id })
+    expect((await commands['groups.list']({})).groups.map((g) => g.name)).toEqual(['Side'])
+    expect((await repo())?.groupId).toBeNull()
+  })
+
   it('keeps where the work stands: the user’s choice, or else worked out', async () => {
     const id = await workspace('standing')
     const status = async () => (await find(id))?.status

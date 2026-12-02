@@ -14,6 +14,7 @@ import {
   sessionEvents,
   sessions,
   settings,
+  sidebarGroups,
   sidebarSections,
   spotlights,
   terminals,
@@ -402,6 +403,48 @@ export const writeOps = {
   deleteSection(db: Db, { id }: { id: string }) {
     db.update(workspaces).set({ sectionId: null }).where(eq(workspaces.sectionId, id)).run()
     db.delete(sidebarSections).where(eq(sidebarSections.id, id)).run()
+    return {}
+  },
+
+  createGroup(
+    db: Db,
+    values: { name: string; icon?: string | null; sortOrder?: number; id?: string },
+  ) {
+    const [row] = db.insert(sidebarGroups).values(values).returning().all()
+    return row as typeof sidebarGroups.$inferSelect
+  },
+
+  updateGroup(
+    db: Db,
+    {
+      id,
+      ...values
+    }: { id: string } & Partial<
+      Pick<typeof sidebarGroups.$inferInsert, 'name' | 'icon' | 'sortOrder' | 'collapsed'>
+    >,
+  ) {
+    const [row] = db
+      .update(sidebarGroups)
+      .set(values)
+      .where(eq(sidebarGroups.id, id))
+      .returning()
+      .all()
+    return row as typeof sidebarGroups.$inferSelect | undefined
+  },
+
+  /** Deletes a group; its repositories become ungrouped. */
+  deleteGroup(db: Db, { id }: { id: string }) {
+    db.update(repos).set({ groupId: null }).where(eq(repos.groupId, id)).run()
+    db.delete(sidebarGroups).where(eq(sidebarGroups.id, id)).run()
+    return {}
+  },
+
+  /** Moves a repository or project into a sidebar group (null: ungrouped) and orders it there. */
+  placeRepo(
+    db: Db,
+    { id, ...values }: { id: string; groupId?: string | null; groupSortOrder?: number },
+  ) {
+    db.update(repos).set(values).where(eq(repos.id, id)).run()
     return {}
   },
 

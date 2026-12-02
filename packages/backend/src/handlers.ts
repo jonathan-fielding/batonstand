@@ -13,6 +13,7 @@ import {
   REVIEW_MODEL_SETTING,
   REVIEW_PREFERENCES_SETTING,
   type Repo,
+  type SidebarGroup,
   type SidebarSection,
   type Workspace,
 } from '@batonstand/protocol'
@@ -202,6 +203,8 @@ function toRepo(
     spotlightTesting,
     excludedMcpServers,
     excludedExtensions,
+    groupId,
+    groupSortOrder,
     createdAt,
   }: Omit<Repo, 'memberRepoIds'>,
   memberRepoIds: string[],
@@ -225,6 +228,8 @@ function toRepo(
     spotlightTesting,
     excludedMcpServers,
     excludedExtensions,
+    groupId,
+    groupSortOrder,
     createdAt,
   }
 }
@@ -307,6 +312,11 @@ function workspaceMapper(db: Database) {
 }
 
 function toSection(row: ReturnType<Database['reads']['listSections']>[number]): SidebarSection {
+  const { id, name, icon, sortOrder, collapsed } = row
+  return { id, name, icon, sortOrder, collapsed }
+}
+
+function toGroup(row: ReturnType<Database['reads']['listGroups']>[number]): SidebarGroup {
   const { id, name, icon, sortOrder, collapsed } = row
   return { id, name, icon, sortOrder, collapsed }
 }
@@ -769,6 +779,38 @@ export function createCommandHandlers({
     },
     'sections.delete': async ({ id }) => {
       await db.write('deleteSection', { id })
+      return {}
+    },
+    'repos.place': async ({ id, groupId, sortOrder }) => {
+      if (!db.reads.getRepo(id))
+        throw new ProtocolError('not_found', 'That repository no longer exists.')
+      if (groupId && !db.reads.listGroups().some((group) => group.id === groupId)) {
+        throw new ProtocolError('not_found', 'That group no longer exists.')
+      }
+      await db.write('placeRepo', {
+        id,
+        ...(groupId !== undefined && { groupId }),
+        ...(sortOrder !== undefined && { groupSortOrder: sortOrder }),
+      })
+      return {}
+    },
+    'groups.list': () => ({ groups: db.reads.listGroups().map(toGroup) }),
+    'groups.create': async ({ name, icon }) => {
+      const last = db.reads.listGroups().at(-1)
+      const group = await db.write('createGroup', {
+        name,
+        icon: icon ?? null,
+        sortOrder: (last?.sortOrder ?? 0) + 1,
+      })
+      return { group: toGroup(group) }
+    },
+    'groups.update': async ({ id, ...values }) => {
+      const group = await db.write('updateGroup', { id, ...values })
+      if (!group) throw new ProtocolError('not_found', 'That group no longer exists.')
+      return { group: toGroup(group) }
+    },
+    'groups.delete': async ({ id }) => {
+      await db.write('deleteGroup', { id })
       return {}
     },
     'workspaces.create': async ({ initialMessage, from, ...input }) => {

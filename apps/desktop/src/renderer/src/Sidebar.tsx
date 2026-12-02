@@ -1,4 +1,4 @@
-import type { Repo, SidebarSection, Workspace } from '@batonstand/protocol'
+import type { Repo, SidebarGroup, SidebarSection, Workspace } from '@batonstand/protocol'
 import * as ContextMenu from '@radix-ui/react-context-menu'
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import {
@@ -36,12 +36,14 @@ import {
   type GroupBy,
   type ShowWorkspaces,
   sortOrderFor,
+  useGroups,
   useSections,
   useSidebarActions,
+  useSidebarLayout,
   useSidebarUi,
   useSidebarView,
 } from './sidebar-data.ts'
-import { type RowStatus, rowStatus, splitIcon, timeAgo } from './sidebar-model.ts'
+import { groupRepos, type RowStatus, rowStatus, splitIcon, timeAgo } from './sidebar-model.ts'
 import { CONTEXT_ITEM, CONTEXT_MENU, WorkspaceStatusMenu } from './WorkspaceStatusMenu.tsx'
 import { RepoIcon, StatusIcon, useNow } from './workspace-bits.tsx'
 import type { useCreateWorkspace } from './workspaces.ts'
@@ -63,6 +65,8 @@ const EXTENSION_ICONS: Record<string, typeof Puzzle> = {
 
 /** The workspace id being dragged travels under this type. */
 const DRAG_TYPE = 'application/x-batonstand-workspace'
+/** And a repository's or project's id (Groups layout) under this one. */
+const REPO_DRAG_TYPE = 'application/x-batonstand-repo'
 
 const bySortOrder = (a: Workspace, b: Workspace) =>
   a.sortOrder - b.sortOrder || a.createdAt - b.createdAt
@@ -92,6 +96,7 @@ function WorkspaceRow({
   sections,
   now,
   onDropBefore,
+  placeable = true,
 }: {
   workspace: Workspace
   /** Shown when the grouping doesn't already name the repository. */
@@ -100,6 +105,8 @@ function WorkspaceRow({
   now: number
   /** Dropping another workspace on this row puts it before this one. */
   onDropBefore?: (id: string) => void
+  /** Can be pinned and moved into sections; not in the Groups layout, which shows neither. */
+  placeable?: boolean
 }) {
   const shortcut = useShortcuts()
   const status = rowStatus(workspace)
@@ -120,8 +127,9 @@ function WorkspaceRow({
       data-state={workspace.state}
       data-workspace={workspace.name}
       data-status={status}
-      draggable
+      draggable={placeable}
       onDragStart={(event) => {
+        if (!placeable) return
         event.dataTransfer.setData(DRAG_TYPE, workspace.id)
         event.dataTransfer.effectAllowed = 'move'
       }}
@@ -194,48 +202,52 @@ function WorkspaceRow({
               {archived ? 'Unarchive' : 'Archive'}
             </ContextMenu.Item>
             <ContextMenu.Separator className="my-1 h-px bg-border" />
-            <ContextMenu.Item
-              className={CONTEXT_ITEM}
-              onSelect={() => place.mutate({ id: workspace.id, pinned: !workspace.pinned })}
-            >
-              {workspace.pinned ? 'Unpin' : 'Pin'}
-            </ContextMenu.Item>
+            {placeable && (
+              <ContextMenu.Item
+                className={CONTEXT_ITEM}
+                onSelect={() => place.mutate({ id: workspace.id, pinned: !workspace.pinned })}
+              >
+                {workspace.pinned ? 'Unpin' : 'Pin'}
+              </ContextMenu.Item>
+            )}
             <WorkspaceStatusMenu workspace={workspace} />
-            <ContextMenu.Sub>
-              <ContextMenu.SubTrigger className={CONTEXT_ITEM}>
-                Move to section
-                <ChevronRight className="ml-auto size-3.5" aria-hidden />
-              </ContextMenu.SubTrigger>
-              <ContextMenu.Portal>
-                <ContextMenu.SubContent className={CONTEXT_MENU}>
-                  {sections.map((section) => (
+            {placeable && (
+              <ContextMenu.Sub>
+                <ContextMenu.SubTrigger className={CONTEXT_ITEM}>
+                  Move to section
+                  <ChevronRight className="ml-auto size-3.5" aria-hidden />
+                </ContextMenu.SubTrigger>
+                <ContextMenu.Portal>
+                  <ContextMenu.SubContent className={CONTEXT_MENU}>
+                    {sections.map((section) => (
+                      <ContextMenu.Item
+                        key={section.id}
+                        className={CONTEXT_ITEM}
+                        disabled={section.id === workspace.sectionId && !workspace.pinned}
+                        onSelect={() =>
+                          place.mutate({ id: workspace.id, pinned: false, sectionId: section.id })
+                        }
+                      >
+                        {section.icon} {section.name}
+                      </ContextMenu.Item>
+                    ))}
+                    {sections.length === 0 && (
+                      <ContextMenu.Item className={CONTEXT_ITEM} disabled>
+                        No sections yet
+                      </ContextMenu.Item>
+                    )}
+                    <ContextMenu.Separator className="my-1 h-px bg-border" />
                     <ContextMenu.Item
-                      key={section.id}
                       className={CONTEXT_ITEM}
-                      disabled={section.id === workspace.sectionId && !workspace.pinned}
-                      onSelect={() =>
-                        place.mutate({ id: workspace.id, pinned: false, sectionId: section.id })
-                      }
+                      disabled={!workspace.sectionId}
+                      onSelect={() => place.mutate({ id: workspace.id, sectionId: null })}
                     >
-                      {section.icon} {section.name}
+                      Remove from section
                     </ContextMenu.Item>
-                  ))}
-                  {sections.length === 0 && (
-                    <ContextMenu.Item className={CONTEXT_ITEM} disabled>
-                      No sections yet
-                    </ContextMenu.Item>
-                  )}
-                  <ContextMenu.Separator className="my-1 h-px bg-border" />
-                  <ContextMenu.Item
-                    className={CONTEXT_ITEM}
-                    disabled={!workspace.sectionId}
-                    onSelect={() => place.mutate({ id: workspace.id, sectionId: null })}
-                  >
-                    Remove from section
-                  </ContextMenu.Item>
-                </ContextMenu.SubContent>
-              </ContextMenu.Portal>
-            </ContextMenu.Sub>
+                  </ContextMenu.SubContent>
+                </ContextMenu.Portal>
+              </ContextMenu.Sub>
+            )}
           </ContextMenu.Content>
         </ContextMenu.Portal>
       </ContextMenu.Root>
@@ -254,22 +266,29 @@ function WorkspaceRow({
   )
 }
 
-/** A list that accepts dropped workspaces (pinned, a section, or the main list). */
+/**
+ * A list that accepts dropped workspaces (pinned, a section, or the main list), or with
+ * `REPO_DRAG_TYPE`, dropped repositories (a group, or the ungrouped ones).
+ */
 function DropList({
   label,
   onDrop,
   children,
   empty,
+  dragType = DRAG_TYPE,
+  className = '',
 }: {
   label: string
   onDrop: (id: string) => void
   children: ReactNode
   /** Shown when there are no rows. */
   empty?: string
+  dragType?: string
+  className?: string
 }) {
   const [over, setOver] = useState(false)
   const accept = (event: DragEvent) => {
-    if (!event.dataTransfer.types.includes(DRAG_TYPE)) return
+    if (!event.dataTransfer.types.includes(dragType)) return
     event.preventDefault()
     setOver(true)
   }
@@ -282,12 +301,12 @@ function DropList({
       // Capture: a row that takes the drop stops it bubbling, but the highlight must still go.
       onDropCapture={() => setOver(false)}
       onDrop={(event) => {
-        const id = event.dataTransfer.getData(DRAG_TYPE)
+        const id = event.dataTransfer.getData(dragType)
         if (!id) return
         event.preventDefault()
         onDrop(id)
       }}
-      className={`min-h-2 rounded-md ${over ? 'bg-accent/10' : ''}`}
+      className={`min-h-2 rounded-md ${over ? 'bg-accent/10' : ''} ${className}`}
     >
       {children}
       {empty && (
@@ -334,10 +353,12 @@ function GroupHeader({
 function NameInput({
   label,
   initial = '',
+  placeholder = '🐛 Section name',
   onDone,
 }: {
   label: string
   initial?: string
+  placeholder?: string
   onDone: (text: string | null) => void
 }) {
   const [text, setText] = useState(initial)
@@ -347,7 +368,7 @@ function NameInput({
       // biome-ignore lint/a11y/noAutofocus: shown because the user asked to name something
       autoFocus
       value={text}
-      placeholder="🐛 Section name"
+      placeholder={placeholder}
       onChange={(event) => setText(event.target.value)}
       onKeyDown={(event) => {
         if (event.key === 'Enter') event.currentTarget.blur()
@@ -451,7 +472,331 @@ function SectionGroup({
   )
 }
 
-function ViewMenu({ repos }: { repos: Repo[] }) {
+/** A repository's or project's row: its name, default branch, and a new workspace button. */
+function RepoHeader({
+  repo,
+  repos,
+  createWorkspace,
+}: {
+  repo: Repo
+  repos: Repo[]
+  createWorkspace: ReturnType<typeof useCreateWorkspace>
+}) {
+  const { selection, select } = useSelection()
+  return (
+    <div
+      title={
+        repo.kind === 'project'
+          ? projectMembers(repo, repos)
+              .map((member) => member.name)
+              .join(', ')
+          : repo.rootPath
+      }
+      className={`group flex items-center gap-1 rounded-lg pr-2 text-sm ${selection?.id === repo.id ? SELECTED : 'hover:bg-fg/5'}`}
+    >
+      <button
+        type="button"
+        aria-current={selection?.id === repo.id || undefined}
+        onClick={() => select({ kind: 'repo', id: repo.id })}
+        className="flex min-w-0 flex-1 items-baseline gap-2 rounded-lg px-3 py-1.5 text-left"
+      >
+        <span className="truncate font-medium">{repo.name}</span>
+        {/* Gives way to the name, which matters more. */}
+        <span className="shrink-[100] truncate text-xs text-fg-muted">
+          {repo.kind === 'project' ? 'project' : repo.defaultBranch}
+        </span>
+      </button>
+      <button
+        type="button"
+        aria-label={`New workspace in ${repo.name}`}
+        title="New workspace"
+        disabled={createWorkspace.isPending}
+        onClick={() =>
+          createWorkspace.mutate(repo.id, {
+            onSuccess: (workspace) => select({ kind: 'workspace', id: workspace.id }),
+          })
+        }
+        className="rounded p-0.5 text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-fg/10 hover:text-fg focus-visible:opacity-100"
+      >
+        <Plus className="size-3.5" aria-hidden />
+      </button>
+    </div>
+  )
+}
+
+/**
+ * A repository in the Groups layout, with all its workspaces. It drags into a group, or before
+ * another repository; its context menu moves it between groups.
+ */
+function RepoNode({
+  repo,
+  repos,
+  groups,
+  workspaces,
+  sections,
+  now,
+  createWorkspace,
+  onDropBefore,
+}: {
+  repo: Repo
+  repos: Repo[]
+  groups: SidebarGroup[]
+  workspaces: Workspace[]
+  sections: SidebarSection[]
+  now: number
+  createWorkspace: ReturnType<typeof useCreateWorkspace>
+  /** Dropping another repository on this one puts it before this one. */
+  onDropBefore: (id: string) => void
+}) {
+  const { placeRepo } = useSidebarActions()
+  const [dropTarget, setDropTarget] = useState(false)
+  return (
+    <li
+      data-repo={repo.name}
+      draggable
+      onDragStart={(event) => {
+        event.stopPropagation()
+        event.dataTransfer.setData(REPO_DRAG_TYPE, repo.id)
+        event.dataTransfer.effectAllowed = 'move'
+      }}
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes(REPO_DRAG_TYPE)) return
+        event.preventDefault()
+        event.stopPropagation()
+        setDropTarget(true)
+      }}
+      onDragLeave={() => setDropTarget(false)}
+      onDrop={(event) => {
+        setDropTarget(false)
+        const id = event.dataTransfer.getData(REPO_DRAG_TYPE)
+        if (!id) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (id !== repo.id) onDropBefore(id)
+      }}
+      className={`border-t-2 ${dropTarget ? 'border-accent' : 'border-transparent'}`}
+    >
+      <ContextMenu.Root modal={false}>
+        <ContextMenu.Trigger asChild>
+          <div>
+            <RepoHeader repo={repo} repos={repos} createWorkspace={createWorkspace} />
+          </div>
+        </ContextMenu.Trigger>
+        <ContextMenu.Portal>
+          <ContextMenu.Content className={CONTEXT_MENU}>
+            <ContextMenu.Sub>
+              <ContextMenu.SubTrigger className={CONTEXT_ITEM}>
+                Move to group
+                <ChevronRight className="ml-auto size-3.5" aria-hidden />
+              </ContextMenu.SubTrigger>
+              <ContextMenu.Portal>
+                <ContextMenu.SubContent className={CONTEXT_MENU}>
+                  {groups.map((group) => (
+                    <ContextMenu.Item
+                      key={group.id}
+                      className={CONTEXT_ITEM}
+                      disabled={group.id === repo.groupId}
+                      onSelect={() => placeRepo.mutate({ id: repo.id, groupId: group.id })}
+                    >
+                      {group.icon} {group.name}
+                    </ContextMenu.Item>
+                  ))}
+                  {groups.length === 0 && (
+                    <ContextMenu.Item className={CONTEXT_ITEM} disabled>
+                      No groups yet
+                    </ContextMenu.Item>
+                  )}
+                  <ContextMenu.Separator className="my-1 h-px bg-border" />
+                  <ContextMenu.Item
+                    className={CONTEXT_ITEM}
+                    disabled={!repo.groupId}
+                    onSelect={() => placeRepo.mutate({ id: repo.id, groupId: null })}
+                  >
+                    Remove from group
+                  </ContextMenu.Item>
+                </ContextMenu.SubContent>
+              </ContextMenu.Portal>
+            </ContextMenu.Sub>
+          </ContextMenu.Content>
+        </ContextMenu.Portal>
+      </ContextMenu.Root>
+      <ul aria-label={`Workspaces in ${repo.name}`}>
+        {workspaces.map((workspace) => (
+          <WorkspaceRow
+            key={workspace.id}
+            workspace={workspace}
+            sections={sections}
+            now={now}
+            placeable={false}
+          />
+        ))}
+      </ul>
+    </li>
+  )
+}
+
+/** Where a repository dropped in a list goes: before `before`, or last. */
+const repoSortOrder = (list: readonly Repo[], id: string, before?: string) =>
+  sortOrderFor(
+    list.map((repo) => ({ id: repo.id, sortOrder: repo.groupSortOrder })),
+    id,
+    before,
+  )
+
+/**
+ * The Groups layout: the user's groups of repositories, then the ungrouped ones, each
+ * repository with all its workspaces. Repositories drag into a group, out of one, or into place.
+ */
+function GroupsTree({
+  repos,
+  workspaces,
+  sections,
+  now,
+  createWorkspace,
+}: {
+  repos: Repo[]
+  workspaces: Workspace[]
+  sections: SidebarSection[]
+  now: number
+  createWorkspace: ReturnType<typeof useCreateWorkspace>
+}) {
+  const groups = useGroups().data ?? []
+  const view = useSidebarView()
+  const { placeRepo, createGroup, updateGroup, deleteGroup } = useSidebarActions()
+  const { creatingGroup, setCreatingGroup } = useSidebarUi()
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const shown = repos.filter((repo) => !view.project || repo.id === view.project)
+  const tree = groupRepos(shown, groups)
+  const sorted = [...workspaces].sort((a, b) =>
+    view.sortBy === 'created' ? b.createdAt - a.createdAt : activityTime(b) - activityTime(a),
+  )
+  const moveTo = (groupId: string | null, list: Repo[]) => (id: string, before?: string) =>
+    placeRepo.mutate({ id, groupId, sortOrder: repoSortOrder(list, id, before) })
+  const repoList = (
+    label: string,
+    list: Repo[],
+    groupId: string | null,
+    empty?: string,
+    className = '',
+  ) => (
+    <DropList
+      label={label}
+      dragType={REPO_DRAG_TYPE}
+      onDrop={(id) => moveTo(groupId, list)(id)}
+      empty={empty}
+      className={`flex flex-col gap-3 ${className}`}
+    >
+      {list.map((repo) => (
+        <RepoNode
+          key={repo.id}
+          repo={repo}
+          repos={repos}
+          groups={groups}
+          workspaces={sorted.filter((w) => w.repoId === repo.id)}
+          sections={sections}
+          now={now}
+          createWorkspace={createWorkspace}
+          onDropBefore={(id) => moveTo(groupId, list)(id, repo.id)}
+        />
+      ))}
+    </DropList>
+  )
+
+  return (
+    <>
+      {tree.groups.map(({ group, repos: members }) => (
+        <section key={group.id} aria-label={`Group ${group.name}`} data-group={group.name}>
+          {renaming === group.id ? (
+            <NameInput
+              label="Group name"
+              placeholder="🗂️ Group name"
+              initial={`${group.icon ? `${group.icon} ` : ''}${group.name}`}
+              onDone={(text) => {
+                setRenaming(null)
+                if (!text) return
+                const { name, icon } = splitIcon(text)
+                updateGroup.mutate({ id: group.id, name, icon: icon ?? null })
+              }}
+            />
+          ) : (
+            <GroupHeader
+              open={!group.collapsed}
+              onToggle={() => updateGroup.mutate({ id: group.id, collapsed: !group.collapsed })}
+              actions={
+                <Menu.Root modal={false}>
+                  <Menu.Trigger
+                    aria-label={`${group.name} options`}
+                    className="rounded p-0.5 text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-fg/10 focus-visible:opacity-100 data-[state=open]:opacity-100"
+                  >
+                    <Ellipsis className="size-3.5" aria-hidden />
+                  </Menu.Trigger>
+                  <Menu.Portal>
+                    <Menu.Content align="end" className={CONTEXT_MENU}>
+                      <Menu.Item className={CONTEXT_ITEM} onSelect={() => setRenaming(group.id)}>
+                        Rename
+                      </Menu.Item>
+                      <Menu.Item
+                        className={CONTEXT_ITEM}
+                        onSelect={() => deleteGroup.mutate(group.id)}
+                      >
+                        Delete group
+                      </Menu.Item>
+                    </Menu.Content>
+                  </Menu.Portal>
+                </Menu.Root>
+              }
+            >
+              {group.icon && <span className="mr-1">{group.icon}</span>}
+              {group.name}
+            </GroupHeader>
+          )}
+          {!group.collapsed &&
+            repoList(
+              `Repositories in group ${group.name}`,
+              members,
+              group.id,
+              members.length === 0 ? 'Drag a repository here' : undefined,
+              // Indented under the group's header, so the nesting shows.
+              'pl-3',
+            )}
+        </section>
+      ))}
+      {repoList(
+        'Ungrouped repositories',
+        tree.ungrouped,
+        null,
+        groups.length > 0 && tree.ungrouped.length === 0
+          ? 'Drag a repository here to take it out of its group'
+          : undefined,
+        // Apart from the last group, as a group's header is.
+        groups.length > 0 ? 'mt-5' : '',
+      )}
+      {creatingGroup ? (
+        <NameInput
+          label="New group name"
+          placeholder="🗂️ Group name"
+          onDone={(text) => {
+            setCreatingGroup(false)
+            if (text) createGroup.mutate(splitIcon(text))
+          }}
+        />
+      ) : (
+        repos.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setCreatingGroup(true)}
+            className={`${NAV_ITEM} mt-3 text-fg-muted hover:bg-fg/5 hover:text-fg`}
+          >
+            <Plus className={NAV_ICON} aria-hidden />
+            New group
+          </button>
+        )
+      )}
+    </>
+  )
+}
+
+function ViewMenu({ repos, groupBy = true }: { repos: Repo[]; groupBy?: boolean }) {
   const view = useSidebarView()
   const radio = (value: string, label: string) => (
     <Menu.RadioItem key={value} value={value} className={`${CONTEXT_ITEM} pl-6`}>
@@ -471,16 +816,20 @@ function ViewMenu({ repos }: { repos: Repo[] }) {
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Content align="end" className={CONTEXT_MENU}>
-          <Menu.Label className="px-2 py-1 text-xs text-fg-muted">Group by</Menu.Label>
-          <Menu.RadioGroup
-            value={view.groupBy}
-            onValueChange={(groupBy) => view.set({ groupBy: groupBy as GroupBy })}
-          >
-            {radio('project', 'Repository')}
-            {radio('status', 'Status')}
-            {radio('none', 'None')}
-          </Menu.RadioGroup>
-          <Menu.Separator className="my-1 h-px bg-border" />
+          {groupBy && (
+            <>
+              <Menu.Label className="px-2 py-1 text-xs text-fg-muted">Group by</Menu.Label>
+              <Menu.RadioGroup
+                value={view.groupBy}
+                onValueChange={(groupBy) => view.set({ groupBy: groupBy as GroupBy })}
+              >
+                {radio('project', 'Repository')}
+                {radio('status', 'Status')}
+                {radio('none', 'None')}
+              </Menu.RadioGroup>
+              <Menu.Separator className="my-1 h-px bg-border" />
+            </>
+          )}
           <Menu.Label className="px-2 py-1 text-xs text-fg-muted">Sort by</Menu.Label>
           <Menu.RadioGroup
             value={view.sortBy}
@@ -562,6 +911,7 @@ export function Sidebar({
     pages.filter((page) => page.sidebar).map((page) => ({ name, page })),
   )
   const { selection, select } = useSelection()
+  const layout = useSidebarLayout()
   const sections = useSections().data ?? []
   const view = useSidebarView()
   const workspaces =
@@ -605,43 +955,7 @@ export function Sidebar({
           .filter((repo) => !view.project || repo.id === view.project)
           .map((repo) => (
             <li key={repo.id} data-repo={repo.name}>
-              <div
-                title={
-                  repo.kind === 'project'
-                    ? projectMembers(repo, repos)
-                        .map((member) => member.name)
-                        .join(', ')
-                    : repo.rootPath
-                }
-                className={`group flex items-center gap-1 rounded-lg pr-2 text-sm ${selection?.id === repo.id ? SELECTED : 'hover:bg-fg/5'}`}
-              >
-                <button
-                  type="button"
-                  aria-current={selection?.id === repo.id || undefined}
-                  onClick={() => select({ kind: 'repo', id: repo.id })}
-                  className="flex min-w-0 flex-1 items-baseline gap-2 rounded-lg px-3 py-1.5 text-left"
-                >
-                  <span className="truncate font-medium">{repo.name}</span>
-                  {/* Gives way to the name, which matters more. */}
-                  <span className="shrink-[100] truncate text-xs text-fg-muted">
-                    {repo.kind === 'project' ? 'project' : repo.defaultBranch}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  aria-label={`New workspace in ${repo.name}`}
-                  title="New workspace"
-                  disabled={createWorkspace.isPending}
-                  onClick={() =>
-                    createWorkspace.mutate(repo.id, {
-                      onSuccess: (workspace) => select({ kind: 'workspace', id: workspace.id }),
-                    })
-                  }
-                  className="rounded p-0.5 text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-fg/10 hover:text-fg focus-visible:opacity-100"
-                >
-                  <Plus className="size-3.5" aria-hidden />
-                </button>
-              </div>
+              <RepoHeader repo={repo} repos={repos} createWorkspace={createWorkspace} />
               <DropList label={`Workspaces in ${repo.name}`} onDrop={toMainList}>
                 {rest.filter((w) => w.repoId === repo.id).map((w) => row(w, false))}
               </DropList>
@@ -726,60 +1040,80 @@ export function Sidebar({
         {repos.length === 0 && (
           <p className="px-3 pt-4 text-sm text-fg-muted">No repositories yet.</p>
         )}
-        {workspaces.length > 0 && (
-          <section aria-label="Pinned">
-            <GroupHeader open={!collapsed.pinned} onToggle={() => toggle('pinned')}>
-              <Pin className="mr-1 inline size-3" aria-hidden />
-              Pinned
-            </GroupHeader>
-            {!collapsed.pinned && (
-              <DropList
-                label="Pinned workspaces"
-                onDrop={(id) => pinAt(id)}
-                empty={pinned.length === 0 ? 'Drag a workspace here to pin it' : undefined}
-              >
-                {pinned.map((w) => row(w, true, (id) => pinAt(id, w.id)))}
-              </DropList>
+        {layout === 'groups' ? (
+          <>
+            {repos.length > 0 && (
+              <div className="flex items-center px-3 pt-5 pb-1.5">
+                <h2 className="flex-1 text-xs font-medium text-fg-muted">Projects</h2>
+                <ViewMenu repos={repos} groupBy={false} />
+              </div>
             )}
-          </section>
-        )}
-        {sections.map((section) => (
-          <SectionGroup
-            key={section.id}
-            section={section}
-            workspaces={inSection(section.id)}
-            sections={sections}
-            repos={repos}
-            now={now}
-          />
-        ))}
-        {creatingSection ? (
-          <NameInput
-            label="New section name"
-            onDone={(text) => {
-              setCreatingSection(false)
-              if (text) createSection.mutate(splitIcon(text))
-            }}
-          />
+            <GroupsTree
+              repos={repos}
+              workspaces={workspaces}
+              sections={sections}
+              now={now}
+              createWorkspace={createWorkspace}
+            />
+          </>
         ) : (
-          workspaces.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setCreatingSection(true)}
-              className={`${NAV_ITEM} mt-3 text-fg-muted hover:bg-fg/5 hover:text-fg`}
-            >
-              <Plus className={NAV_ICON} aria-hidden />
-              New section
-            </button>
-          )
+          <>
+            {workspaces.length > 0 && (
+              <section aria-label="Pinned">
+                <GroupHeader open={!collapsed.pinned} onToggle={() => toggle('pinned')}>
+                  <Pin className="mr-1 inline size-3" aria-hidden />
+                  Pinned
+                </GroupHeader>
+                {!collapsed.pinned && (
+                  <DropList
+                    label="Pinned workspaces"
+                    onDrop={(id) => pinAt(id)}
+                    empty={pinned.length === 0 ? 'Drag a workspace here to pin it' : undefined}
+                  >
+                    {pinned.map((w) => row(w, true, (id) => pinAt(id, w.id)))}
+                  </DropList>
+                )}
+              </section>
+            )}
+            {sections.map((section) => (
+              <SectionGroup
+                key={section.id}
+                section={section}
+                workspaces={inSection(section.id)}
+                sections={sections}
+                repos={repos}
+                now={now}
+              />
+            ))}
+            {creatingSection ? (
+              <NameInput
+                label="New section name"
+                onDone={(text) => {
+                  setCreatingSection(false)
+                  if (text) createSection.mutate(splitIcon(text))
+                }}
+              />
+            ) : (
+              workspaces.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setCreatingSection(true)}
+                  className={`${NAV_ITEM} mt-3 text-fg-muted hover:bg-fg/5 hover:text-fg`}
+                >
+                  <Plus className={NAV_ICON} aria-hidden />
+                  New section
+                </button>
+              )
+            )}
+            {repos.length > 0 && (
+              <div className="flex items-center px-3 pt-5 pb-1.5">
+                <h2 className="flex-1 text-xs font-medium text-fg-muted">Workspaces</h2>
+                <ViewMenu repos={repos} />
+              </div>
+            )}
+            {list}
+          </>
         )}
-        {repos.length > 0 && (
-          <div className="flex items-center px-3 pt-5 pb-1.5">
-            <h2 className="flex-1 text-xs font-medium text-fg-muted">Workspaces</h2>
-            <ViewMenu repos={repos} />
-          </div>
-        )}
-        {list}
       </nav>
       <footer className="flex flex-col gap-0.5 border-t border-border p-2">
         {createWorkspace.error && (

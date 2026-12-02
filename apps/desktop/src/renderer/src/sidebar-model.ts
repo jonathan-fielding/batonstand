@@ -1,4 +1,4 @@
-import type { Workspace } from '@batonstand/protocol'
+import type { Repo, Workspace } from '@batonstand/protocol'
 
 export type RowStatus =
   | 'setting-up'
@@ -55,4 +55,30 @@ export function splitIcon(text: string): { name: string; icon?: string } {
     text.trim(),
   )
   return match?.[1] && match[2] ? { icon: match[1], name: match[2] } : { name: text.trim() }
+}
+
+/**
+ * The Groups layout's tree: each group with its repositories, then the ungrouped ones. Within
+ * each, repositories go by `groupSortOrder`, ties keeping the order given. A repository naming
+ * a group that's gone counts as ungrouped.
+ */
+export function groupRepos<
+  R extends Pick<Repo, 'id' | 'groupId' | 'groupSortOrder'>,
+  G extends { id: string },
+>(
+  repos: readonly R[],
+  groups: readonly G[],
+): { groups: { group: G; repos: R[] }[]; ungrouped: R[] } {
+  const known = new Set(groups.map((group) => group.id))
+  const ordered = repos
+    .map((repo, index) => ({ repo, index }))
+    .sort((a, b) => a.repo.groupSortOrder - b.repo.groupSortOrder || a.index - b.index)
+    .map(({ repo }) => repo)
+  return {
+    groups: groups.map((group) => ({
+      group,
+      repos: ordered.filter((repo) => repo.groupId === group.id),
+    })),
+    ungrouped: ordered.filter((repo) => !repo.groupId || !known.has(repo.groupId)),
+  }
 }
