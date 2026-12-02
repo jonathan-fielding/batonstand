@@ -7,7 +7,7 @@ import type { BuildResult, Configuration } from 'electron-builder'
  * - release (BATON_RELEASE=1, CI on version tags): signed with the Developer ID certificate from
  *   CSC_LINK / CSC_KEY_PASSWORD, hardened runtime, and notarised with the App Store Connect API
  *   key (APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER): the app, then the DMG it's in.
- * Architecture comes from the command line (`--arm64`, `--x64`), defaulting to this Mac's.
+ * Apple Silicon (arm64) only.
  */
 const release = process.env.BATON_RELEASE === '1'
 
@@ -55,14 +55,14 @@ const config: Configuration = {
     'package.json',
     // better-sqlite3 ships Node-API prebuilds for every platform, plus its C sources.
     '!node_modules/better-sqlite3/{deps,src,binding.gyp}',
-    '!node_modules/better-sqlite3/prebuilds/{win32,linux}*',
+    '!node_modules/better-sqlite3/prebuilds/{win32,linux,darwin-x64}*',
     // node-pty ships prebuilt binaries for macOS and Windows, plus its sources.
     '!node_modules/node-pty/{deps,src,scripts,third_party,typings,binding.gyp}',
-    '!node_modules/node-pty/prebuilds/win32*',
+    '!node_modules/node-pty/prebuilds/{win32,darwin-x64}*',
   ],
   // Bundled tools (rg, gh, helpers) live in the repo's resources/ folder, outside app.asar.
-  // electron-builder signs every binary inside the app, these included. `gh` and `rg` come per
-  // architecture (scripts/fetch-*.mjs fetch both); only the one being built goes in.
+  // electron-builder signs every binary inside the app, these included. `gh` and `rg` are
+  // fetched by scripts/fetch-*.mjs.
   extraResources: [
     // The built-in themes, as packages like any other.
     { from: 'themes', to: 'themes' },
@@ -89,7 +89,10 @@ const config: Configuration = {
   },
   mac: {
     category: 'public.app-category.developer-tools',
-    target: ['dmg', 'zip'],
+    target: [
+      { target: 'dmg', arch: ['arm64'] },
+      { target: 'zip', arch: ['arm64'] },
+    ],
     // biome-ignore lint/suspicious/noTemplateCurlyInString: electron-builder's own placeholders
     artifactName: '${productName}-${version}-${arch}.${ext}',
     // Ad-hoc ('-') unless releasing; then electron-builder finds the identity from CSC_LINK.

@@ -4,7 +4,7 @@ A local-first desktop app that runs coding agents in parallel, each in its own g
 you can review, compare and merge their work from one place. It can be extended with plugins.
 
 Batonstand is in early development and is for macOS. Download the latest signed and notarised
-build, for Apple Silicon or Intel, from the
+build, for Apple Silicon Macs, from the
 [Releases](https://github.com/jonathan-fielding/batonstand/releases) page.
 
 ## Development

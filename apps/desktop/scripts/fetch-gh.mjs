@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Downloads GitHub's `gh` for bundling: agents run `gh pr create` with no other
- * setup. A pinned release, checked against pinned SHA-256s, into resources/gh/<arch>/ (both Mac
- * architectures; packaging takes the one it builds). Does nothing when it's already there.
+ * setup. A pinned release, checked against pinned SHA-256s, into resources/gh/arm64/ (Apple
+ * Silicon only). Does nothing when it's already there.
  *
  * To update: change VERSION and SHA256 from the release's gh_<version>_checksums.txt.
  */
@@ -28,10 +28,6 @@ const ARCHES = {
   arm64: {
     file: `gh_${VERSION}_macOS_arm64.zip`,
     sha256: '22b2b723dfbc69b6022b1b08604ff51c0db5aa8b6774b4ced1a47b8413a995d6',
-  },
-  x64: {
-    file: `gh_${VERSION}_macOS_amd64.zip`,
-    sha256: 'f43a04a5ffe0717e2e39d7591cbc50db24c6c38d09d0ea4998be27cd197758e3',
   },
 }
 

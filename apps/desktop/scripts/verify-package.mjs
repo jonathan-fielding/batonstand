@@ -1,6 +1,6 @@
 // Checks the DMG and zip that `pnpm package` (or package:release) made, from the user's side:
 // each is opened the way a user would get the app, then the app inside is checked.
-// Usage: node scripts/verify-package.mjs [--arch arm64|x64] [--release]
+// Usage: node scripts/verify-package.mjs [--release]
 //   --release also requires a Developer ID signature that Gatekeeper accepts, and a stapled
 //   notarisation ticket.
 import { execFileSync } from 'node:child_process'
@@ -12,16 +12,15 @@ import { checkFuses } from './fuses.mjs'
 
 const { values } = parseArgs({
   options: {
-    arch: { type: 'string', default: process.arch },
     release: { type: 'boolean', default: false },
   },
 })
-const arch = values.arch
+// Apple Silicon only.
+const arch = 'arm64'
 const releaseDir = join(import.meta.dirname, '..', 'release')
 const { version, productName } = JSON.parse(
   readFileSync(join(import.meta.dirname, '..', 'package.json'), 'utf8'),
 )
-const lipoArch = arch === 'arm64' ? 'arm64' : 'x86_64'
 
 const run = (command, args) =>
   execFileSync(command, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
@@ -47,12 +46,12 @@ async function verifyApp(appPath, from) {
   check('code signature', () => {
     run('codesign', ['--verify', '--deep', '--strict', appPath])
   })
-  check(`main executable is ${lipoArch}`, () => {
+  check(`main executable is ${arch}`, () => {
     const archs = run('lipo', ['-archs', join(appPath, 'Contents/MacOS', productName)]).trim()
-    if (archs !== lipoArch) throw new Error(`is ${archs}`)
+    if (archs !== arch) throw new Error(`is ${archs}`)
     return archs
   })
-  check(`better-sqlite3 has a ${lipoArch} binary outside app.asar`, () => {
+  check(`better-sqlite3 has a ${arch} binary outside app.asar`, () => {
     const node = join(
       appPath,
       'Contents/Resources/app.asar.unpacked/node_modules/better-sqlite3/prebuilds',
@@ -60,9 +59,9 @@ async function verifyApp(appPath, from) {
     )
     if (!existsSync(node)) throw new Error(`${node} is missing`)
     const archs = run('lipo', ['-archs', node]).trim()
-    if (!archs.split(' ').includes(lipoArch)) throw new Error(`is ${archs}`)
+    if (!archs.split(' ').includes(arch)) throw new Error(`is ${archs}`)
   })
-  check(`node-pty has ${lipoArch} binaries outside app.asar, and a runnable spawn-helper`, () => {
+  check(`node-pty has ${arch} binaries outside app.asar, and a runnable spawn-helper`, () => {
     const folder = join(
       appPath,
       'Contents/Resources/app.asar.unpacked/node_modules/node-pty/prebuilds',
@@ -72,18 +71,18 @@ async function verifyApp(appPath, from) {
       const file = join(folder, name)
       if (!existsSync(file)) throw new Error(`${file} is missing`)
       const archs = run('lipo', ['-archs', file]).trim()
-      if (!archs.split(' ').includes(lipoArch)) throw new Error(`${name} is ${archs}`)
+      if (!archs.split(' ').includes(arch)) throw new Error(`${name} is ${archs}`)
       run('codesign', ['--verify', '--strict', file])
     }
     if ((statSync(join(folder, 'spawn-helper')).mode & 0o111) === 0) {
       throw new Error('spawn-helper isn’t executable')
     }
   })
-  check(`rg is bundled, ${lipoArch} and signed`, () => {
+  check(`rg is bundled, ${arch} and signed`, () => {
     const rg = join(appPath, 'Contents/Resources/bin/rg')
     if (!existsSync(rg)) throw new Error(`${rg} is missing`)
     const archs = run('lipo', ['-archs', rg]).trim()
-    if (archs !== lipoArch) throw new Error(`is ${archs}`)
+    if (archs !== arch) throw new Error(`is ${archs}`)
     run('codesign', ['--verify', '--strict', rg])
   })
   check('the built-in themes are bundled', () => {

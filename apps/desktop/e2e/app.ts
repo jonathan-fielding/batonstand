@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import { type Browser, chromium, type Page } from 'playwright-core'
 
 const appDir = join(import.meta.dirname, '..')
-// electron-builder names the x64 output folder `mac`, and the arm64 one `mac-arm64`.
-const platformDir = process.arch === 'arm64' ? 'mac-arm64' : 'mac'
+// electron-builder's output folder for an arm64 build.
+const platformDir = 'mac-arm64'
 const appPath = (output: string) => join(appDir, output, platformDir, 'Batonstand.app')
 
 /** The packaged apps `pnpm test:e2e` builds: `release` (package:dir) and `debug` (package:debug). */

@@ -1,9 +1,9 @@
 name: Publish plugins
 
 # Publishes the packages in themes/ and plugins/ whose versions npm doesn't have, with
-# provenance. A normal
-# run stages them through npm's trusted publishing (no token), and a maintainer approves each on
-# npm. A package's first release needs the NPM_TOKEN secret instead. Steps: plugins/README.md.
+# provenance. A normal run stages them through npm's trusted publishing (no token), and a
+# maintainer approves each on npm. A package's first release needs the NPM_TOKEN secret instead.
+# Steps: plugins/README.md.
 
 on:
   workflow_dispatch:

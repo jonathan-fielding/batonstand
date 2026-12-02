@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Downloads ripgrep (`rg`) for bundling: Search in files runs it. A pinned release,
- * checked against pinned SHA-256s, into resources/rg/<arch>/ (both Mac architectures;
- * packaging takes the one it builds). Does nothing when it's already there.
+ * checked against pinned SHA-256s, into resources/rg/arm64/ (Apple Silicon only). Does nothing
+ * when it's already there.
  *
  * To update: change VERSION and SHA256 from the release's .sha256 files.
  */
@@ -28,10 +28,6 @@ const ARCHES = {
   arm64: {
     target: 'aarch64-apple-darwin',
     sha256: '5a145656d5067144001bfce6648767fd3254599aa736f1ffdb7fb907760b8ca1',
-  },
-  x64: {
-    target: 'x86_64-apple-darwin',
-    sha256: 'aa9183b0e0bfac03c5818895ad18b75001c402d230063898abfe5a58cd413caa',
   },
 }
 
