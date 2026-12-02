@@ -98,8 +98,14 @@ describe('environment variables, end to end in the packaged app', () => {
     await page.locator('[data-repo="api"] > div').hover()
     await page.getByRole('button', { name: 'New workspace in api' }).click()
     await page.getByRole('region', { name: /^Workspace / }).waitFor()
+    // Ready, the setup card goes; the log is in the Logs menu.
     await expect
-      .poll(() => page.getByRole('log', { name: 'Setup log' }).textContent(), { timeout: 20_000 })
+      .poll(() => page.getByTestId('workspace-status').textContent(), { timeout: 20_000 })
+      .toBe('Ready')
+    await page.getByRole('button', { name: 'Logs' }).click()
+    await page.getByRole('menuitem', { name: 'Setup log' }).click()
+    await expect
+      .poll(() => page.getByRole('log', { name: 'Setup log' }).textContent())
       .toContain('env=changed/repo value')
   })
 })
