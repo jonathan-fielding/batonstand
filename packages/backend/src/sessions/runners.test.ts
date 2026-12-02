@@ -4,7 +4,7 @@ import { type RecordedTurn, recordedQuery } from '@batonstand/agent-claude'
 import { ANTHROPIC_API_KEY_SECRET } from '@batonstand/protocol'
 import { describe, expect, it } from 'vitest'
 import { loginShellEnv } from '../workspaces/shell-env.ts'
-import { claudeRunnerFactory } from './runners.ts'
+import { claudeRunnerFactory, locateClaude } from './runners.ts'
 import type { RunnerFactory } from './service.ts'
 
 const turns: RecordedTurn[] = JSON.parse(
@@ -56,5 +56,21 @@ describe('claudeRunnerFactory', () => {
     const options = await optionsFor(undefined)
     // Whatever the user's login shell sets, if anything; nothing from us.
     expect(options?.env?.ANTHROPIC_API_KEY).toBe((await loginShellEnv()).ANTHROPIC_API_KEY)
+  })
+})
+
+describe('locateClaude', () => {
+  it('uses the chosen program when it can be run', () => {
+    expect(locateClaude({ PATH: '' }, '/bin/sh')).toBe('/bin/sh')
+  })
+
+  it('says so when the chosen program can’t be run, instead of using another', () => {
+    expect(() => locateClaude({ PATH: '/usr/bin:/bin' }, '/no/such/claude')).toThrow(
+      /Settings → Advanced \(\/no\/such\/claude\)/,
+    )
+  })
+
+  it('looks on the PATH when none is chosen', () => {
+    expect(locateClaude({ PATH: '/nonexistent' }, undefined)).not.toBe('/nonexistent/claude')
   })
 })

@@ -22,6 +22,8 @@ export type Selection =
         | 'artifacts'
         | 'mcp'
         | 'environment'
+        | 'advanced'
+        | 'repositories'
     }
   | undefined
 

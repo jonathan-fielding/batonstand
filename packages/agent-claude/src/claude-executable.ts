@@ -10,7 +10,7 @@ export const COMMON_CLAUDE_LOCATIONS = [
   '/usr/local/bin/claude',
 ]
 
-const isExecutableFile = (path: string) => {
+export const isExecutableFile = (path: string) => {
   try {
     if (!statSync(path).isFile()) return false
     accessSync(path, constants.X_OK)

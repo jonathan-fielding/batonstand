@@ -5,8 +5,10 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import {
   MAX_TERMINALS,
   ProtocolError,
+  parseScrollback,
   RUN_SCRIPT_ACTION,
   runnable,
+  TERMINAL_SCROLLBACK_SETTING,
   type TerminalOutput,
   type TerminalSize,
   type TerminalTab,
@@ -31,8 +33,6 @@ export type TerminalSource = 'auto' | 'run_script' | 'terminal' | 'spotlight'
 const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007]*(\u0007|\u001b\\)|\u001b[()][A-Z0-9]/g
 const stripAnsi = (text: string) => text.replace(ANSI, '')
 
-/** Lines of scrollback kept, on screen and in the saved history. */
-const SCROLLBACK = 5000
 /** Output is sent in batches, at most this often. */
 const BATCH_MS = 8
 /** The history is saved this long after output, so a crash loses little. */
@@ -422,7 +422,7 @@ export function createTerminalService({
     if (!row) throw new ProtocolError('not_found', 'That terminal no longer exists.')
     const screen = new headless.Terminal({
       ...size,
-      scrollback: SCROLLBACK,
+      scrollback: parseScrollback(db.reads.getSetting(TERMINAL_SCROLLBACK_SETTING)?.value),
       allowProposedApi: true,
     })
     const serializer = new SerializeAddon()

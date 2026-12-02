@@ -16,6 +16,8 @@ export interface TerminalViewProps {
   onResize: (size: TerminalSize) => void
   /** Changing it moves the keyboard focus to the terminal. */
   focusRequest?: number
+  /** Lines of history kept; read when the terminal is made. */
+  scrollback?: number
 }
 
 /** Mac line editing: word and line movement and deletion, as Terminal.app does them. */
@@ -155,7 +157,7 @@ export function TerminalView(props: TerminalViewProps) {
     const terminal = new Terminal({
       fontFamily: themeFont(element),
       fontSize: 12,
-      scrollback: 5000,
+      scrollback: latest.current.scrollback ?? 5000,
       theme: themeColors(element),
       minimumContrastRatio: 4.5,
       macOptionClickForcesSelection: true,
