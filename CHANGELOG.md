@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/jonathan-fielding/batonstand/compare/v0.3.0...v0.3.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **git:** say why git couldn't be run, and find git where the user's shell does ([#19](https://github.com/jonathan-fielding/batonstand/issues/19)) ([b54c881](https://github.com/jonathan-fielding/batonstand/commit/b54c881be53253cb4eefae2565bbe5df0cd63c89))
+
 ## [0.3.0](https://github.com/jonathan-fielding/batonstand/compare/v0.2.1...v0.3.0) (2026-12-02)
 
 
