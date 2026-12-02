@@ -14,9 +14,10 @@ concurrency:
   group: tests-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
-# Apple Silicon only. The jobs run side by side to finish sooner. Their names are required
-# checks on main, and release.yml reports them passed on the version pull request: keep all
-# three in step.
+# Apple Silicon only. The jobs run side by side to finish sooner: the end-to-end tests run one
+# file at a time (two at once makes timing-sensitive tests flaky on a 3-core runner), so they're
+# split four ways. With check that's five Mac jobs, GitHub's limit at once on a free account.
+# release.yml reports these job names passed on the version pull request: keep them in step.
 jobs:
   check:
     name: check
@@ -32,11 +33,11 @@ jobs:
       - run: pnpm check
 
   e2e:
-    name: end-to-end (${{ matrix.shard }} of 2)
+    name: end-to-end (${{ matrix.shard }} of 4)
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -47,4 +48,4 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: End-to-end tests (packaged debug build)
-        run: pnpm test:e2e --shard=${{ matrix.shard }}/2 --file-parallelism --max-workers=2
+        run: pnpm test:e2e --shard=${{ matrix.shard }}/4

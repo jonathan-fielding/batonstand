@@ -108,7 +108,7 @@ jobs:
             echo "Already reported on $sha."
             exit 0
           fi
-          for name in "check" "end-to-end (1 of 2)" "end-to-end (2 of 2)"; do
+          for name in "check" "end-to-end (1 of 4)" "end-to-end (2 of 4)" "end-to-end (3 of 4)" "end-to-end (4 of 4)"; do
             gh api --method POST "repos/$GITHUB_REPOSITORY/check-runs" \
               -f name="$name" -f head_sha="$sha" -f status=completed -f conclusion=success \
               -f 'output[title]=Not run: only versions and changelogs changed' \
