@@ -72,15 +72,18 @@ export function useChatActions(workspaceId: string) {
     select,
     newChat: () =>
       run.mutate(async () => {
-        const { session } = unwrap(await window.api.invoke('sessions.create', { workspaceId }))
-        // With no chat yet, what's in the message box goes into the one just made.
+        const create = async () =>
+          unwrap(await window.api.invoke('sessions.create', { workspaceId })).session
+        // With no chat yet, the "Chat" tab already shows as one: it becomes a chat, keeping
+        // what's in its message box, and the new chat opens beside it.
         if (open.length === 0) {
+          const first = await create()
           const from = composerKey(workspaceId, undefined)
           const { drafts, setDraft, promote } = useComposerState.getState()
-          if (drafts[from]) setDraft(session.id, drafts[from])
-          promote(from, session.id)
+          if (drafts[from]) setDraft(first.id, drafts[from])
+          promote(from, first.id)
         }
-        await arrive(session.id)
+        await arrive((await create()).id)
       }),
     close: (sessionId: string) =>
       run.mutate(async () => {

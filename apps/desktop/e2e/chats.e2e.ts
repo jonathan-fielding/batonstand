@@ -81,21 +81,27 @@ async function send(text: string) {
 }
 
 describe('chat tabs, end to end in the packaged app', () => {
-  it('starts with one tab, named once there’s something to name it by', async () => {
+  it('starts with one tab, and ⌘T there opens a second beside it', async () => {
     await expect.poll(() => tabs().allTextContents()).toEqual(['Chat'])
-    // ⌘T here starts the chat the message box is for, keeping what's typed.
+    // ⌘T here makes the "Chat" tab a chat, keeping what's typed, and opens a new one beside it.
     await type('Plant the beans')
     await app.clickMenuItem('new-chat')
-    await expect.poll(() => tab(0).getAttribute('data-chat')).not.toBe('')
-    expect(await tabs().count()).toBe(1)
+    await expect.poll(() => tabs().count()).toBe(2)
+    await expect.poll(selected).toBe(1)
+    expect(await tab(0).getAttribute('data-chat')).not.toBe('')
+    await expect.poll(draft).toBe('')
+    await tab(0).click()
     await expect.poll(draft).toBe('Plant the beans')
+    await composer().click()
     await page.keyboard.press('Enter')
     await expect.poll(messages).toContain('Plant the beans')
     await expect.poll(turns, { timeout: 20_000 }).toBe(1)
     await expect
       .poll(() => page.getByTestId('session-title').textContent(), { timeout: 10_000 })
       .toContain('Plant')
-    expect(await tabs().count()).toBe(1)
+    // The empty one just goes.
+    await page.getByRole('button', { name: 'Close New chat' }).click()
+    await expect.poll(() => tabs().count()).toBe(1)
   }, 60_000)
 
   it('opens a new chat with ⌘T, each keeping its own draft', async () => {
