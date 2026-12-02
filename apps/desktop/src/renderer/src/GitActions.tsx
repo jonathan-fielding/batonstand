@@ -25,7 +25,7 @@ import { useArchiveRequests } from './archive-requests.ts'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { useCommands } from './commands.ts'
 import { useGitHubStatus } from './github.ts'
-import { type PrButtonAction, type PrButtonTone, prButton } from './pr-button.ts'
+import { type PrButton, type PrButtonAction, type PrButtonTone, prButton } from './pr-button.ts'
 import {
   shownPullRequest,
   useAgentAction,
@@ -123,6 +123,13 @@ function badgeStatus(pr: PullRequest): { text: string; className: string; Icon?:
     return { ...CHECK_ICONS.pending, text: `Checks ${done}/${checks.length}` }
   }
   return { ...CHECK_ICONS.success, text: 'Checks passed' }
+}
+
+/** Whether the badge already says what the status would, so the header needn't repeat it. */
+function saysAlready(kind: PrButton['kind'], pr: PullRequest): boolean {
+  if (pr.state === 'closed' || kind === 'merged') return true
+  if (kind === 'checksFailing' || kind === 'checksPending') return true
+  return kind === 'loading' && badgeStatus(pr).text === 'Loading…'
 }
 
 /** The linked pull request: its number and title open it; its checks open their list. */
@@ -372,8 +379,8 @@ function GitActions({
     gitHub,
   })
   const shortcut = useShortcuts()
-  // The badge already says a pull request was closed.
-  const label = shown?.state === 'closed' ? '' : state.label
+  // Left out when the badge already says it: closed, merged, loading, or the checks.
+  const label = shown && saysAlready(state.kind, shown) ? '' : state.label
 
   /** From the menu, about the whole workspace; from a button, about this line's repository. */
   const run = (name: AgentAction, draft?: boolean, whole?: boolean) => {

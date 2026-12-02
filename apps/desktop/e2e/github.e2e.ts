@@ -197,10 +197,11 @@ describe('GitHub sign-in, end to end in the packaged app', () => {
 
     // Committed: polling brings the failing check, and Fix errors.
     rmSync(join(folder, 'notes.txt'))
-    await expect.poll(() => status.textContent(), { timeout: 30_000 }).toBe('1 check failing')
-    expect(await button.textContent()).toBe('Fix errors')
     const checks = page.getByTestId('pull-request-checks')
-    expect(await checks.textContent()).toBe('1 failing')
+    await expect.poll(() => checks.textContent(), { timeout: 30_000 }).toBe('1 failing')
+    expect(await button.textContent()).toBe('Fix errors')
+    // The badge says it; the header doesn't repeat it.
+    expect(await status.count()).toBe(0)
     await checks.click()
     expect(
       await page
@@ -264,14 +265,15 @@ describe('GitHub sign-in, end to end in the packaged app', () => {
       github.state.pulls = [{ ...github.state.pulls[0], ...changes } as FakePull]
     }
     fixed({ mergeable: 'MERGEABLE', checks: 'PENDING', headSha: head })
-    await expect.poll(() => status.textContent(), { timeout: 30_000 }).toBe('Checks running (0/1)')
+    await expect.poll(() => checks.textContent(), { timeout: 30_000 }).toBe('Checks 0/1')
     await expect.poll(() => button.textContent()).toBe('Auto-merge')
     await button.click()
     await expect.poll(() => status.textContent()).toBe('Auto-merge on')
     expect(github.state.pulls[0]?.autoMerge).toBe(true)
     await expect.poll(() => button.textContent()).toBe('Cancel auto-merge')
     await button.click()
-    await expect.poll(() => status.textContent()).toBe('Checks running (0/1)')
+    await expect.poll(() => button.textContent()).toBe('Auto-merge')
+    expect(await checks.textContent()).toBe('Checks 0/1')
     expect(github.state.pulls[0]?.autoMerge).toBe(false)
 
     // Checks passed: Merge, with the methods the repository allows.
@@ -308,9 +310,9 @@ describe('GitHub sign-in, end to end in the packaged app', () => {
     await confirm.getByRole('button', { name: 'Merge', exact: true }).click()
     await expect.poll(() => badge.textContent(), { timeout: 30_000 }).toBe('#12Add widgetsMerged')
     expect(github.state.merges).toEqual([{ number: 12, method: 'rebase' }])
-    expect(await status.textContent()).toBe('Merged')
     // The merge's own request may still be settling once the badge has caught up.
     await expect.poll(() => button.textContent()).toBe('Archive')
+    expect(await status.count()).toBe(0)
 
     await page.getByRole('button', { name: 'Unlink #12' }).click()
     await expect.poll(() => badge.count()).toBe(0)
