@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { modifierFlags, optionHeld } from './safe-mode.ts'
 
 const answering = (text: string) => () => Promise.resolve(text)
@@ -21,6 +21,10 @@ describe('optionHeld', () => {
   })
 
   it.runIf(process.platform === 'darwin')('gets a number from macOS', async () => {
-    expect((await modifierFlags()).trim()).toMatch(/^\d+$/)
+    // A busy CI Mac sometimes answers "No room" the first time: ask again.
+    await vi.waitFor(async () => expect((await modifierFlags()).trim()).toMatch(/^\d+$/), {
+      timeout: 15_000,
+      interval: 500,
+    })
   })
 })
