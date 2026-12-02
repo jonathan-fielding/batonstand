@@ -46,3 +46,25 @@ export function loginShellEnv(): Promise<Env> {
   })
   return cached
 }
+
+/** Where tools such as Homebrew's install them, in case a shell's setup doesn't name them. */
+const USUAL_TOOL_FOLDERS = ['/opt/homebrew/bin', '/opt/homebrew/sbin', '/usr/local/bin']
+
+/**
+ * The folders to look for programs in: the login shell's, then this process's own, then the
+ * usual ones, each once.
+ */
+export function searchPath(login: string | undefined, current: string | undefined): string {
+  const folders = [login, current].flatMap((path) => path?.split(':') ?? []).filter(Boolean)
+  return [...new Set([...folders, ...USUAL_TOOL_FOLDERS])].join(':')
+}
+
+/**
+ * An app opened from the Finder or the Dock gets a bare PATH, which lacks Homebrew's git and
+ * the like. Once the login shell's environment is known, this process looks there too.
+ */
+export function adoptLoginPath(): Promise<void> {
+  return loginShellEnv().then((env) => {
+    process.env.PATH = searchPath(env.PATH, process.env.PATH)
+  })
+}

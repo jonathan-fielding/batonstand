@@ -21,6 +21,7 @@ import { openDatabase } from './db/index.ts'
 import { createDiffService } from './diff/service.ts'
 import { environmentFor } from './environment.ts'
 import type { ExtensionManager } from './extensions/manager.ts'
+import { waitForTools } from './git/git.ts'
 import { createGitHubProcessEnv } from './github/process-env.ts'
 import type { PullRequestService } from './github/pull-requests.ts'
 import type { HostClient } from './host-client.ts'
@@ -40,7 +41,7 @@ import { createSpotlightService } from './spotlight/service.ts'
 import { createTerminalService } from './terminals/service.ts'
 import { type MessagePortLike, transportFromPort } from './transport.ts'
 import { createArchiver } from './workspaces/archive.ts'
-import { loginShellEnv } from './workspaces/shell-env.ts'
+import { adoptLoginPath, loginShellEnv } from './workspaces/shell-env.ts'
 
 interface ParentPortLike {
   once(
@@ -59,6 +60,10 @@ const argument = (name: string): string => {
   if (!value) throw new Error(`Missing --${name}`)
   return value
 }
+// The login shell's PATH, found at once so the first setup script doesn't wait for it, and so
+// git is found where the user keeps it (an app from the Dock gets a bare PATH). Git waits for it.
+waitForTools(adoptLoginPath())
+
 const dataDir = argument('data-dir')
 const logsDir = argument('logs-dir')
 const workspacesDir = argument('workspaces-dir')
@@ -298,5 +303,3 @@ const prune = () =>
   )
 prune()
 setInterval(prune, 24 * 60 * 60_000).unref()
-// Captured now, so the first setup script doesn't wait for it.
-void loginShellEnv()

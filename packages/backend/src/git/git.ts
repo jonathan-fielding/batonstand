@@ -1,5 +1,13 @@
 import { execFile } from 'node:child_process'
 
+/** Git waits for this before it starts: the backend sets it to when PATH has been widened. */
+let toolsReady: Promise<unknown> = Promise.resolve()
+
+/** Has git wait for `ready` before running, so it can be found wherever the user keeps it. */
+export function waitForTools(ready: Promise<unknown>) {
+  toolsReady = ready.catch(() => {})
+}
+
 export interface GitResult {
   ok: boolean
   stdout: string
@@ -28,6 +36,19 @@ export function git(
     /** Keeps stdout as printed, for `-z` output whose first or last path may hold spaces. */
     raw?: boolean
   } = {},
+): Promise<GitResult> {
+  return toolsReady.then(() => run(cwd, args, { timeoutMs, input, env, raw }))
+}
+
+function run(
+  cwd: string,
+  args: string[],
+  {
+    timeoutMs,
+    input,
+    env,
+    raw,
+  }: { timeoutMs: number; input?: string; env?: Record<string, string>; raw: boolean },
 ): Promise<GitResult> {
   return new Promise((resolve) => {
     const child = execFile(
