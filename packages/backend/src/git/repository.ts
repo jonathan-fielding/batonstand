@@ -29,9 +29,10 @@ export async function inspectRepository(path: string): Promise<RepositoryInfo> {
   const inside = await git(path, ['rev-parse', '--is-inside-work-tree', '--is-bare-repository'])
   // Without the Command Line Tools, macOS's /usr/bin/git stub fails with an xcrun error.
   if (inside.code === -1 || inside.stderr.includes('xcrun: error')) {
+    const detail = inside.reason ?? inside.stderr.split('\n')[0]
     throw new ProtocolError(
       'git_unavailable',
-      'Git isn’t installed or couldn’t be run. Install the Xcode Command Line Tools with `xcode-select --install`.',
+      `Git couldn’t be run${detail ? ` (${detail})` : ''}. If it isn’t installed, install the Xcode Command Line Tools with \`xcode-select --install\`.`,
     )
   }
   const [isWorkTree, isBare] = inside.stdout.split('\n')

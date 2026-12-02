@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { type ExecFileException, execFile } from 'node:child_process'
 
 /** Git waits for this before it starts: the backend sets it to when PATH has been widened. */
 let toolsReady: Promise<unknown> = Promise.resolve()
@@ -14,6 +14,8 @@ export interface GitResult {
   stderr: string
   /** Exit code; -1 if git couldn't be started. */
   code: number
+  /** When git couldn't be started or was stopped: why, in the system's words. */
+  reason?: string
 }
 
 /**
@@ -66,6 +68,7 @@ function run(
           stdout: raw ? stdout : stdout.trim(),
           stderr: stderr.trim(),
           code,
+          ...(code === -1 && error && { reason: whyNotStarted(error) }),
         })
       },
     )
@@ -73,4 +76,10 @@ function run(
     child.stdin?.on('error', () => {})
     child.stdin?.end(input ?? '')
   })
+}
+
+/** Why a git that couldn't be started or was stopped didn't run, briefly. */
+function whyNotStarted(error: ExecFileException) {
+  if (error.killed) return `it was stopped (${error.signal ?? 'timed out'})`
+  return `${String(error.code ?? 'error')}: ${error.message.split('\n')[0] ?? ''}`.trim()
 }

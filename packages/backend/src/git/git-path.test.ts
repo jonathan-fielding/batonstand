@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
 import { git, waitForTools } from './git.ts'
+import { inspectRepository } from './repository.ts'
 import { fixtureDir } from './test-repos.ts'
 
 const dir = fixtureDir()
@@ -37,5 +38,10 @@ describe('finding git', () => {
   it('reports git as unavailable (code -1) when nothing on the path is git', async () => {
     process.env.PATH = dir.path('nowhere')
     expect((await git(dir.root, ['status'])).code).toBe(-1)
+  })
+
+  it('says why git couldn’t be run when adding a repository', async () => {
+    process.env.PATH = dir.path('nowhere')
+    await expect(inspectRepository(dir.root)).rejects.toThrow(/Git couldn’t be run \(ENOENT/)
   })
 })
