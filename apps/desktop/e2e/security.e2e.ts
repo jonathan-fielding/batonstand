@@ -110,6 +110,7 @@ describe('renderer', () => {
         'setShortcuts',
         'setViewing',
         'subscribe',
+        'updates',
         'versions',
       ],
     })
