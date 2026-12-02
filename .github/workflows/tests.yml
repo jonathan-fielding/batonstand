@@ -47,4 +47,4 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: End-to-end tests (packaged debug build)
-        run: pnpm test:e2e --shard=${{ matrix.shard }}/2
+        run: pnpm test:e2e --shard=${{ matrix.shard }}/2 --file-parallelism --max-workers=2
