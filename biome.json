@@ -11,8 +11,7 @@
       "!packages/backend/drizzle",
       "!**/__snapshots__",
       "!apps/desktop/themes/*/syntax",
-      "!themes/*/syntax",
-      "!CHANGELOG.md"
+      "!themes/*/syntax"
     ]
   },
   "formatter": {
