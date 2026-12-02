@@ -24,6 +24,7 @@ import type { Database } from './db/index.ts'
 import { createDiffService } from './diff/service.ts'
 import type { ExtensionManager } from './extensions/manager.ts'
 import { createContentSearch } from './files/grep.ts'
+import { createImageReader } from './files/image.ts'
 import { workerRanker } from './files/ranker.ts'
 import { createFileReader } from './files/read.ts'
 import { createFileSearch } from './files/search.ts'
@@ -498,6 +499,7 @@ export function createCommandHandlers({
   const searchFiles = createFileSearch(db, searchWorker ? workerRanker(searchWorker) : undefined)
   const searchContents = createContentSearch(db, rgPath)
   const readFile = createFileReader(db)
+  const readImage = createImageReader(db)
   const listFolder = createFileLister(db)
   const otherApps = createOpenIn(db, openInOptions)
   /** Sends messages that were waiting for a workspace to be ready. */
@@ -1043,6 +1045,7 @@ export function createCommandHandlers({
     },
     'files.list': ({ workspaceId, path }) => listFolder(workspaceId, path),
     'files.read': ({ workspaceId, path }) => readFile(workspaceId, path),
+    'files.image': ({ workspaceId, path }) => readImage(workspaceId, path),
     'reviews.list': async ({ workspaceId, ...compared }) => ({
       threads: await reviews.list(workspaceId, compared),
     }),

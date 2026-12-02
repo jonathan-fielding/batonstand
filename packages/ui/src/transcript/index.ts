@@ -10,7 +10,7 @@ export {
   type Token,
   useCodeTheme,
 } from './highlight.ts'
-export { Markdown } from './Markdown.tsx'
+export { Markdown, MarkdownImages, type RenderMarkdownImage } from './Markdown.tsx'
 export { buildTranscript, type ToolCall, type ToolResult, type TranscriptItem } from './model.ts'
 export {
   formatDuration,

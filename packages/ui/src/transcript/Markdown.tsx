@@ -1,10 +1,27 @@
-import { memo } from 'react'
-import ReactMarkdown, { type Components } from 'react-markdown'
+import { createContext, memo, type ReactNode, useContext } from 'react'
+import ReactMarkdown, { type Components, defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { CodeBlock } from './CodeBlock.tsx'
 import { languageFor } from './highlight.ts'
 
+/**
+ * Shows a picture a message names. The page can't load files or the web itself, so the app
+ * reads it; without this, only its description is shown.
+ */
+export type RenderMarkdownImage = (src: string, alt: string) => ReactNode
+
+const ImageContext = createContext<RenderMarkdownImage | null>(null)
+export const MarkdownImages = ImageContext.Provider
+
+function MarkdownImage({ src, alt }: { src: string; alt: string }) {
+  const render = useContext(ImageContext)
+  if (src.startsWith('data:image/')) return <img src={src} alt={alt} className="max-w-full" />
+  if (render && src) return render(src, alt)
+  return <span className="text-fg-muted">{alt || src}</span>
+}
+
 const components: Components = {
+  img: ({ src, alt }) => <MarkdownImage src={typeof src === 'string' ? src : ''} alt={alt ?? ''} />,
   p: ({ children }) => <p className="my-2 first:mt-0 last:mb-0">{children}</p>,
   h1: ({ children }) => <h1 className="mt-4 mb-2 text-lg font-semibold first:mt-0">{children}</h1>,
   h2: ({ children }) => (
@@ -49,6 +66,10 @@ const components: Components = {
   },
 }
 
+/** Pictures may also be named by a `file:` address, or a `data:` one. */
+const urlTransform = (url: string, key: string) =>
+  key === 'src' && /^(file:|data:image\/)/i.test(url) ? url : defaultUrlTransform(url)
+
 /** Agent Markdown (GitHub-flavoured), with highlighted code blocks. Raw HTML isn't rendered. */
 export const Markdown = memo(function Markdown({
   text,
@@ -59,7 +80,11 @@ export const Markdown = memo(function Markdown({
 }) {
   return (
     <div className={`text-sm leading-6 break-words ${className}`}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={components}
+        urlTransform={urlTransform}
+      >
         {text}
       </ReactMarkdown>
     </div>
