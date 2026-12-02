@@ -24,12 +24,14 @@ import { useComposerRequests, useComposerState, useDraftReloads } from './compos
 import { useCenterTabs, useDiffTurn } from './diffs.ts'
 import { useMentionSearch } from './extensions.ts'
 import { useFollowNewest } from './follow-newest.ts'
+import { InitializingCard } from './InitializingCard.tsx'
 import { useNewWorkspaceDialog } from './NewWorkspaceDialog.tsx'
 import { RewindDialog, UndoFileDialog } from './RewindDialogs.tsx'
 import { useSessionFeed, useSessionStream } from './session-stream.ts'
 import { useInterrupt, useQueueActions, useResolveApproval, useSendMessage } from './sessions.ts'
 import { useSetting } from './settings.ts'
 import { useShortcuts } from './shortcuts.ts'
+import { isInitializing } from './workspace-logs.ts'
 
 /** A stable empty choice (a fresh object would re-render forever). */
 const NO_CHOICE: ModelChoice = {}
@@ -43,9 +45,12 @@ const NO_FILES: FileAttachment[] = []
 /** The workspace's chosen chat: its live event feed and a message box. */
 export function ChatView({
   workspace,
+  hasSetup,
   onFork,
 }: {
   workspace: Workspace
+  /** Whether a setup script runs for the workspace, so has a log to show. */
+  hasSetup: boolean
   /** Starts a new chat from this one, up to a turn's end. */
   onFork: (sessionId: string, turnId?: string) => void
 }) {
@@ -166,6 +171,8 @@ export function ChatView({
         void attach.addFiles(dropped)
       }}
     >
+      {/* Above the transcript, so its log growing doesn't scroll it away. */}
+      {isInitializing(workspace) && <InitializingCard workspace={workspace} hasSetup={hasSetup} />}
       <section
         // Each chat scrolls on its own, opening at its newest message.
         key={session?.id}

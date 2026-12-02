@@ -61,6 +61,9 @@ async function newWorkspace() {
 
 const status = () => page.getByTestId('workspace-status').textContent()
 const setupLog = () => page.getByRole('log', { name: 'Setup log' }).textContent()
+const card = () => page.getByRole('region', { name: 'Initialization', exact: true })
+const tabs = () =>
+  page.getByRole('tablist', { name: 'Workspace' }).getByRole('tab').allTextContents()
 
 describe('setup script, end to end in the packaged app', () => {
   it('a failing script leaves the workspace failed, with its log viewable', async () => {
@@ -80,8 +83,12 @@ describe('setup script, end to end in the packaged app', () => {
     // Fixed, it can be retried from the workspace.
     await saveSetupScript('echo "all good in $(basename "$PWD")"')
     await page.locator(`[data-workspace="${name}"] button[data-row]`).click()
-    await page.getByRole('button', { name: 'Retry setup' }).click()
+    await card().getByRole('button', { name: 'Retry setup' }).click()
     await expect.poll(status, { timeout: 20_000 }).toBe('Ready')
+    // Ready, the card goes; the log is in the Logs menu.
+    await expect.poll(() => card().count()).toBe(0)
+    await page.getByRole('button', { name: 'Logs' }).click()
+    await page.getByRole('menuitem', { name: 'Setup log' }).click()
     await expect.poll(setupLog).toContain(`all good in ${name}`)
   })
 
@@ -89,7 +96,17 @@ describe('setup script, end to end in the packaged app', () => {
     await saveSetupScript('echo waiting\nsleep 30')
     await newWorkspace()
     await expect.poll(status, { timeout: 20_000 }).toBe('Running the setup script…')
-    await page.getByRole('button', { name: 'Cancel setup' }).click()
+    // It opens on its chat, which waits, with the logs in a card rather than tabs.
+    expect(await tabs()).not.toContain('Setup log')
+    expect(await tabs()).not.toContain('Initialization log')
+    expect(await page.getByRole('button', { name: 'Send' }).getAttribute('title')).toBe(
+      'The workspace isn’t ready yet',
+    )
+    const toggle = card().getByRole('button', { name: /^Initializing/ })
+    expect(await toggle.getAttribute('aria-expanded')).toBe('false')
+    await toggle.click()
+    await expect.poll(setupLog).toContain('waiting')
+    await card().getByRole('button', { name: 'Cancel setup' }).click()
     await expect.poll(status).toBe('Failed: Setup was cancelled.')
   })
 })
