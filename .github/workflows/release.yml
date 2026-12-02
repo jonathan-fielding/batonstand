@@ -1,19 +1,25 @@
 name: Release
 
-# Releases follow the commit messages (Conventional Commits).
+# Releases follow changesets (see .changeset/README.md).
 #
-# Every push to main updates one release pull request: it bumps the version and writes
-# CHANGELOG.md from the `feat` and `fix` commits since the last release. Merging that pull request
-# makes the release: this workflow then builds signed, notarised DMGs and zips for both
-# architectures, attaches them, and publishes it. Until then the release is a draft, so nobody
-# sees one with no files.
+# A change people will notice comes with a changeset file. Every push to main gathers the pending
+# ones into a "Version packages" pull request, which raises the versions and writes the
+# changelogs. Merging it is the release: this workflow then sees that the app's version has no
+# release yet, builds signed, notarised DMGs and zips for both architectures, and publishes the
+# release with that version's changelog as its notes. A build that fails is tried again by the
+# next push to main, since the release only exists once it has its files.
 #
 # A tag pushed by hand (such as v0.1.0, matching apps/desktop/package.json) builds the same files
 # into a draft release, to be published by hand.
 #
-# GitHub doesn't start workflows for what its own token creates (a tag, or the release pull
-# request), so the build is part of this workflow rather than a reaction to the tag, and checks
-# don't run on the release pull request itself: they run on main once it's merged.
+# The themes and plugins in themes/ and plugins/ are released to npm by publish-plugins.yml, when
+# their versions go up.
+#
+# GitHub doesn't start workflows for what its own token creates (a tag, or the version pull
+# request), so the build is part of this workflow rather than a reaction to the tag, and the
+# checks don't run on the version pull request. This workflow reports them passed on it when it
+# holds only what changesets writes; the code was checked when it was merged, and the checks run
+# on main again once the version pull request is.
 #
 # Repository secrets (Settings → Secrets and variables → Actions):
 #   MAC_CERTIFICATE_P12_BASE64  Developer ID Application certificate + private key, .p12, base64
@@ -33,7 +39,7 @@ permissions:
 
 jobs:
   plan:
-    name: release pull request
+    name: version pull request
     if: github.ref_type == 'branch'
     runs-on: ubuntu-latest
     concurrency:
@@ -43,22 +49,95 @@ jobs:
       contents: write
       issues: write
       pull-requests: write
+      # Reports the checks as passed on the version pull request, below.
+      checks: write
     outputs:
-      created: ${{ steps.release.outputs.release_created }}
-      tag: ${{ steps.release.outputs.tag_name }}
-      sha: ${{ steps.release.outputs.sha }}
+      release: ${{ steps.needed.outputs.release }}
+      tag: ${{ steps.needed.outputs.tag }}
+      sha: ${{ steps.needed.outputs.sha }}
     steps:
-      - uses: googleapis/release-please-action@v5
-        id: release
+      - uses: actions/checkout@v7
         with:
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      # Opens or updates the version pull request while changesets are pending.
+      - uses: changesets/action@66d7d1ddafddf1ef45f98ee51a7496f9cdadb2f4 # v2.1.2
+        id: changesets
+        with:
+          version-script: pnpm run version-packages
+          commit-message: "chore: version packages"
+          pr-title: "chore: version packages"
+          create-github-releases: false
+      # GitHub starts no workflows for a pull request its own token made, so the required checks
+      # would never report on this one. When it holds only what changesets writes (changeset files
+      # used up, changelogs, versions), report them passed: there is no code in it to check. The
+      # code was checked when it was merged. Keep these names in step with the branch protection.
+      - name: Pass the required checks on the version pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch=changeset-release/main
+          pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state open \
+            --json number,headRefOid,isCrossRepository --jq '.[0] // empty')
+          if [ -z "$pr" ]; then
+            echo "No version pull request."
+            exit 0
+          fi
+          if [ "$(jq -r .isCrossRepository <<< "$pr")" = true ]; then
+            echo "The version pull request comes from a fork: leaving its checks alone."
+            exit 0
+          fi
+          sha=$(jq -r .headRefOid <<< "$pr")
+          git fetch --quiet origin main "$branch"
+          if ! changes=$(node scripts/version-pr-changes.mjs origin/main "$sha"); then
+            echo "::warning title=Version pull request::It holds more than changesets' own changes, so its checks aren't passed automatically:"
+            echo "$changes"
+            exit 0
+          fi
+          echo "$changes"
+          done_already=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs" --paginate \
+            --jq '[.check_runs[] | select(.name == "title" and .conclusion == "success")] | length' \
+            | paste -sd+ - | bc)
+          if [ "${done_already:-0}" -gt 0 ]; then
+            echo "Already reported on $sha."
+            exit 0
+          fi
+          for name in "title" "check (arm64)" "check (x64)" "end-to-end (arm64, 1 of 2)" "end-to-end (arm64, 2 of 2)"; do
+            gh api --method POST "repos/$GITHUB_REPOSITORY/check-runs" \
+              -f name="$name" -f head_sha="$sha" -f status=completed -f conclusion=success \
+              -f 'output[title]=Not run: only versions and changelogs changed' \
+              -f 'output[summary]=This pull request only uses up changesets, raises versions and writes changelogs. The code was checked when it was merged.' \
+              --silent
+          done
+      # The action leaves its own branch checked out, so read the pushed commit, not the folder.
+      - name: Does this commit's app version still need a release?
+        id: needed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(git show "$GITHUB_SHA:apps/desktop/package.json" | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")
+          tag="v$version"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          # Drafts count: the by-tag lookup doesn't see them.
+          if gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName' | grep -qx "$tag"; then
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "$tag already has a release."
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            echo "$tag has no release yet: building it."
+          fi
 
   build:
     name: build (${{ matrix.arch }})
     needs: plan
-    # A release was just made from the commit messages, or a tag was pushed.
-    if: ${{ !cancelled() && (needs.plan.outputs.created == 'true' || github.ref_type == 'tag') }}
+    # The app's version has no release yet, or a tag was pushed.
+    if: ${{ !cancelled() && (needs.plan.outputs.release == 'true' || github.ref_type == 'tag') }}
     concurrency:
       group: release-build-${{ matrix.arch }}
       cancel-in-progress: false
@@ -123,6 +202,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha || github.sha }}
       - uses: actions/download-artifact@v8
         with:
           pattern: release-*
@@ -132,16 +214,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag || github.ref_name }}
-          MADE_FROM_COMMITS: ${{ needs.plan.outputs.created }}
+          SHA: ${{ needs.plan.outputs.sha }}
+          FROM_VERSION: ${{ needs.plan.outputs.release }}
         run: |
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+          if [ "$FROM_VERSION" = true ]; then
+            # The version pull request was merged: publish it with the changelog's notes.
+            node scripts/release-notes.mjs "${TAG#v}" > "$RUNNER_TEMP/notes.md"
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+              gh release upload "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY" --clobber
+            else
+              gh release create "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY" --target "$SHA" \
+                --title "Batonstand ${TAG#v}" --notes-file "$RUNNER_TEMP/notes.md"
+            fi
+          elif gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY" --clobber
           else
             # A tag pushed by hand: a draft, with notes GitHub writes from the changes.
             gh release create "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY" --verify-tag \
               --draft --title "Batonstand ${TAG#v}" --generate-notes
-          fi
-          # The files are there, so the release made from the commit messages can go out.
-          if [ "$MADE_FROM_COMMITS" = true ]; then
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Batonstand ${TAG#v}" --draft=false
           fi

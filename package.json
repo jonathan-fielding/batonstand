@@ -18,10 +18,14 @@
     "test:e2e": "pnpm --filter @batonstand/desktop test:e2e",
     "plugins:check": "pnpm --filter @batonstand/backend exec vitest run src/plugins/official.test.ts",
     "plugins:publish:dry": "node scripts/publish-plugins.mjs --dry-run",
-    "clean": "turbo run clean && rm -rf .turbo"
+    "clean": "turbo run clean && rm -rf .turbo",
+    "changeset": "changeset",
+    "version-packages": "changeset version && biome format --write ."
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
+    "@changesets/changelog-github": "^2.0.0",
+    "@changesets/cli": "^3.1.0",
     "@types/node": "^24.19.4",
     "turbo": "2.11.13",
     "typescript": "7.0.2",

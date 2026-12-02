@@ -1,0 +1,27 @@
+# Changelog
+
+## [0.3.1](https://github.com/jonathan-fielding/batonstand/compare/v0.3.0...v0.3.1) (2026-12-02)
+
+### Bug Fixes
+
+- **git:** say why git couldn't be run, and find git where the user's shell does ([#19](https://github.com/jonathan-fielding/batonstand/issues/19)) ([b54c881](https://github.com/jonathan-fielding/batonstand/commit/b54c881be53253cb4eefae2565bbe5df0cd63c89))
+
+## [0.3.0](https://github.com/jonathan-fielding/batonstand/compare/v0.2.1...v0.3.0) (2026-12-02)
+
+### Features
+
+- **environment:** pass variables set in Settings to agents, terminals and scripts ([#14](https://github.com/jonathan-fielding/batonstand/issues/14)) ([4559ad9](https://github.com/jonathan-fielding/batonstand/commit/4559ad947064411e604e9deffe2891293e2a5448))
+- **sidebar:** add a Groups layout that groups repositories ([#12](https://github.com/jonathan-fielding/batonstand/issues/12)) ([1d3e0e7](https://github.com/jonathan-fielding/batonstand/commit/1d3e0e7f638fb1021b0f9dcb2cb26e7b16837644))
+- **workspaces:** show initialization as a card in the chat instead of a log tab ([#16](https://github.com/jonathan-fielding/batonstand/issues/16)) ([4cd4e80](https://github.com/jonathan-fielding/batonstand/commit/4cd4e80992532c7a2a634d878275295e2297200e))
+
+## [0.2.1](https://github.com/jonathan-fielding/batonstand/compare/v0.2.0...v0.2.1) (2026-12-01)
+
+### Bug Fixes
+
+- **release:** leave the changelog out of the format check ([#13](https://github.com/jonathan-fielding/batonstand/issues/13)) ([8c1b475](https://github.com/jonathan-fielding/batonstand/commit/8c1b4758583f0d2a755eba30833ffa8b2f23bc8d))
+
+## [0.2.0](https://github.com/jonathan-fielding/batonstand/compare/v0.1.0...v0.2.0) (2026-12-01)
+
+### Features
+
+- **settings:** add a control for general preferences, and test that every setting has one ([#10](https://github.com/jonathan-fielding/batonstand/issues/10)) ([1c6056d](https://github.com/jonathan-fielding/batonstand/commit/1c6056d21e29afe67aff3659d9b07d8d78312250))

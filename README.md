@@ -3,7 +3,9 @@
 A local-first desktop app that runs coding agents in parallel, each in its own git worktree, so
 you can review, compare and merge their work from one place. It can be extended with plugins.
 
-Batonstand is in early development: it's for macOS, and there's no release to download yet.
+Batonstand is in early development and is for macOS. Download the latest signed and notarised
+build, for Apple Silicon or Intel, from the
+[Releases](https://github.com/jonathan-fielding/batonstand/releases) page.
 
 ## Development
 
@@ -15,6 +17,14 @@ pnpm install
 pnpm check      # Biome lint + format check, typecheck (tsc -b), Vitest
 pnpm format     # apply Biome fixes
 ```
+
+## Releasing
+
+A change people will notice, such as a new feature or a fix, comes with a changeset: run
+`pnpm changeset`, say which package changes and how, and commit the file it writes. Releases are
+made from those files, not from commit messages; see [`.changeset/README.md`](.changeset/README.md).
+The Release workflow keeps a "Version packages" pull request up to date, and merging it builds and
+publishes the app.
 
 ## Layout
 
