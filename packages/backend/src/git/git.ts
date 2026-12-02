@@ -1,4 +1,12 @@
-import { execFile } from 'node:child_process'
+import { type ExecFileException, execFile } from 'node:child_process'
+
+/** Git waits for this before it starts: the backend sets it to when PATH has been widened. */
+let toolsReady: Promise<unknown> = Promise.resolve()
+
+/** Has git wait for `ready` before running, so it can be found wherever the user keeps it. */
+export function waitForTools(ready: Promise<unknown>) {
+  toolsReady = ready.catch(() => {})
+}
 
 export interface GitResult {
   ok: boolean
@@ -6,6 +14,8 @@ export interface GitResult {
   stderr: string
   /** Exit code; -1 if git couldn't be started. */
   code: number
+  /** When git couldn't be started or was stopped: why, in the system's words. */
+  reason?: string
 }
 
 /**
@@ -29,6 +39,19 @@ export function git(
     raw?: boolean
   } = {},
 ): Promise<GitResult> {
+  return toolsReady.then(() => run(cwd, args, { timeoutMs, input, env, raw }))
+}
+
+function run(
+  cwd: string,
+  args: string[],
+  {
+    timeoutMs,
+    input,
+    env,
+    raw,
+  }: { timeoutMs: number; input?: string; env?: Record<string, string>; raw: boolean },
+): Promise<GitResult> {
   return new Promise((resolve) => {
     const child = execFile(
       'git',
@@ -45,6 +68,7 @@ export function git(
           stdout: raw ? stdout : stdout.trim(),
           stderr: stderr.trim(),
           code,
+          ...(code === -1 && error && { reason: whyNotStarted(error) }),
         })
       },
     )
@@ -52,4 +76,10 @@ export function git(
     child.stdin?.on('error', () => {})
     child.stdin?.end(input ?? '')
   })
+}
+
+/** Why a git that couldn't be started or was stopped didn't run, briefly. */
+function whyNotStarted(error: ExecFileException) {
+  if (error.killed) return `it was stopped (${error.signal ?? 'timed out'})`
+  return `${String(error.code ?? 'error')}: ${error.message.split('\n')[0] ?? ''}`.trim()
 }
