@@ -5,6 +5,7 @@ import {
   type MenuCommand,
   type PreviewEvent,
   type PreviewRequest,
+  type UpdateStatus,
 } from '@batonstand/protocol'
 import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from 'electron'
 import { IpcChannel } from '../shared/ipc-channels.ts'
@@ -71,6 +72,20 @@ const api: DesktopApi = {
         ipcRenderer.removeListener(IpcChannel.previewEvent, handler)
       }
     },
+  },
+  updates: {
+    configure: (preferences) => ipcRenderer.send(IpcChannel.updatesConfigure, preferences),
+    getStatus: () => ipcRenderer.invoke(IpcChannel.updatesGetStatus),
+    onStatus: (listener) => {
+      const handler = (_event: IpcRendererEvent, status: UpdateStatus) => listener(status)
+      ipcRenderer.on(IpcChannel.updatesStatus, handler)
+      return () => {
+        ipcRenderer.removeListener(IpcChannel.updatesStatus, handler)
+      }
+    },
+    check: () => ipcRenderer.send(IpcChannel.updatesCheck),
+    download: () => ipcRenderer.send(IpcChannel.updatesDownload),
+    install: () => ipcRenderer.send(IpcChannel.updatesInstall),
   },
   onOpenWorkspace: (listener) => {
     const handler = (_event: IpcRendererEvent, workspaceId: string, sessionId: string) =>

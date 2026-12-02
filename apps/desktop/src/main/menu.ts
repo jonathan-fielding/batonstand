@@ -55,7 +55,11 @@ function sendToWindow(command: MenuCommand): void {
 }
 
 /** The menus, with the user's shortcuts where they have their own. */
-function menus(shortcuts: ShortcutOverrides, logsDir: string): MenuItemConstructorOptions[] {
+function menus(
+  shortcuts: ShortcutOverrides,
+  logsDir: string,
+  checkForUpdates: () => void,
+): MenuItemConstructorOptions[] {
   /** A menu item whose work happens in the window; its shortcut is the registry's. */
   const item = (id: MenuCommand, label: string): MenuItemConstructorOptions => ({
     id,
@@ -73,6 +77,7 @@ function menus(shortcuts: ShortcutOverrides, logsDir: string): MenuItemConstruct
       role: 'appMenu',
       submenu: [
         { role: 'about' },
+        { id: 'check-for-updates', label: 'Check for Updates…', click: checkForUpdates },
         separator,
         item('open-settings', 'Settings…'),
         separator,
@@ -202,11 +207,13 @@ function menus(shortcuts: ShortcutOverrides, logsDir: string): MenuItemConstruct
 export function setApplicationMenu({
   logsDir,
   shortcuts = {},
+  checkForUpdates,
 }: {
   logsDir: string
   shortcuts?: ShortcutOverrides
+  checkForUpdates: () => void
 }): void {
-  Menu.setApplicationMenu(Menu.buildFromTemplate(menus(shortcuts, logsDir)))
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menus(shortcuts, logsDir, checkForUpdates)))
   if (__BATON_DEBUG_BUILD__) {
     noteShortcuts()
     clickMenuItemOnSignal()

@@ -179,12 +179,18 @@ jobs:
           pnpm --filter @batonstand/desktop package:release
       - name: Check Gatekeeper accepts it (spctl --assess) and it is notarised
         run: pnpm --filter @batonstand/desktop verify:package --release
+      # The app's updater won't install a zip whose size and SHA-256 aren't the ones listed here.
+      - name: Write the update manifest
+        env:
+          TAG: ${{ needs.plan.outputs.tag || github.ref_name }}
+        run: node scripts/update-manifest.mjs "${TAG#v}" apps/desktop/release
       - uses: actions/upload-artifact@v7
         with:
           name: release
           path: |
             apps/desktop/release/*.dmg
             apps/desktop/release/*.zip
+            apps/desktop/release/latest-mac.json
           if-no-files-found: error
 
   publish:
@@ -202,7 +208,7 @@ jobs:
         with:
           name: release
           path: artifacts
-      - name: Attach the DMG and zip
+      - name: Attach the DMG, zip and update manifest
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag || github.ref_name }}

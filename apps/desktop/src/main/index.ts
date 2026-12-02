@@ -33,6 +33,7 @@ import {
   refuseRemoteDebugging,
   registerAppScheme,
 } from './security.ts'
+import { startUpdater } from './updater-host.ts'
 
 const devServerUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL
 
@@ -254,8 +255,24 @@ app.whenReady().then(async () => {
     handleAppScheme(ses, join(import.meta.dirname, '../renderer'))
   }
 
-  setApplicationMenu({ logsDir: logs.dir })
-  registerMenuIpc((shortcuts) => setApplicationMenu({ logsDir: logs.dir, shortcuts }), appOrigin)
+  const updater = startUpdater({
+    allowedOrigin: appOrigin,
+    // The backend saves its work before the app quits into the new version.
+    beforeInstall: async () => {
+      await backend.shutdown()
+      backendStopped = true
+    },
+  })
+  /** Check for Updates…: the window says what was found. */
+  const checkForUpdates = () => {
+    if (!mainWindow) openMainWindow()
+    void updater.check(true)
+  }
+  setApplicationMenu({ logsDir: logs.dir, checkForUpdates })
+  registerMenuIpc(
+    (shortcuts) => setApplicationMenu({ logsDir: logs.dir, shortcuts, checkForUpdates }),
+    appOrigin,
+  )
   registerBackendIpc(backend, appOrigin)
   registerProtocolRelay(backend, appOrigin)
   registerDialogIpc(appOrigin)

@@ -5,6 +5,7 @@ import type { ProtocolClient } from './client.ts'
 import type { PreviewEvent } from './preview.ts'
 import type { MenuCommand, ShortcutOverrides } from './shortcuts.ts'
 import type { WindowAppearance } from './themes.ts'
+import type { UpdatePreferences, UpdateStatus } from './updates.ts'
 
 /** What the preload script exposes to the renderer as `window.api`. */
 export interface DesktopApi {
@@ -55,6 +56,20 @@ export interface DesktopApi {
     release(workspaceId: string): void
     /** Answers main's questions about the tabs, for the agent. Returns an unsubscribe. */
     onRequest(listener: (request: PreviewRequest) => Promise<PreviewReply>): () => void
+  }
+  /** The app's own updates, from GitHub Releases. */
+  readonly updates: {
+    /** Gives main the update settings; it doesn't look for updates until it has them. */
+    configure(preferences: UpdatePreferences): void
+    getStatus(): Promise<UpdateStatus>
+    /** Calls `listener` on every status change. Returns an unsubscribe function. */
+    onStatus(listener: (status: UpdateStatus) => void): () => void
+    /** Looks now, as Check for Updates… does. */
+    check(): void
+    /** Downloads the update that was found. */
+    download(): void
+    /** Restarts into the downloaded update. Ask first if agents are working. */
+    install(): void
   }
   /** Calls `listener` when a notification is clicked. Returns an unsubscribe function. */
   onOpenWorkspace(listener: (workspaceId: string, sessionId: string) => void): () => void

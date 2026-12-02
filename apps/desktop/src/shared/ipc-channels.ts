@@ -32,6 +32,15 @@ export const IpcChannel = {
   previewReply: 'preview:reply',
   /** Window → main: the theme in use, for what macOS draws and the window's background. */
   setAppearance: 'appearance:set',
+  /** Window → main: the update settings. */
+  updatesConfigure: 'updates:configure',
+  /** Window → main: what the updater is doing; main → window: it changed. */
+  updatesGetStatus: 'updates:get-status',
+  updatesStatus: 'updates:status',
+  /** Window → main: look now, download what was found, restart into it. */
+  updatesCheck: 'updates:check',
+  updatesDownload: 'updates:download',
+  updatesInstall: 'updates:install',
   /** Protocol messages, both ways. */
   protocol: 'protocol',
 } as const
