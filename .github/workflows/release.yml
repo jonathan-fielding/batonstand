@@ -5,7 +5,7 @@ name: Release
 # A change people will notice comes with a changeset file. Every push to main gathers the pending
 # ones into a "Version packages" pull request, which raises the versions and writes the
 # changelogs. Merging it is the release: this workflow then sees that the app's version has no
-# release yet, builds signed, notarised DMGs and zips for both architectures, and publishes the
+# release yet, builds a signed, notarised DMG and zip for Apple Silicon, and publishes the
 # release with that version's changelog as its notes. A build that fails is tried again by the
 # next push to main, since the release only exists once it has its files.
 #
@@ -16,8 +16,8 @@ name: Release
 # their versions go up.
 #
 # GitHub doesn't start workflows for what its own token creates (a tag, or the version pull
-# request), so the build is part of this workflow rather than a reaction to the tag, and the
-# checks don't run on the version pull request. This workflow reports them passed on it when it
+# request), so the build is part of this workflow rather than a reaction to the tag, and
+# tests.yml doesn't run on the version pull request. This workflow reports them passed on it when it
 # holds only what changesets writes; the code was checked when it was merged, and the checks run
 # on main again once the version pull request is.
 #
@@ -76,7 +76,8 @@ jobs:
       # GitHub starts no workflows for a pull request its own token made, so the required checks
       # would never report on this one. When it holds only what changesets writes (changeset files
       # used up, changelogs, versions), report them passed: there is no code in it to check. The
-      # code was checked when it was merged. Keep these names in step with the branch protection.
+      # code was checked when it was merged. Keep these names in step with tests.yml's jobs and
+      # the branch protection.
       - name: Pass the required checks on the version pull request
         env:
           GH_TOKEN: ${{ github.token }}
@@ -101,13 +102,13 @@ jobs:
           fi
           echo "$changes"
           done_already=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs" --paginate \
-            --jq '[.check_runs[] | select(.name == "title" and .conclusion == "success")] | length' \
+            --jq '[.check_runs[] | select(.name == "check" and .conclusion == "success")] | length' \
             | paste -sd+ - | bc)
           if [ "${done_already:-0}" -gt 0 ]; then
             echo "Already reported on $sha."
             exit 0
           fi
-          for name in "title" "check (arm64)" "check (x64)" "end-to-end (arm64, 1 of 2)" "end-to-end (arm64, 2 of 2)"; do
+          for name in "check" "end-to-end (1 of 2)" "end-to-end (2 of 2)"; do
             gh api --method POST "repos/$GITHUB_REPOSITORY/check-runs" \
               -f name="$name" -f head_sha="$sha" -f status=completed -f conclusion=success \
               -f 'output[title]=Not run: only versions and changelogs changed' \
@@ -134,22 +135,14 @@ jobs:
           fi
 
   build:
-    name: build (${{ matrix.arch }})
+    name: build
     needs: plan
     # The app's version has no release yet, or a tag was pushed.
     if: ${{ !cancelled() && (needs.plan.outputs.release == 'true' || github.ref_type == 'tag') }}
     concurrency:
-      group: release-build-${{ matrix.arch }}
+      group: release-build
       cancel-in-progress: false
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - arch: arm64
-            runner: macos-latest
-          - arch: x64
-            runner: macos-15-intel
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
         with:
@@ -183,12 +176,12 @@ jobs:
           export APPLE_API_KEY="$RUNNER_TEMP/AuthKey.p8"
           printf '%s' "$APPLE_API_KEY_P8" > "$APPLE_API_KEY"
           trap 'rm -f "$APPLE_API_KEY"' EXIT
-          pnpm --filter @batonstand/desktop package:release --${{ matrix.arch }}
+          pnpm --filter @batonstand/desktop package:release
       - name: Check Gatekeeper accepts it (spctl --assess) and it is notarised
-        run: pnpm --filter @batonstand/desktop verify:package --arch ${{ matrix.arch }} --release
+        run: pnpm --filter @batonstand/desktop verify:package --release
       - uses: actions/upload-artifact@v7
         with:
-          name: release-${{ matrix.arch }}
+          name: release
           path: |
             apps/desktop/release/*.dmg
             apps/desktop/release/*.zip
@@ -207,10 +200,9 @@ jobs:
           ref: ${{ needs.plan.outputs.sha || github.sha }}
       - uses: actions/download-artifact@v8
         with:
-          pattern: release-*
-          merge-multiple: true
+          name: release
           path: artifacts
-      - name: Attach the DMGs and zips
+      - name: Attach the DMG and zip
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag || github.ref_name }}

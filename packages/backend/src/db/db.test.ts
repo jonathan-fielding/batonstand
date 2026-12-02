@@ -69,7 +69,7 @@ describe('migrations', { timeout: 20_000 }, () => {
     const second = await openDatabase({ path, migrationsFolder, workerPath })
     expect(second.reads.getSetting('theme')).toEqual({ value: 'dark', version: 1 })
     await second.close()
-    // Two writer-thread start-ups: slow on a busy CI runner (x64 took over 5 s).
+    // Two writer-thread start-ups: slow on a busy CI runner (over 5 s seen).
   }, 20_000)
 
   it('give workspaces made before them their ports, and repositories their defaults', () => {
