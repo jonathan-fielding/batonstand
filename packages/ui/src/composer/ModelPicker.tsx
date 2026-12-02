@@ -1,4 +1,9 @@
-import { CLAUDE_MODELS, EFFORT_LEVELS, type EffortLevel } from '@batonstand/protocol'
+import {
+  CLAUDE_MODELS,
+  claudeModelLabel,
+  EFFORT_LEVELS,
+  type EffortLevel,
+} from '@batonstand/protocol'
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import { Check, ChevronDown } from 'lucide-react'
 
@@ -21,8 +26,9 @@ const EFFORT_LABELS: Record<EffortLevel, string> = {
   max: 'Max',
 }
 
-const modelLabel = (id: string | undefined) =>
-  id ? (CLAUDE_MODELS.find((m) => m.id === id)?.label ?? id) : 'Default model'
+/** "Default", with the model it stands for when that's known. */
+const defaultLabel = (prefix: string, defaultModel: string | undefined) =>
+  defaultModel ? `${prefix} (${claudeModelLabel(defaultModel)})` : prefix
 
 const ITEM =
   'relative flex cursor-default items-center rounded px-2 py-1 pl-7 text-sm outline-none select-none data-[highlighted]:bg-fg/10'
@@ -45,6 +51,7 @@ function Radio({ value, label }: { value: string; label: string }) {
 export function ModelPicker({
   value,
   onChange,
+  defaultModel,
   disabled,
   container,
   open,
@@ -52,6 +59,8 @@ export function ModelPicker({
 }: {
   value: ModelChoice
   onChange: (value: ModelChoice) => void
+  /** The model Claude Code uses when none is chosen, when known. */
+  defaultModel?: string
   disabled?: boolean
   /** Where the menu opens (default: the end of the page). */
   container?: HTMLElement | null
@@ -67,7 +76,7 @@ export function ModelPicker({
         aria-label="Model and effort"
         className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-fg-muted hover:bg-fg/10 hover:text-fg disabled:opacity-50"
       >
-        {modelLabel(value.model)}
+        {value.model ? claudeModelLabel(value.model) : defaultLabel('Default model', defaultModel)}
         {value.effort && <span> · {EFFORT_LABELS[value.effort]}</span>}
         <ChevronDown className="size-3" aria-hidden />
       </Menu.Trigger>
@@ -85,7 +94,7 @@ export function ModelPicker({
               onChange({ ...value, model: model === DEFAULT ? undefined : model })
             }
           >
-            <Radio value={DEFAULT} label="Default" />
+            <Radio value={DEFAULT} label={defaultLabel('Default', defaultModel)} />
             {CLAUDE_MODELS.map((model) => (
               <Radio key={model.id} value={model.id} label={model.label} />
             ))}

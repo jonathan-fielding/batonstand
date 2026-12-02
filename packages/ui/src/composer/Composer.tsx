@@ -47,6 +47,8 @@ export interface ComposerProps {
   onStop: () => void
   choice: ModelChoice
   onChoiceChange: (choice: ModelChoice) => void
+  /** The model Claude Code uses when none is chosen, when known (shown in the picker). */
+  defaultModel?: string
   /** The send button's name, for screen readers and its tooltip (default "Send"). */
   submitLabel?: string
   /** Taller editor (the New workspace dialog). */
@@ -225,6 +227,7 @@ export function Composer(props: ComposerProps) {
           onOpenChange={props.onPickerOpenChange}
           value={props.choice}
           onChange={props.onChoiceChange}
+          defaultModel={props.defaultModel}
           container={props.menuContainer}
         />
         <button

@@ -17,6 +17,16 @@ export const CLAUDE_MODELS: readonly ModelOption[] = [
 ]
 
 /**
+ * The model Claude Code uses when none is chosen, as it last reported at the start of a session
+ * (it comes from the user's own Claude Code settings and account). Unset until one has run.
+ */
+export const CLAUDE_DEFAULT_MODEL_SETTING = 'claude.defaultModel'
+
+/** A model's name for people: its label, or its id when it isn't one of ours. */
+export const claudeModelLabel = (id: string): string =>
+  CLAUDE_MODELS.find((model) => model.id === id)?.label ?? id
+
+/**
  * The secret holding an Anthropic API key (Settings). When set, Claude Code uses it instead of
  * the user's own Claude Code login.
  */

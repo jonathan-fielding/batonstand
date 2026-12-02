@@ -44,6 +44,8 @@ export interface RunnerListeners {
   onStatus(status: RunnerStatus, endedTurnId?: string): void
   /** The harness's own session id, for resuming after a restart. */
   onHarnessSessionId?(id: string): void
+  /** The model the harness uses when none is chosen, as it reports when it starts. */
+  onDefaultModel?(model: string): void
   /**
    * Something needs the user: a tool call to approve (tool approvals on), a plan, or questions.
    * Resolves with the answer; a request whose `signal` aborts (the turn stopped) is abandoned.

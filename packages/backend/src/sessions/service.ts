@@ -4,6 +4,7 @@ import {
   type ApprovalRequest,
   type ApprovalResponse,
   abandonedResponse,
+  CLAUDE_DEFAULT_MODEL_SETTING,
   displayMessage,
   type EffortLevel,
   EXTENSION_SERVER_PREFIX,
@@ -391,6 +392,12 @@ export function createSessionService({
         onHarnessSessionId: (harnessSessionId) => {
           if (dropped.has(created)) return
           void db.write('updateSession', { id: session.id, harnessSessionId })
+        },
+        onDefaultModel: (model) => {
+          if (db.reads.getSetting(CLAUDE_DEFAULT_MODEL_SETTING)?.value === model) return
+          void db
+            .write('setSetting', { key: CLAUDE_DEFAULT_MODEL_SETTING, value: model })
+            .catch(() => {})
         },
         requestApproval: (request, signal) =>
           new Promise<ApprovalResponse>((resolve) => {
