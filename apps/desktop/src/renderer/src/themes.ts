@@ -156,12 +156,17 @@ export function useThemeChoice() {
   const setMode = useSetSetting(APPEARANCE_MODE_SETTING)
   const setLight = useSetSetting(SETTINGS.light)
   const setDark = useSetSetting(SETTINGS.dark)
+  const systemDark = useSystemDark()
+  const shownMode = AppearanceMode.catch('system').parse(mode.data)
   return {
-    mode: AppearanceMode.catch('system').parse(mode.data),
+    /** Light or dark, as the app is now. */
+    appearance: appearanceFor(shownMode, systemDark),
     ids: { light: light.data, dark: dark.data },
-    setMode: (next: AppearanceMode) => setMode.mutate(next),
-    setTheme: (appearance: Appearance, id: string) =>
-      (appearance === 'light' ? setLight : setDark).mutate(id),
+    /** Uses a theme now: the app goes light or dark to suit it. */
+    choose: (theme: Theme) => {
+      ;(theme.appearance === 'light' ? setLight : setDark).mutate(theme.id)
+      setMode.mutate(theme.appearance)
+    },
     /** Light if it's dark now, and dark if it's light. */
     toggle: () =>
       setMode.mutate(document.documentElement.dataset.appearance === 'dark' ? 'light' : 'dark'),
