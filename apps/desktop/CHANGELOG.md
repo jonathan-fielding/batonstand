@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.0
+
+### Minor Changes
+
+- [#35](https://github.com/jonathan-fielding/batonstand/pull/35) [`676014f`](https://github.com/jonathan-fielding/batonstand/commit/676014fd1c9490585a652b46779ee5f22731f9a8) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Settings gains an Advanced page, where you can choose which Claude Code program to run and how many lines of history each terminal keeps. It also gains a Repositories page that opens each repository's own settings, and a search box (⌘F) that finds a settings page by what it covers.
+
+### Patch Changes
+
+- [#40](https://github.com/jonathan-fielding/batonstand/pull/40) [`4ab4c1f`](https://github.com/jonathan-fielding/batonstand/commit/4ab4c1fcf835762f3f6959fb547b2ce7c7735b23) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Pictures an agent puts in its messages now show in the chat, instead of a broken image. A picture is shown when it's a PNG, JPEG, GIF or WebP file inside the workspace, named by its path or a `file:` address; click it to see it large. Others show their description.
+
+- [#37](https://github.com/jonathan-fielding/batonstand/pull/37) [`2f28d73`](https://github.com/jonathan-fielding/batonstand/commit/2f28d736aaa450902054873979a999bc91091b5d) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - The workspace header lines its buttons up with the title: Commit and push, linking a pull request and Open in sit in one row beside it, all the same height, the pull request gets its own line below when there is one, and a divider separates the header from the tabs.
+
+- [#36](https://github.com/jonathan-fielding/batonstand/pull/36) [`ebdeb41`](https://github.com/jonathan-fielding/batonstand/commit/ebdeb4106fb91f86212985dbef09ffc572295130) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - New chat (+ or ⌘T) in a workspace with no chat yet opens a second tab beside the first, instead of only giving the first tab a close button.
+
+- [#39](https://github.com/jonathan-fielding/batonstand/pull/39) [`4bea96c`](https://github.com/jonathan-fielding/batonstand/commit/4bea96c688be666a2e2af0d427dcc8d3726abf70) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Updates install again. Checking a downloaded version failed with "directory not empty", because the app in it couldn't be deleted afterwards, and every later try failed the same way without saying so. The leftover is now cleared, and a failed update shows again when you try once more.
+
 ## 0.6.0
 
 ### Minor Changes
