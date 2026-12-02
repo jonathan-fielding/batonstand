@@ -309,7 +309,8 @@ describe('GitHub sign-in, end to end in the packaged app', () => {
     await expect.poll(() => badge.textContent(), { timeout: 30_000 }).toBe('#12Add widgetsMerged')
     expect(github.state.merges).toEqual([{ number: 12, method: 'rebase' }])
     expect(await status.textContent()).toBe('Merged')
-    expect(await button.textContent()).toBe('Archive')
+    // The merge's own request may still be settling once the badge has caught up.
+    await expect.poll(() => button.textContent()).toBe('Archive')
 
     await page.getByRole('button', { name: 'Unlink #12' }).click()
     await expect.poll(() => badge.count()).toBe(0)

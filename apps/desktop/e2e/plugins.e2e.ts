@@ -124,7 +124,6 @@ describe('plugins from npm, end to end in the packaged app', () => {
   it('offers the installed theme, and recolours the app as an update changes it', async () => {
     await openSettingsPage('Appearance')
     const appearance = page.getByRole('region', { name: 'Appearance' })
-    await appearance.getByText('Dark', { exact: true }).click()
     await appearance.locator('label', { hasText: 'Midnight' }).click()
     await expect.poll(background).toBe('rgb(16, 32, 48)')
 

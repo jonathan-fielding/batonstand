@@ -94,7 +94,6 @@ beforeAll(async () => {
   }
   await openSettingsPage('Appearance')
   const appearance = page.getByRole('region', { name: 'Appearance' })
-  await appearance.getByText('Dark', { exact: true }).click()
   await appearance.locator('label', { hasText: 'Midnight' }).click()
 }, 90_000)
 
