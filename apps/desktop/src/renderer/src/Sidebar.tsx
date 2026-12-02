@@ -323,24 +323,29 @@ function GroupHeader({
   onToggle,
   children,
   actions,
+  prominent = false,
 }: {
   open: boolean
   onToggle: () => void
   children: ReactNode
   actions?: ReactNode
+  /** A group of repositories, which the repositories below belong to: bigger and darker. */
+  prominent?: boolean
 }) {
   return (
-    <div className="group flex items-center gap-1 px-3 pt-5 pb-1.5">
+    <div
+      className={`group flex items-center gap-1 px-3 ${prominent ? 'pt-6 pb-2' : 'pt-5 pb-1.5'}`}
+    >
       <button
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="flex min-w-0 flex-1 items-center gap-1 text-left text-xs font-medium text-fg-muted hover:text-fg"
+        className={`flex min-w-0 flex-1 items-center text-left hover:text-fg ${prominent ? 'gap-1.5 text-sm font-semibold text-fg/90' : 'gap-1 text-xs font-medium text-fg-muted'}`}
       >
         {open ? (
-          <ChevronDown className="size-3 shrink-0" aria-hidden />
+          <ChevronDown className={`shrink-0 ${prominent ? 'size-3.5' : 'size-3'}`} aria-hidden />
         ) : (
-          <ChevronRight className="size-3 shrink-0" aria-hidden />
+          <ChevronRight className={`shrink-0 ${prominent ? 'size-3.5' : 'size-3'}`} aria-hidden />
         )}
         <span className="truncate">{children}</span>
       </button>
@@ -477,10 +482,13 @@ function RepoHeader({
   repo,
   repos,
   createWorkspace,
+  roomy = false,
 }: {
   repo: Repo
   repos: Repo[]
   createWorkspace: ReturnType<typeof useCreateWorkspace>
+  /** In the Groups layout: taller, and the name stands out from its workspaces below. */
+  roomy?: boolean
 }) {
   const { selection, select } = useSelection()
   return (
@@ -498,9 +506,9 @@ function RepoHeader({
         type="button"
         aria-current={selection?.id === repo.id || undefined}
         onClick={() => select({ kind: 'repo', id: repo.id })}
-        className="flex min-w-0 flex-1 items-baseline gap-2 rounded-lg px-3 py-1.5 text-left"
+        className={`flex min-w-0 flex-1 items-baseline gap-2 rounded-lg px-3 text-left ${roomy ? 'py-2' : 'py-1.5'}`}
       >
-        <span className="truncate font-medium">{repo.name}</span>
+        <span className={`truncate ${roomy ? 'font-semibold' : 'font-medium'}`}>{repo.name}</span>
         {/* Gives way to the name, which matters more. */}
         <span className="shrink-[100] truncate text-xs text-fg-muted">
           {repo.kind === 'project' ? 'project' : repo.defaultBranch}
@@ -579,7 +587,7 @@ function RepoNode({
       <ContextMenu.Root modal={false}>
         <ContextMenu.Trigger asChild>
           <div>
-            <RepoHeader repo={repo} repos={repos} createWorkspace={createWorkspace} />
+            <RepoHeader repo={repo} repos={repos} createWorkspace={createWorkspace} roomy />
           </div>
         </ContextMenu.Trigger>
         <ContextMenu.Portal>
@@ -620,7 +628,11 @@ function RepoNode({
           </ContextMenu.Content>
         </ContextMenu.Portal>
       </ContextMenu.Root>
-      <ul aria-label={`Workspaces in ${repo.name}`}>
+      {/* Indented under the repository, with a line down its side, so the nesting shows. */}
+      <ul
+        aria-label={`Workspaces in ${repo.name}`}
+        className="mt-0.5 ml-4 flex flex-col gap-0.5 border-l border-border pl-1"
+      >
         {workspaces.map((workspace) => (
           <WorkspaceRow
             key={workspace.id}
@@ -684,7 +696,7 @@ function GroupsTree({
       dragType={REPO_DRAG_TYPE}
       onDrop={(id) => moveTo(groupId, list)(id)}
       empty={empty}
-      className={`flex flex-col gap-3 ${className}`}
+      className={`flex flex-col gap-4 ${className}`}
     >
       {list.map((repo) => (
         <RepoNode
@@ -720,6 +732,7 @@ function GroupsTree({
             />
           ) : (
             <GroupHeader
+              prominent
               open={!group.collapsed}
               onToggle={() => updateGroup.mutate({ id: group.id, collapsed: !group.collapsed })}
               actions={
