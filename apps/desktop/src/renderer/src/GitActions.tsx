@@ -72,7 +72,7 @@ function ChecksList({ checks }: { checks: PullRequestCheck[] }) {
   return (
     <ul
       aria-label="Checks"
-      className="max-h-64 w-96 overflow-y-auto rounded-md border border-border bg-bg-elevated p-1 text-sm"
+      className="max-h-64 w-96 self-start overflow-y-auto rounded-md border border-border bg-bg-elevated p-1 text-sm"
     >
       {sorted.map((check) => {
         const { Icon, className, label } = CHECK_ICONS[check.state]
