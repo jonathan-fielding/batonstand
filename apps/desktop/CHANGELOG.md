@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1
+
+### Patch Changes
+
+- [#46](https://github.com/jonathan-fielding/batonstand/pull/46) [`544a6ec`](https://github.com/jonathan-fielding/batonstand/commit/544a6ec5dd996d8e10375ad3e7614749ced65bc8) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - In the Groups layout of the sidebar, repositories sit closer together, and one with no workspaces no longer leaves a gap under its name.
+
 ## 0.8.0
 
 ### Minor Changes
