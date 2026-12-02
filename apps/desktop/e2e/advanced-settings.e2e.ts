@@ -97,7 +97,7 @@ describe('Advanced', () => {
 
     await lines.fill('2000')
     await page.getByRole('button', { name: 'Save terminal scrollback' }).click()
-    await nav().getByRole('button', { name: 'Git' }).click()
+    await nav().getByRole('button', { name: 'Git', exact: true }).click()
     await nav().getByRole('button', { name: 'Advanced' }).click()
     await expect.poll(() => page.getByLabel('Terminal scrollback lines').inputValue()).toBe('2000')
   })
@@ -112,7 +112,7 @@ describe('Advanced', () => {
 
     await path.fill('/opt/somewhere/claude')
     await page.getByRole('button', { name: 'Save claude code executable' }).click()
-    await nav().getByRole('button', { name: 'Git' }).click()
+    await nav().getByRole('button', { name: 'Git', exact: true }).click()
     await nav().getByRole('button', { name: 'Advanced' }).click()
     await expect
       .poll(() => page.getByLabel('Claude Code executable', { exact: true }).inputValue())
