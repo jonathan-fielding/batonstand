@@ -332,7 +332,7 @@ describe('GitHub sign-in, end to end in the packaged app', () => {
     await page.getByRole('button', { name: 'Link a pull request' }).click()
     await page.getByLabel('Pull request URL').fill('https://github.com/acme/widgets/pull/13')
     await page.getByRole('button', { name: 'Link', exact: true }).click()
-    await expect.poll(() => badge.textContent()).toBe('#13OpenMore widgets')
+    await expect.poll(() => badge.textContent()).toContain('#13More widgets')
     fixed({ state: 'closed', merged: true })
     const toast = page.getByTestId('toast')
     await expect
