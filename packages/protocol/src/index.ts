@@ -210,7 +210,9 @@ export {
 } from './mcp.ts'
 export {
   ANTHROPIC_API_KEY_SECRET,
+  CLAUDE_DEFAULT_MODEL_SETTING,
   CLAUDE_MODELS,
+  claudeModelLabel,
   EFFORT_LEVELS,
   type ModelOption,
 } from './models.ts'

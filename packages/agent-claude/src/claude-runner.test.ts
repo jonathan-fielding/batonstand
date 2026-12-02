@@ -19,6 +19,7 @@ function harness(options: Partial<ClaudeRunnerOptions> & { query: typeof query }
   const statuses: RunnerStatus[] = []
   const harnessIds: string[] = []
   const ended: string[] = []
+  const defaultModels: string[] = []
   let idle: () => void = () => {}
   const runner = new ClaudeRunner(
     { cwd: '/workspace', ...options },
@@ -30,6 +31,7 @@ function harness(options: Partial<ClaudeRunnerOptions> & { query: typeof query }
         if (status === 'idle') idle()
       },
       onHarnessSessionId: (id) => harnessIds.push(id),
+      onDefaultModel: (model) => defaultModels.push(model),
     },
   )
   const untilIdle = () => new Promise<void>((resolve) => (idle = resolve))
@@ -38,7 +40,7 @@ function harness(options: Partial<ClaudeRunnerOptions> & { query: typeof query }
     runner.send({ userMessageId: `m-${request.turnId}`, ...request })
     await done
   }
-  return { runner, outputs, statuses, harnessIds, ended, turn, untilIdle }
+  return { runner, outputs, statuses, harnessIds, ended, defaultModels, turn, untilIdle }
 }
 
 const turnRequest = (recorded: RecordedTurn) => ({
@@ -74,6 +76,17 @@ describe('ClaudeRunner against a recorded SDK stream', () => {
     await turn({ ...turnRequest(t2), model: 'claude-sonnet-5-5' })
     expect(runs[1]?.options.resume).toBe(HARNESS_SESSION)
     expect(runs[1]?.options.resumeSessionAt).toBeUndefined()
+    runner.close()
+  })
+
+  it('reports the model Claude Code picked only when none was chosen', async () => {
+    const { fake } = recordedQuery([t1, t2], { delayMs: 0 })
+    const { runner, defaultModels, turn } = harness({ query: fake })
+    await turn(turnRequest(t1))
+    expect(defaultModels).toEqual([])
+    // Leaving the model to Claude Code restarts it; its init names the model it uses.
+    await turn({ ...turnRequest(t2), model: undefined })
+    expect(defaultModels).toEqual(['claude-haiku-5-5'])
     runner.close()
   })
 

@@ -29,7 +29,7 @@ import { useNewWorkspaceDialog } from './NewWorkspaceDialog.tsx'
 import { RewindDialog, UndoFileDialog } from './RewindDialogs.tsx'
 import { useSessionFeed, useSessionStream } from './session-stream.ts'
 import { useInterrupt, useQueueActions, useResolveApproval, useSendMessage } from './sessions.ts'
-import { useSetting } from './settings.ts'
+import { useDefaultModel, useSetting } from './settings.ts'
 import { useShortcuts } from './shortcuts.ts'
 import { isInitializing } from './workspace-logs.ts'
 
@@ -81,6 +81,7 @@ export function ChatView({
   const queryClient = useQueryClient()
   // Waiting for an approval is still a turn under way.
   const running = feed.status === 'running' || feed.status === 'waiting_for_user'
+  const defaultModel = useDefaultModel(running)
   const resolveApproval = useResolveApproval()
   const queue = useMemo(() => pendingMessages(feed.events), [feed.events])
   const queueActions = useQueueActions()
@@ -326,6 +327,7 @@ export function ChatView({
           onStop={() => session && interrupt.mutate(session.id)}
           choice={choice}
           onChoiceChange={(next) => setChoice(draftKey, next)}
+          defaultModel={defaultModel}
           searchFiles={
             takesFiles
               ? async (query) =>
