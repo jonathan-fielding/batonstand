@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0
+
+### Minor Changes
+
+- [#30](https://github.com/jonathan-fielding/batonstand/pull/30) [`b95457f`](https://github.com/jonathan-fielding/batonstand/commit/b95457f658fd312d10e488fb5856576c9fa94f14) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Batonstand updates itself from its GitHub releases. It looks for a new version at startup and every six hours (or with Batonstand → Check for Updates…), downloads it, checks its SHA-256 and code signature, and offers to restart. If agents are working it asks first; otherwise the update is installed when you quit. Settings → Updates turns the checks or automatic downloads off, chooses the stable or beta channel, and brings back a skipped version.
+
+### Patch Changes
+
+- [#31](https://github.com/jonathan-fielding/batonstand/pull/31) [`94b2672`](https://github.com/jonathan-fielding/batonstand/commit/94b26723ad8ae1f7f003a7fe611a1172bfe8118a) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - The model picker names Claude Code's default model, such as "Default model (Opus 5.5)", before any chat has run: the app asks Claude Code when it opens.
+
 ## 0.4.1
 
 ### Patch Changes
