@@ -123,7 +123,7 @@ function badgeStatus(pr: PullRequest): { text: string; className: string; Icon?:
 }
 
 /** The linked pull request: its number and title open it; its checks open their list. */
-function PullRequestBadge({ pr, onUnlink }: { pr: PullRequest; onUnlink: () => void }) {
+function PullRequestBadge({ pr, onRemove }: { pr: PullRequest; onRemove: () => void }) {
   const status = badgeStatus(pr)
   const listable = pr.state === 'open' && (pr.status?.checks.length ?? 0) > 0
   const Icon = status.Icon
@@ -172,9 +172,11 @@ function PullRequestBadge({ pr, onUnlink }: { pr: PullRequest; onUnlink: () => v
       )}
       <button
         type="button"
-        aria-label={`Unlink #${pr.number}`}
-        title="Unlink from this workspace"
-        onClick={onUnlink}
+        aria-label={pr.state === 'open' ? `Close #${pr.number}` : `Unlink #${pr.number}`}
+        title={
+          pr.state === 'open' ? 'Close the pull request on GitHub' : 'Unlink from this workspace'
+        }
+        onClick={onRemove}
         className="rounded-r-md border-l border-border px-1.5 py-1 text-fg-muted hover:bg-fg/5 hover:text-fg"
       >
         <X className="size-3" aria-hidden />
@@ -311,7 +313,8 @@ function GitActions({
   const ready = workspace.state === 'ready'
   const branch = useBranchStatus(workspace.id, ready, folder)
   const action = useAgentAction(workspace.id)
-  const { link, unlink, markReady } = usePullRequestLinks(workspace.id)
+  const { link, unlink, close, markReady } = usePullRequestLinks(workspace.id)
+  const [closing, setClosing] = useState<PullRequest>()
   const [linking, setLinking] = useState(false)
   const [url, setUrl] = useState('')
   const mergeActions = useMergeActions()
@@ -331,6 +334,8 @@ function GitActions({
     autoMergeAllowed: options.data?.autoMergeAllowed,
   })
   const shortcut = useShortcuts()
+  // The badge already says a pull request was closed.
+  const label = shown?.state === 'closed' ? '' : state.label
 
   /** From the menu, about the whole workspace; from a button, about this line's repository. */
   const run = (name: AgentAction, draft?: boolean, whole?: boolean) => {
@@ -416,16 +421,27 @@ function GitActions({
       >
         {checkout && (
           <span
-            className={`truncate text-sm font-medium ${shown || creates || state.label ? '' : 'mr-auto'}`}
+            className={`truncate text-sm font-medium ${shown || creates || label ? '' : 'mr-auto'}`}
           >
             {checkout.folder}
           </span>
         )}
         {/* The pull request, or the button that makes one, on the left; what to do, on the right. */}
-        {(shown || creates || state.label) && (
+        {(shown || creates || label) && (
           // The pull request's title gives way before the buttons move to a line of their own.
           <span className="flex min-w-0 flex-[1_1_16rem] items-center gap-2">
-            {shown && <PullRequestBadge pr={shown} onUnlink={() => unlink.mutate(shown.id)} />}
+            {shown && (
+              <PullRequestBadge
+                pr={shown}
+                onRemove={() => {
+                  // An open one is closed on GitHub, once confirmed; any other is only unlinked.
+                  if (shown.state === 'open') {
+                    close.reset()
+                    setClosing(shown)
+                  } else unlink.mutate(shown.id)
+                }}
+              />
+            )}
             {creates && (
               <CreatePullRequestButton
                 disabled={busy || state.button?.action !== 'createPullRequest'}
@@ -437,13 +453,13 @@ function GitActions({
                 onCreate={(draft) => run('createPullRequest', draft)}
               />
             )}
-            {state.label && (
+            {label && (
               <span
                 data-testid="git-status"
                 data-kind={state.kind}
                 className={`text-sm whitespace-nowrap ${TONES[state.tone]}`}
               >
-                {state.label}
+                {label}
               </span>
             )}
           </span>
@@ -543,6 +559,22 @@ function GitActions({
         <p role="status" className="text-right text-sm text-fg-muted">
           {nothing.text}
         </p>
+      )}
+      {closing && (
+        <ConfirmDialog
+          title={`Close pull request #${closing.number}?`}
+          confirmLabel={close.isPending ? 'Closing…' : 'Close pull request'}
+          cautious
+          busy={close.isPending}
+          error={close.error?.message}
+          onCancel={() => setClosing(undefined)}
+          onConfirm={() => close.mutate(closing.id, { onSuccess: () => setClosing(undefined) })}
+        >
+          <p>
+            {closing.title ? `“${closing.title}” ` : 'It '}will be closed on GitHub without being
+            merged. Its branch and this workspace stay, and you can reopen it on GitHub.
+          </p>
+        </ConfirmDialog>
       )}
       {confirming && mergeable && state.button && shown && (
         <ConfirmDialog

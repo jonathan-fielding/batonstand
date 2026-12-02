@@ -194,6 +194,8 @@ export const pullRequestCommands = {
     output: z.object({ pullRequest: PullRequest }),
   },
   unlink: { input: z.object({ id: z.string() }), output: z.object({}) },
+  /** Closes the pull request on GitHub without merging it; it stays linked, as closed. */
+  close: { input: z.object({ id: z.string() }), output: z.object({}) },
   /** Marks a draft pull request ready for review. */
   markReady: { input: z.object({ id: z.string() }), output: z.object({}) },
   /** The merge methods the pull request's repository allows, and the one to use. */

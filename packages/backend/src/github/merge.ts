@@ -199,6 +199,14 @@ export async function disableAutoMerge(api: GitHubClient, pull: PullToMerge) {
   )
 }
 
+/** Closes the pull request on GitHub, without merging it. Its branch stays. */
+export async function closePullRequest(api: GitHubClient, pull: PullToMerge) {
+  await api.graphql(
+    'mutation ($id: ID!) { closePullRequest(input: { pullRequestId: $id }) { pullRequest { state } } }',
+    { id: pull.nodeId },
+  )
+}
+
 /** Approves the pull request at `sha`. GitHub refuses one's own (422). */
 export async function approve(api: GitHubClient, pull: PullToMerge, sha: string) {
   try {

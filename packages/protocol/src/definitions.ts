@@ -603,6 +603,7 @@ export const commands = {
   'pullRequests.link': defineCommand(pullRequestCommands.link),
   'pullRequests.unlink': defineCommand(pullRequestCommands.unlink),
   'pullRequests.refresh': defineCommand(pullRequestCommands.refresh),
+  'pullRequests.close': defineCommand(pullRequestCommands.close),
   'pullRequests.markReady': defineCommand(pullRequestCommands.markReady),
   'pullRequests.mergeOptions': defineCommand(pullRequestCommands.mergeOptions),
   'pullRequests.merge': defineCommand(pullRequestCommands.merge),

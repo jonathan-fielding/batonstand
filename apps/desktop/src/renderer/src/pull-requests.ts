@@ -106,6 +106,11 @@ export function usePullRequestLinks(workspaceId: string) {
         unwrap(await window.api.invoke('pullRequests.unlink', { id }))
       },
     }),
+    close: useMutation<void, ProtocolError, string>({
+      mutationFn: async (id) => {
+        unwrap(await window.api.invoke('pullRequests.close', { id }))
+      },
+    }),
     markReady: useMutation<void, ProtocolError, string>({
       mutationFn: async (id) => {
         unwrap(await window.api.invoke('pullRequests.markReady', { id }))
