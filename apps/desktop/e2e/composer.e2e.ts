@@ -114,9 +114,38 @@ describe('the composer, end to end in the packaged app', () => {
     await page.keyboard.type('not yet')
     await page.keyboard.press('Enter')
     const queued = page.getByRole('region', { name: 'Queued messages' })
-    await expect
-      .poll(() => queued.getByTestId('queued-message').allTextContents())
-      .toEqual(['not yet'])
+    try {
+      await expect
+        .poll(() => queued.getByTestId('queued-message').allTextContents())
+        .toEqual(['not yet'])
+    } catch (error) {
+      // TEMPORARY: what the page shows when this fails in CI.
+      console.log('DEBUG status', await status())
+      console.log('DEBUG editor', JSON.stringify(await editor().textContent()))
+      console.log(
+        'DEBUG user messages',
+        JSON.stringify(await transcript().getByTestId('user-message').allTextContents()),
+      )
+      console.log(
+        'DEBUG focused',
+        await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 300)),
+      )
+      console.log(
+        'DEBUG toasts',
+        await page.evaluate(() =>
+          document
+            .querySelector('[aria-label="Notifications"]')
+            ?.parentElement?.outerHTML.slice(0, 2000),
+        ),
+      )
+      console.log('DEBUG errors', JSON.stringify(app.errors()))
+      console.log('DEBUG sessions', sqlite('select status, queue_paused from sessions'))
+      console.log(
+        'DEBUG body',
+        (await page.locator('main, body').first().innerText()).slice(0, 3000),
+      )
+      throw error
+    }
     expect(await editor().textContent()).toBe('')
     expect(await transcript().getByTestId('user-message').count()).toBe(2)
 
