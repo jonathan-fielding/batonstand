@@ -1,4 +1,4 @@
-import type { AgentAction, BranchStatus, PullRequest } from '@batonstand/protocol'
+import type { AgentAction, BranchStatus, GitHubState, PullRequest } from '@batonstand/protocol'
 
 /**
  * The git header's status button: what it says and does, from the linked pull
@@ -14,6 +14,8 @@ export type PrButtonAction =
   | 'autoMerge'
   | 'disableAutoMerge'
   | 'openOnGitHub'
+  /** Opens Settings at GitHub, to sign in. */
+  | 'connectGitHub'
 
 export type PrButtonTone = 'success' | 'action' | 'merged' | 'muted' | 'danger'
 
@@ -35,6 +37,7 @@ export interface PrButton {
     | 'checksPending'
     | 'autoMerge'
     | 'loading'
+    | 'disconnected'
     | 'blocked'
     | 'ready'
     | 'closed'
@@ -55,6 +58,35 @@ export interface PrButtonInput {
   onGitHub: boolean
   /** The repository allows auto-merge; unknown counts as no. */
   autoMergeAllowed?: boolean
+  /** The app's GitHub connection; unknown counts as connected. */
+  gitHub?: GitHubState
+}
+
+/**
+ * Without a connection, nothing asks GitHub about the pull request: what's known of it may be
+ * old, or never come. Undefined while connected.
+ */
+function disconnected(gitHub: GitHubState | undefined): PrButton | undefined {
+  if (gitHub === 'signed_out') {
+    return {
+      kind: 'disconnected',
+      label: 'Connect GitHub to see its status',
+      button: { text: 'Connect GitHub', action: 'connectGitHub' },
+      tone: 'muted',
+    }
+  }
+  if (gitHub === 'reconnect_needed') {
+    return {
+      kind: 'disconnected',
+      label: 'GitHub needs you to sign in again',
+      button: { text: 'Reconnect', action: 'connectGitHub' },
+      tone: 'muted',
+    }
+  }
+  if (gitHub === 'offline') {
+    return { kind: 'disconnected', label: 'Can’t reach GitHub', tone: 'muted' }
+  }
+  return undefined
 }
 
 export function prButton({
@@ -63,6 +95,7 @@ export function prButton({
   working,
   onGitHub,
   autoMergeAllowed = false,
+  gitHub,
 }: PrButtonInput): PrButton {
   const status = pr?.status ?? null
   // 1. Merged.
@@ -104,7 +137,8 @@ export function prButton({
     if (pr?.state === 'closed')
       return { kind: 'closed', label: `#${pr.number} was closed`, tone: 'muted' }
     // Linked, and GitHub not asked yet.
-    if (pr) return { kind: 'loading', label: 'Loading status…', tone: 'muted' }
+    if (pr)
+      return disconnected(gitHub) ?? { kind: 'loading', label: 'Loading status…', tone: 'muted' }
     // Nothing on GitHub to compare with (rule 15), or nothing changed.
     return { kind: 'none', label: '', tone: 'muted' }
   }
@@ -129,6 +163,9 @@ export function prButton({
       tone: 'action',
     }
   }
+  // What follows comes from GitHub, and goes stale without a connection.
+  const unreachable = disconnected(gitHub)
+  if (unreachable) return unreachable
   // 12 comes early: without a status, the rest can't be told.
   if (!status) return { kind: 'loading', label: 'Loading status…', tone: 'muted' }
   // 8. Conflicts.

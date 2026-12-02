@@ -193,6 +193,31 @@ describe('the git header’s status button, one state each', () => {
       ['loading', 'Loading status…', undefined],
     ],
     [
+      'linked, signed out of GitHub: says so instead of loading forever',
+      { pullRequest: pr({ state: null }, null), gitHub: 'signed_out' },
+      ['disconnected', 'Connect GitHub to see its status', 'connectGitHub'],
+    ],
+    [
+      'open, GitHub refused the sign-in: the status shown would be stale',
+      { gitHub: 'reconnect_needed' },
+      ['disconnected', 'GitHub needs you to sign in again', 'connectGitHub'],
+    ],
+    [
+      'open, GitHub unreachable',
+      { gitHub: 'offline' },
+      ['disconnected', 'Can’t reach GitHub', undefined],
+    ],
+    [
+      'open, signed out, with unpushed work: the push comes first',
+      { gitHub: 'signed_out', branch: { ...clean, ahead: 2 } },
+      ['unpushed', '2 commits not pushed', 'commitAndPush'],
+    ],
+    [
+      'merged stays merged, signed out or not',
+      { pullRequest: pr({ state: 'merged' }), gitHub: 'signed_out' },
+      ['merged', 'Merged', 'archive'],
+    ],
+    [
       'closed, nothing more',
       { pullRequest: pr({ state: 'closed' }), branch: { ...clean, commitsAhead: 0 } },
       ['closed', '#7 was closed', undefined],

@@ -1,6 +1,7 @@
 import type {
   AgentAction,
   Checkout,
+  GitHubState,
   MergeMethod,
   PullRequest,
   PullRequestCheck,
@@ -23,6 +24,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useArchiveRequests } from './archive-requests.ts'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { useCommands } from './commands.ts'
+import { useGitHubStatus } from './github.ts'
 import { type PrButtonAction, type PrButtonTone, prButton } from './pr-button.ts'
 import {
   shownPullRequest,
@@ -34,6 +36,7 @@ import {
   usePullRequestLinks,
   usePullRequests,
 } from './pull-requests.ts'
+import { useSelection } from './selection.ts'
 import { useShortcuts } from './shortcuts.ts'
 import { BUTTON, PRIMARY } from './ui.tsx'
 
@@ -268,6 +271,7 @@ export function WorkspaceGitActions({
   trailing: ReactNode
 }) {
   const pullRequests = usePullRequests(workspace.id)
+  const gitHub = useGitHubStatus()?.state
   const [first, ...others] = workspace.checkouts
   const repoOf = (checkout: Checkout | undefined) => repos.find((r) => r.id === checkout?.repoId)
   if (others.length === 0 && !first?.folder) {
@@ -276,6 +280,7 @@ export function WorkspaceGitActions({
         workspace={workspace}
         repo={repoOf(first)}
         pullRequests={pullRequests}
+        gitHub={gitHub}
         primary
         lead={lead}
         trailing={trailing}
@@ -303,6 +308,7 @@ export function WorkspaceGitActions({
           repo={line.repo}
           checkout={line.checkout}
           pullRequests={line.pullRequests}
+          gitHub={gitHub}
           primary={line === (primary ?? lines[0])}
         />
       ))}
@@ -320,6 +326,7 @@ function GitActions({
   repo,
   checkout,
   pullRequests,
+  gitHub,
   primary,
   lead,
   trailing,
@@ -329,6 +336,8 @@ function GitActions({
   /** In a project's workspace, the one this line is about. */
   checkout?: Checkout
   pullRequests: PullRequest[] | undefined
+  /** The app's GitHub connection; undefined until known. */
+  gitHub: GitHubState | undefined
   /** The line that answers the menu, and that links pull requests. */
   primary: boolean
   /** A workspace with one repository: its title, which this line sits beside. */
@@ -360,6 +369,7 @@ function GitActions({
     working: workspace.activity === 'working',
     onGitHub,
     autoMergeAllowed: options.data?.autoMergeAllowed,
+    gitHub,
   })
   const shortcut = useShortcuts()
   // The badge already says a pull request was closed.
@@ -373,6 +383,8 @@ function GitActions({
   const act = (what: PrButtonAction) => {
     if (what === 'archive') useArchiveRequests.getState().archive(workspace.id)
     else if (what === 'openOnGitHub') shown && window.open(shown.url)
+    else if (what === 'connectGitHub')
+      useSelection.getState().select({ kind: 'settings', id: 'github' })
     else if (what === 'markReady') shown && markReady.mutate(shown.id)
     else if (what === 'merge' || what === 'autoMerge') {
       if (shown && method) {
