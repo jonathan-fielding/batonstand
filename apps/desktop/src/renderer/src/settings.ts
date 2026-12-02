@@ -1,4 +1,4 @@
-import { CLAUDE_DEFAULT_MODEL_SETTING, type ProtocolError, unwrap } from '@batonstand/protocol'
+import { type ProtocolError, unwrap } from '@batonstand/protocol'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 
@@ -24,16 +24,22 @@ export function useSetSetting(key: string) {
   })
 }
 
+const DEFAULT_MODEL_KEY = ['claude.defaultModel'] as const
+
 /**
- * The model Claude Code uses when none is chosen, as it last said; undefined until a chat has
- * run. Checked again after each turn, as a session's start is when it's learned.
+ * The model Claude Code uses when none is chosen; undefined until it's known. The backend asks
+ * Claude Code at the first call, so it's known before any chat has run; it's checked again
+ * after each turn, as a chat's start says it too.
  */
 export function useDefaultModel(running = false): string | undefined {
   const queryClient = useQueryClient()
-  const setting = useSetting(CLAUDE_DEFAULT_MODEL_SETTING)
+  const known = useQuery({
+    queryKey: DEFAULT_MODEL_KEY,
+    queryFn: async () => unwrap(await window.api.invoke('claude.defaultModel', {})).model,
+    staleTime: Number.POSITIVE_INFINITY,
+  })
   useEffect(() => {
-    if (!running)
-      void queryClient.invalidateQueries({ queryKey: settingKey(CLAUDE_DEFAULT_MODEL_SETTING) })
+    if (!running) void queryClient.invalidateQueries({ queryKey: DEFAULT_MODEL_KEY })
   }, [running, queryClient])
-  return typeof setting.data === 'string' ? setting.data : undefined
+  return known.data ?? undefined
 }

@@ -34,7 +34,12 @@ import { startBackend } from './server.ts'
 import { type ControlToolHandlers, createControlTools } from './sessions/control-tools.ts'
 import { createSessionLog } from './sessions/log.ts'
 import { nameAfterFirstMessage } from './sessions/naming.ts'
-import { claudeProbe, claudeRunnerFactory, claudeTextGenerator } from './sessions/runners.ts'
+import {
+  claudeDefaultModel,
+  claudeProbe,
+  claudeRunnerFactory,
+  claudeTextGenerator,
+} from './sessions/runners.ts'
 import { createSessionService } from './sessions/service.ts'
 import { createSessionTools, type SessionToolHandlers } from './sessions/session-tools.ts'
 import { createSpotlightService } from './spotlight/service.ts'
@@ -184,6 +189,7 @@ const sessions = createSessionService({
   db,
   log: sessionLog,
   createRunner: claudeRunnerFactory(agentOptions),
+  probeDefaultModel: claudeDefaultModel(agentOptions),
   artifactTemplate: (id) => artifacts.mentioned(id),
   extensionMention: async (workspaceId, mention, typed) => {
     if (!extensions) throw new Error('Extensions aren’t available.')

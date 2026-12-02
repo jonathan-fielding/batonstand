@@ -17,6 +17,7 @@ const read = (file: string) => readFileSync(join(root, file), 'utf8')
 /** Settings with no row of their own: another control in Settings changes them. */
 const SET_ELSEWHERE: Record<string, string> = {
   DISABLED_TEMPLATES_SETTING: 'the Artifacts page enables and disables each template',
+  CLAUDE_DEFAULT_MODEL_SETTING: 'Claude Code says which model it uses; the app only remembers it',
   GITHUB_SOURCE_SETTING: 'choosing how to sign in to GitHub sets it',
 }
 

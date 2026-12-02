@@ -4,6 +4,7 @@ import {
   CLAUDE_NOT_INSTALLED,
   ClaudeRunner,
   type ClaudeRunnerOptions,
+  defaultModel,
   findInstalledClaude,
   generateText,
   type RecordedTurn,
@@ -116,6 +117,26 @@ export function claudeTextGenerator({
     const executablePath = query ? undefined : findInstalledClaude(env)
     if (!query && !executablePath) throw new Error(CLAUDE_NOT_INSTALLED)
     return generateText({ prompt, systemPrompt, cwd, env, executablePath, query })
+  }
+}
+
+/**
+ * Asks Claude Code, signed in as chats are, which model it uses when none is chosen. With a
+ * test recording or a fake `query` there is no Claude Code to ask: it isn't known.
+ */
+export function claudeDefaultModel({
+  agentLog,
+  secrets,
+  query,
+  testRecording,
+}: RunnerFactoryOptions) {
+  return async (): Promise<string | undefined> => {
+    if (query || testRecording) return undefined
+    const env: Record<string, string> = { ...(await loginShellEnv()) }
+    await addApiKey(env, secrets, agentLog)
+    const executablePath = findInstalledClaude(env)
+    if (!executablePath) return undefined
+    return defaultModel({ cwd: homedir(), env, executablePath })
   }
 }
 

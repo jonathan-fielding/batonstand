@@ -144,6 +144,7 @@ export function createSessionService({
   checkpoint,
   onAttention,
   onTurnEnd,
+  probeDefaultModel,
 }: {
   db: Database
   log: SessionLog
@@ -174,6 +175,8 @@ export function createSessionService({
    * URLs from it).
    */
   onTurnEnd?: (context: { workspaceId: string; sessionId: string; text: string }) => void
+  /** Asks Claude Code which model it uses when none is chosen, without starting a chat. */
+  probeDefaultModel?: () => Promise<string | undefined>
 }) {
   const runners = new Map<string, Promise<AgentRunner>>()
   /** Sessions whose runner should be replaced before its next turn (sign-in changed). */
@@ -198,6 +201,12 @@ export function createSessionService({
   const restoring = new Set<string>()
   /** Runners a rewind dropped: whatever they still say is ignored. */
   const dropped = new WeakSet<Promise<AgentRunner>>()
+  /** Claude Code being asked for its default model: once per launch, or per sign-in change. */
+  let probing: Promise<void> | undefined
+  const saveDefaultModel = async (model: string) => {
+    if (db.reads.getSetting(CLAUDE_DEFAULT_MODEL_SETTING)?.value === model) return
+    await db.write('setSetting', { key: CLAUDE_DEFAULT_MODEL_SETTING, value: model })
+  }
   /** Per session, the drain in progress. */
   const draining = new Map<string, Promise<boolean>>()
   /** Per session, the message being sent: the next waits until it has its turn. */
@@ -393,12 +402,7 @@ export function createSessionService({
           if (dropped.has(created)) return
           void db.write('updateSession', { id: session.id, harnessSessionId })
         },
-        onDefaultModel: (model) => {
-          if (db.reads.getSetting(CLAUDE_DEFAULT_MODEL_SETTING)?.value === model) return
-          void db
-            .write('setSetting', { key: CLAUDE_DEFAULT_MODEL_SETTING, value: model })
-            .catch(() => {})
-        },
+        onDefaultModel: (model) => void saveDefaultModel(model).catch(() => {}),
         requestApproval: (request, signal) =>
           new Promise<ApprovalResponse>((resolve) => {
             const pending = approvals.get(session.id) ?? new Map()
@@ -1318,6 +1322,24 @@ export function createSessionService({
     /** Runners start again before their next turn, for a sign-in change. */
     refreshRunners(): void {
       for (const sessionId of runners.keys()) stale.add(sessionId)
+      // The default model can depend on the sign-in.
+      probing = undefined
+    },
+
+    /**
+     * The model Claude Code uses when none is chosen, or null if it isn't known. Claude Code is
+     * asked the first time, so it's known before any chat has run; chats keep it up to date.
+     */
+    async defaultModel(): Promise<string | null> {
+      probing ??= (async () => {
+        const model = await probeDefaultModel?.()
+        if (model) await saveDefaultModel(model)
+      })().catch((error: unknown) => {
+        console.warn('[sessions] couldn’t ask Claude Code for its default model:', error)
+      })
+      await probing
+      const stored = db.reads.getSetting(CLAUDE_DEFAULT_MODEL_SETTING)?.value
+      return typeof stored === 'string' ? stored : null
     },
 
     /** Ends every harness process (the backend is stopping). */

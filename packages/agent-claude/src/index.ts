@@ -5,6 +5,7 @@ export {
   type ClaudeRunnerOptions,
   editSandbox,
 } from './claude-runner.ts'
+export { type DefaultModelOptions, defaultModel } from './default-model.ts'
 export { type GenerateTextOptions, generateText } from './generate-text.ts'
 export {
   type McpSessionOptions,

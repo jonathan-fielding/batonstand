@@ -539,6 +539,7 @@ export function createCommandHandlers({
       if (key === ANTHROPIC_API_KEY_SECRET) sessions?.refreshRunners()
       return {}
     },
+    'claude.defaultModel': async () => ({ model: (await sessions?.defaultModel()) ?? null }),
     'secrets.status': async ({ key }) => ({ status: await secrets.status(key) }),
     'github.signIn': () => requireGitHub(github).signIn(),
     'github.cancelSignIn': () => {
