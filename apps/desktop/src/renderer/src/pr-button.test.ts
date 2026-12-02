@@ -188,6 +188,11 @@ describe('the git header’s status button, one state each', () => {
       ['create', '#7 was closed', 'createPullRequest'],
     ],
     [
+      'linked, GitHub not asked yet: no second PR offered',
+      { pullRequest: pr({ state: null }, null) },
+      ['loading', 'Loading status…', undefined],
+    ],
+    [
       'closed, nothing more',
       { pullRequest: pr({ state: 'closed' }), branch: { ...clean, commitsAhead: 0 } },
       ['closed', '#7 was closed', undefined],
