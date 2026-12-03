@@ -1,5 +1,11 @@
 # @batonstand/jira
 
+## 1.2.0
+
+### Minor Changes
+
+- [#50](https://github.com/jonathan-fielding/batonstand/pull/50) [`476b2f1`](https://github.com/jonathan-fielding/batonstand/commit/476b2f1be35def5d523806f523f04835b164e7a1) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Filter the Jira board by assignee or ticket type, and hide tickets that have been in Done, or another column, for longer than you choose. Each board remembers its filters.
+
 ## 1.1.0
 
 ### Minor Changes
