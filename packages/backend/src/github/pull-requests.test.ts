@@ -493,7 +493,7 @@ describe('archive on merge', () => {
     expect(notices).toEqual([
       {
         tone: 'success',
-        text: `PR #8 merged and ${workspace.name} archived.`,
+        text: 'PR #8 merged and add-widgets archived.',
         unarchive: workspace.id,
       },
     ])

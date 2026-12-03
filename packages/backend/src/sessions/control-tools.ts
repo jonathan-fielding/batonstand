@@ -32,6 +32,7 @@ import { githubRepo, inspectRepository } from '../git/repository.ts'
 import type { PullRequestService } from '../github/pull-requests.ts'
 import type { CommandHandlers } from '../rpc-server.ts'
 import { createWorkspace, type WorkspacePaths } from '../workspaces/create.ts'
+import { shownName } from '../workspaces/names.ts'
 import { createProject, updateProject } from '../workspaces/projects.ts'
 import type { Env } from '../workspaces/shell-env.ts'
 import { createSessionLog } from './log.ts'
@@ -254,7 +255,7 @@ export function createControlTools({
   function workspaceItem(workspace: Workspace): WorkspaceItem {
     return {
       id: workspace.id,
-      name: workspace.name,
+      name: shownName(workspace),
       repositoryId: workspace.repoId,
       branch: workspace.branch || null,
       targetBranch: workspace.targetBranch,

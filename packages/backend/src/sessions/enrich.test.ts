@@ -57,7 +57,7 @@ Your workspace is /work/demo/oak, a worktree set up for this task. Work only the
 /work/demo/oak/.context is ignored by git: use it for notes, screenshots and files to share with other agents.
 The work will merge into origin/main. See your changes with \`git diff origin/main...\`.
 Open a pull request with \`gh pr create --base main\`. Batonstand shows the pull request of the branch that is checked out, so if you open one from another branch, check that branch out afterwards.
-The branch alex/oak has a placeholder name. Keep it unless the user asks you to rename it.
+The branch alex/oak has a placeholder name, which Batonstand may change while you work: check \`git branch --show-current\` before using the name. Don’t rename it unless the user asks you to.
 
 The user usually reads only your last message, so make it complete on its own.
 Save screenshots under .context and show them with Markdown image syntax.

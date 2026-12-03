@@ -11,6 +11,7 @@ import { git } from '../git/git.ts'
 import type { CommandHandlers } from '../rpc-server.ts'
 import type { SessionService } from '../sessions/service.ts'
 import { createWorkspace, type WorkspacePaths } from '../workspaces/create.ts'
+import { shownName } from '../workspaces/names.ts'
 import type { Env } from '../workspaces/shell-env.ts'
 import { type ContextFile, writeContextFile } from './context-files.ts'
 import { offIn, offInWorkspace } from './enabled.ts'
@@ -43,7 +44,7 @@ export interface ExtensionAppContext {
 
 const extensionWorkspace = (workspace: Workspace): ExtensionWorkspace => ({
   id: workspace.id,
-  name: workspace.name,
+  name: shownName(workspace),
   repositoryId: workspace.repoId,
   branch: workspace.branch || null,
   targetBranch: workspace.targetBranch,
@@ -102,10 +103,10 @@ export function createExtensionApp({
       if (!row) throw new ProtocolError('not_found', `There is no workspace ${id}.`)
       if (row.state === 'ready' || row.state === 'setting_up') return row.directoryPath
       if (row.state !== 'initializing') {
-        throw new ProtocolError('invalid_input', `${row.name} is ${row.state}.`)
+        throw new ProtocolError('invalid_input', `${shownName(row)} is ${row.state}.`)
       }
       if (Date.now() > deadline) {
-        throw new ProtocolError('invalid_input', `${row.name} isn’t set up yet.`)
+        throw new ProtocolError('invalid_input', `${shownName(row)} isn’t set up yet.`)
       }
       await new Promise((resolve) => setTimeout(resolve, 200))
     }

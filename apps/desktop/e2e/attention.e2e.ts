@@ -40,6 +40,10 @@ beforeAll(async () => {
   app = await launchApp({ env: { BATON_TEST_AGENT_RECORDING: RECORDING } })
   page = app.page
   await page.waitForSelector('nav[aria-label="Repositories"]')
+  // The tests find workspaces by name, which a renamed branch would change.
+  await page.evaluate(() =>
+    window.api.invoke('settings.set', { key: 'git.autoRenameBranches', value: false }),
+  )
   await app.setPickedFolder(repo)
   await app.clickMenuItem('add-repository')
   for (let count = 1; count <= 2; count++) {

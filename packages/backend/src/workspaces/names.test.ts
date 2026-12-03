@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { nameCandidates, WORKSPACE_NAMES } from './names.ts'
+import { nameCandidates, shownName, WORKSPACE_NAMES } from './names.ts'
 
 const take = (iterator: Iterator<string>, n: number) =>
   Array.from({ length: n }, () => iterator.next().value as string)
@@ -23,5 +23,12 @@ describe('workspace names', () => {
   it('come in a random order', () => {
     const first = (random: () => number) => nameCandidates(new Set(), random).next().value
     expect(first(() => 0)).not.toBe(first(() => 0.999))
+  })
+
+  it('are shown as the branch once it differs, unless someone chose them', () => {
+    expect(shownName({ name: 'oak', branch: 'alex/oak' })).toBe('oak')
+    expect(shownName({ name: 'oak', branch: 'alex/add-cart' })).toBe('add-cart')
+    expect(shownName({ name: 'oak-2', branch: 'add-cart' })).toBe('add-cart')
+    expect(shownName({ name: 'AB-1', branch: 'jira/AB-1-fix-sign-in' })).toBe('AB-1')
   })
 })

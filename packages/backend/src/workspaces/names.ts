@@ -195,3 +195,15 @@ export function* nameCandidates(
     }
   }
 }
+
+const WORDS: ReadonlySet<string> = new Set(WORKSPACE_NAMES)
+
+/**
+ * What the app calls a workspace. One with a generated name goes by its branch, without any
+ * prefix, so that it follows the branch when that's renamed; a name someone chose (a
+ * plugin's ticket key, say) is kept. `name` itself stays the folder's.
+ */
+export function shownName({ name, branch }: { name: string; branch: string }): string {
+  if (!WORDS.has(name.replace(/-\d+$/, ''))) return name
+  return branch.slice(branch.lastIndexOf('/') + 1)
+}

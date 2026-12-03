@@ -61,6 +61,10 @@ beforeAll(async () => {
   git(repo, 'commit', '--quiet', '-m', 'Initial commit')
   writeFileSync(join(repo, '.env'), 'TOKEN=local\n')
   await launch()
+  // The tests find workspaces by name, which a renamed branch would change.
+  await page.evaluate(() =>
+    window.api.invoke('settings.set', { key: 'git.autoRenameBranches', value: false }),
+  )
   await app.setPickedFolder(repo)
   await app.clickMenuItem('add-repository')
   await page.locator('[data-repo="barn"] > div > button').first().click()

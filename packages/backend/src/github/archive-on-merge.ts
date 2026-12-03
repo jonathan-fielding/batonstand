@@ -2,6 +2,7 @@ import { ARCHIVE_ON_MERGE_SETTING, type PullRequest } from '@batonstand/protocol
 import type { Database } from '../db/index.ts'
 import type { Notices } from '../notices.ts'
 import type { Archiver } from '../workspaces/archive.ts'
+import { shownName } from '../workspaces/names.ts'
 
 /**
  * Archive on merge: once a workspace's pull request is seen merged, archive the
@@ -32,7 +33,7 @@ export function createArchiveOnMerge({
     if (open.length > 0) {
       notices.post({
         tone: 'info',
-        text: `${pr} merged. ${workspace.name} is kept until its other pull requests merge.`,
+        text: `${pr} merged. ${shownName(workspace)} is kept until its other pull requests merge.`,
       })
       return
     }
@@ -40,21 +41,21 @@ export function createArchiveOnMerge({
       if ((await archiver.check(workspace.id)).agentsRunning) {
         notices.post({
           tone: 'warning',
-          text: `${pr} merged, but ${workspace.name} wasn’t archived because agents are still running.`,
+          text: `${pr} merged, but ${shownName(workspace)} wasn’t archived because agents are still running.`,
         })
         return
       }
       await archiver.archive(workspace.id)
       notices.post({
         tone: 'success',
-        text: `${pr} merged and ${workspace.name} archived.`,
+        text: `${pr} merged and ${shownName(workspace)} archived.`,
         unarchive: workspace.id,
       })
     } catch (error) {
       log(`${workspace.id}: ${(error as Error).message}`)
       notices.post({
         tone: 'warning',
-        text: `${pr} merged, but ${workspace.name} couldn’t be archived: ${(error as Error).message}`,
+        text: `${pr} merged, but ${shownName(workspace)} couldn’t be archived: ${(error as Error).message}`,
       })
     }
   }

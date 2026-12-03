@@ -18,6 +18,7 @@ import { watchCheckout } from '../diff/watch.ts'
 import { gitOperation } from '../git/busy.ts'
 import { diffTrees } from '../git/diff.ts'
 import { git } from '../git/git.ts'
+import { shownName } from '../workspaces/names.ts'
 
 /** The most log lines kept for each repository. */
 const MAX_LINES = 500
@@ -127,7 +128,10 @@ export function createSpotlightService({
     log(repoId, `Skipping sync: ${why}`, 'warning')
   }
 
-  const workspaceName = (id: string) => db.reads.getWorkspace(id)?.name ?? 'a removed workspace'
+  const workspaceName = (id: string) => {
+    const workspace = db.reads.getWorkspace(id)
+    return workspace ? shownName(workspace) : 'a removed workspace'
+  }
 
   /** A workspace that can be followed, with its repository. */
   function followable(workspaceId: string) {
@@ -267,7 +271,7 @@ export function createSpotlightService({
     if (current) {
       if (current.workspaceId !== workspaceId) {
         await db.write('setSpotlight', { ...current, workspaceId, stopping: false })
-        log(repo.id, `Now following ${workspace.name}.`)
+        log(repo.id, `Now following ${shownName(workspace)}.`)
       }
       rt.applied = undefined
       rt.skipped = undefined
@@ -324,7 +328,7 @@ export function createSpotlightService({
       )
     }
     await follow(repo.id, workspaceId)
-    log(repo.id, `Run your app from ${root}. It follows ${workspace.name} until you stop.`)
+    log(repo.id, `Run your app from ${root}. It follows ${shownName(workspace)} until you stop.`)
   }
 
   /** Whether the saved branch can simply be checked out again. */
@@ -469,7 +473,7 @@ export function createSpotlightService({
               await turnOff(row.repoId, false)
               return
             }
-            log(row.repoId, `Spotlight is still on, following ${workspace.name}.`)
+            log(row.repoId, `Spotlight is still on, following ${shownName(workspace)}.`)
             await follow(row.repoId, row.workspaceId)
             await sync(row.repoId)
           }).catch((error) => logger?.warn(`spotlight ${row.repoId}: ${(error as Error).message}`)),

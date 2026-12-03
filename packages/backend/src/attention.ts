@@ -10,6 +10,7 @@ import {
 import type { Changes } from './changes.ts'
 import type { Database } from './db/index.ts'
 import type { HostClient } from './host-client.ts'
+import { shownName } from './workspaces/names.ts'
 import { activityOf, isUnread } from './workspaces/status.ts'
 
 /** Something in a chat the user would want to know of. */
@@ -75,7 +76,7 @@ export function createAttention({
       const input: HostCallInput<'attention.notify'> = {
         workspaceId: workspace.id,
         sessionId: event.sessionId,
-        title: `${repo.name} · ${workspace.name}`.slice(0, 200),
+        title: `${repo.name} · ${shownName(workspace)}`.slice(0, 200),
         body: describe(event),
         notification: db.reads.getSetting(NOTIFICATIONS_SETTING)?.value !== false,
         sound: sound.success ? sound.data : DEFAULT_SOUND,
