@@ -245,6 +245,24 @@ export interface BoardCard {
   url?: string
   /** The workspace working on it: the card shows how it's doing, and opens it. */
   linkedWorkspaceId?: string
+  /** The swimlane it's in, of those `getLanes` gives. */
+  laneId?: string
+}
+
+/** A row of the board across its columns, such as an epic's. */
+export interface BoardLane {
+  id: string
+  title: string
+  subtitle?: string
+}
+
+/** A choice shown above the board, such as which board or which swimlanes. */
+export interface BoardOption {
+  id: string
+  title: string
+  /** The choice made, one of `choices`. */
+  value: string
+  choices: { value: string; label: string }[]
 }
 
 /** A board's data; the app draws it. */
@@ -257,6 +275,15 @@ export interface BoardProvider {
   /** What's offered on each card. */
   actions?: { id: string; title: string }[]
   runAction?(actionId: string, cardId: string): unknown
+  /**
+   * The rows its cards are put in, in order; asked after `getCards`. A card without a lane, or
+   * with one not given, goes in a last row of its own. Without lanes, the board is one row.
+   */
+  getLanes?(): BoardLane[] | Promise<BoardLane[]>
+  /** Choices shown above the board, asked after `getCards`. */
+  getOptions?(): BoardOption[] | Promise<BoardOption[]>
+  /** The user made a choice; the board is read again after. */
+  setOption?(optionId: string, value: string): unknown
   /** Calls `listener` when the board should be read again. */
   onDidChange?(listener: () => void): Disposable | undefined
 }

@@ -1153,6 +1153,10 @@ export function createCommandHandlers({
       await requireExtensions(extensions).cardAction(name, page, cardId, actionId)
       return {}
     },
+    'extensions.setBoardOption': async ({ name, page, optionId, value }) => {
+      await requireExtensions(extensions).setBoardOption(name, page, optionId, value)
+      return {}
+    },
     'extensions.answerDialog': ({ id, values }) => {
       requireExtensions(extensions).answerDialog(id, values)
       return {}

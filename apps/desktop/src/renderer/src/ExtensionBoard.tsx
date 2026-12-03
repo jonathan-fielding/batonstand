@@ -2,8 +2,9 @@ import { type BoardData, type ProtocolError, unwrap, type Workspace } from '@bat
 import * as ContextMenu from '@radix-ui/react-context-menu'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, ChevronRight, Ellipsis, LoaderCircle, RefreshCw } from 'lucide-react'
-import { draggableCard, KanbanColumn } from './Kanban.tsx'
+import { Check, ChevronDown, ChevronRight, Ellipsis, LoaderCircle, RefreshCw } from 'lucide-react'
+import { type ReactNode, useState } from 'react'
+import { CardCount, COLUMN_WIDTH, draggableCard, KanbanCell, KanbanColumn } from './Kanban.tsx'
 import { useSelection } from './selection.ts'
 import { rowStatus } from './sidebar-model.ts'
 import { BUTTON, ICON_BUTTON } from './ui.tsx'
@@ -12,6 +13,103 @@ import { StatusIcon } from './workspace-bits.tsx'
 import { useArchivedWorkspaces, useWorkspaces } from './workspaces.ts'
 
 type Card = BoardData['cards'][number]
+type Lane = BoardData['lanes'][number]
+
+const SELECT =
+  'max-w-56 truncate rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm disabled:opacity-50'
+
+/** The cards' lanes, in order: those given, then one for cards in none of them. */
+function lanesOf({ lanes, cards }: Pick<BoardData, 'lanes' | 'cards'>) {
+  const known = new Set(lanes.map((lane) => lane.id))
+  const rows = lanes.map((lane) => ({
+    lane,
+    cards: cards.filter((card) => card.laneId === lane.id),
+  }))
+  const rest = cards.filter((card) => card.laneId === undefined || !known.has(card.laneId))
+  return rest.length > 0
+    ? [...rows, { lane: { id: '', title: 'Other' } as Lane, cards: rest }]
+    : rows
+}
+
+/** The board as rows, one for each lane, under one heading of its columns. */
+function Swimlanes({
+  data,
+  onDrop,
+  children,
+}: {
+  data: BoardData
+  onDrop?: (cardId: string, columnId: string) => void
+  children: (card: Card) => ReactNode
+}) {
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
+  const toggle = (id: string) =>
+    setClosed((before) => {
+      const after = new Set(before)
+      if (!after.delete(id)) after.add(id)
+      return after
+    })
+  return (
+    <div className="min-h-0 flex-1 overflow-auto px-4 pb-4">
+      <div className="flex min-w-fit flex-col gap-1">
+        <div className="sticky top-0 z-10 flex gap-3 bg-bg pt-4 pb-1">
+          {data.columns.map((column) => (
+            <h2
+              key={column.id}
+              className={`${COLUMN_WIDTH} flex items-center justify-between gap-2 px-3 text-xs font-medium text-fg-muted`}
+            >
+              <span className="truncate">{column.title}</span>
+              <CardCount
+                count={data.cards.filter((card) => card.columnId === column.id).length}
+                limit={column.wipLimit}
+              />
+            </h2>
+          ))}
+        </div>
+        {lanesOf(data).map(({ lane, cards }) => {
+          const open = !closed.has(lane.id)
+          return (
+            <section key={lane.id} aria-label={lane.title} data-lane={lane.id}>
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={() => toggle(lane.id)}
+                className="sticky left-0 flex max-w-full items-center gap-1.5 rounded px-1 py-1.5 text-left text-sm hover:bg-fg/5"
+              >
+                {open ? (
+                  <ChevronDown className="size-3.5 shrink-0 text-fg-muted" aria-hidden />
+                ) : (
+                  <ChevronRight className="size-3.5 shrink-0 text-fg-muted" aria-hidden />
+                )}
+                <span className="truncate font-medium">{lane.title}</span>
+                {lane.subtitle && (
+                  <span className="shrink-0 text-xs text-fg-muted">{lane.subtitle}</span>
+                )}
+                <span className="shrink-0 text-xs text-fg-muted">
+                  {cards.length === 1 ? '1 card' : `${cards.length} cards`}
+                </span>
+              </button>
+              {open && (
+                <div className="flex gap-3">
+                  {data.columns.map((column) => (
+                    <KanbanCell
+                      key={column.id}
+                      id={column.id}
+                      label={`${column.title}, ${lane.title}`}
+                      cards={cards.filter((card) => card.columnId === column.id)}
+                      onDrop={onDrop && ((cardId) => onDrop(cardId, column.id))}
+                    >
+                      {children}
+                    </KanbanCell>
+                  ))}
+                </div>
+              )}
+            </section>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
 
 export const boardKey = ['extension-board'] as const
 
@@ -208,6 +306,24 @@ export function ExtensionBoard({
     },
     onSettled: settled,
   })
+  const choose = useMutation<void, ProtocolError, { optionId: string; value: string }>({
+    mutationFn: async (input) => {
+      unwrap(await window.api.invoke('extensions.setBoardOption', { name, page, ...input }))
+    },
+    // Shown chosen while the extension reads the board again.
+    onMutate: async ({ optionId, value }) => {
+      await queryClient.cancelQueries({ queryKey: key })
+      queryClient.setQueryData<BoardData>(
+        key,
+        (data) =>
+          data && {
+            ...data,
+            options: data.options.map((o) => (o.id === optionId ? { ...o, value } : o)),
+          },
+      )
+    },
+    onSettled: settled,
+  })
   const everything = [...(workspaces.data ?? []), ...(archived.data ?? [])]
   const data = board.data
   // What failed last time is no longer news once something else is tried.
@@ -221,20 +337,56 @@ export function ExtensionBoard({
     move.reset()
     action.mutate({ cardId, actionId })
   }
-  const failed = board.error ?? move.error ?? action.error
+  const failed = board.error ?? move.error ?? action.error ?? choose.error
+  const drawCard = (shown: BoardData, card: Card) => (
+    <BoardCard
+      key={card.id}
+      board={shown}
+      card={card}
+      workspace={everything.find((w) => w.id === card.linkedWorkspaceId)}
+      busy={action.isPending && action.variables.cardId === card.id}
+      onMove={(columnId) => moveTo(card.id, columnId)}
+      onAction={(actionId) => run(card.id, actionId)}
+    />
+  )
 
   return (
     <div data-testid="extension-board" className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center justify-between gap-3 px-6 pt-3">
-        <p role="alert" className="min-w-0 text-sm text-danger select-text">
-          {failed?.message}
-        </p>
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
+          {data?.options.map((option) => (
+            <label key={option.id} className="flex items-center gap-1.5 text-xs text-fg-muted">
+              {option.title}
+              <select
+                aria-label={option.title}
+                value={option.value}
+                disabled={choose.isPending}
+                onChange={(event) => {
+                  move.reset()
+                  action.reset()
+                  choose.mutate({ optionId: option.id, value: event.target.value })
+                }}
+                className={SELECT}
+              >
+                {option.choices.map((choice) => (
+                  <option key={choice.value} value={choice.value}>
+                    {choice.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+          <p role="alert" className="min-w-0 text-sm text-danger select-text">
+            {failed?.message}
+          </p>
+        </div>
         <button
           type="button"
           disabled={board.isFetching}
           onClick={() => {
             move.reset()
             action.reset()
+            choose.reset()
             void board.refetch()
           }}
           className={`${BUTTON} flex items-center gap-1.5`}
@@ -247,7 +399,12 @@ export function ExtensionBoard({
       {data && data.columns.length === 0 && (
         <p className="m-auto text-sm text-fg-muted">This board has no columns.</p>
       )}
-      {data && data.columns.length > 0 && (
+      {data && data.columns.length > 0 && data.lanes.length > 0 && (
+        <Swimlanes data={data} onDrop={data.movable ? moveTo : undefined}>
+          {(card) => drawCard(data, card)}
+        </Swimlanes>
+      )}
+      {data && data.columns.length > 0 && data.lanes.length === 0 && (
         <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto p-4">
           {data.columns.map((column) => (
             <KanbanColumn
@@ -258,17 +415,7 @@ export function ExtensionBoard({
               cards={data.cards.filter((card) => card.columnId === column.id)}
               onDrop={data.movable ? (cardId) => moveTo(cardId, column.id) : undefined}
             >
-              {(card) => (
-                <BoardCard
-                  key={card.id}
-                  board={data}
-                  card={card}
-                  workspace={everything.find((w) => w.id === card.linkedWorkspaceId)}
-                  busy={action.isPending && action.variables.cardId === card.id}
-                  onMove={(columnId) => moveTo(card.id, columnId)}
-                  onAction={(actionId) => run(card.id, actionId)}
-                />
-              )}
+              {(card) => drawCard(data, card)}
             </KanbanColumn>
           ))}
         </div>

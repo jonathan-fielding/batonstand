@@ -24,6 +24,12 @@ export const STATUSES = [
   { id: '4', name: 'Done' },
 ]
 
+/** Two boards, each of its own project. */
+export const BOARDS = [
+  { id: 7, name: 'Atlas', location: { projectKey: 'AB' } },
+  { id: 8, name: 'Beacon', location: { projectKey: 'BE' } },
+]
+
 const text = (words: string): Doc => ({
   type: 'doc',
   version: 1,
@@ -36,6 +42,10 @@ interface FakeIssue {
   status: string
   type: string
   assignee?: string
+  /** Medium unless given. */
+  priority?: { id: string; name: string } | null
+  /** The key of its parent, such as its epic. */
+  parent?: string
   description?: Doc
   criteria?: Doc
   comments: { author: string; created: string; body: Doc }[]
@@ -82,15 +92,32 @@ export function createFakeJira() {
 
   const statusOf = (id: string) => STATUSES.find((status) => status.id === id)
   const find = (key: string) => issues.find((issue) => issue.key === key)
-  const fieldsOf = (issue: FakeIssue) => ({
-    summary: issue.summary,
-    description: issue.description ?? null,
-    status: statusOf(issue.status),
-    issuetype: { name: issue.type },
-    priority: { name: 'Medium' },
-    assignee: issue.assignee ? { displayName: issue.assignee } : null,
-    customfield_10050: issue.criteria ?? null,
+  const typeOf = (type: string) => ({
+    name: type,
+    hierarchyLevel: type === 'Epic' ? 1 : type === 'Subtask' ? -1 : 0,
   })
+  const fieldsOf = (issue: FakeIssue) => {
+    const parent = issue.parent ? find(issue.parent) : undefined
+    return {
+      summary: issue.summary,
+      description: issue.description ?? null,
+      status: statusOf(issue.status),
+      issuetype: typeOf(issue.type),
+      priority: issue.priority === undefined ? { id: '3', name: 'Medium' } : issue.priority,
+      assignee: issue.assignee
+        ? { displayName: issue.assignee, accountId: `id-${issue.assignee}` }
+        : null,
+      ...(parent
+        ? {
+            parent: {
+              key: parent.key,
+              fields: { summary: parent.summary, issuetype: typeOf(parent.type) },
+            },
+          }
+        : {}),
+      customfield_10050: issue.criteria ?? null,
+    }
+  }
   /** A ticket can go anywhere but straight from To Do to Done. */
   const movesFrom = (status: string) =>
     STATUSES.filter(({ id }) => id !== status && !(status === '1' && id === '4')).map((to) => ({
@@ -108,16 +135,16 @@ export function createFakeJira() {
   function answer({ method, query, body }: Asked, path: string): Response {
     if (path === '/myself') return json({ displayName: 'Sam' })
     if (path === '/rest/agile/1.0/board') {
-      const boards = [
-        { id: 7, name: 'Atlas', type: settings.boardType, location: { projectKey: 'AB' } },
-      ]
+      const boards = BOARDS.map((board) => ({ ...board, type: settings.boardType }))
       const values = boards.filter((board) => board.name.includes(query.name ?? ''))
       return json({ startAt: 0, maxResults: 50, isLast: true, values })
     }
-    if (path === '/rest/agile/1.0/board/7/configuration') {
+    const [, boardId, under] = /^\/rest\/\w+\/1\.0\/board\/(\d+)\/(\w+)$/.exec(path) ?? []
+    const board = BOARDS.find(({ id }) => String(id) === boardId)
+    if (board && path === `/rest/agile/1.0/board/${board.id}/configuration`) {
       return json({
-        id: 7,
-        name: 'Atlas',
+        id: board.id,
+        name: board.name,
         type: settings.boardType,
         ...(settings.subQuery ? { subQuery: { query: settings.subQuery } } : {}),
         columnConfig: {
@@ -130,14 +157,16 @@ export function createFakeJira() {
         },
       })
     }
-    if (path === `/rest/${cloud() ? 'software' : 'agile'}/1.0/board/7/issue`) {
+    if (board && under === 'issue' && path.startsWith(`/rest/${cloud() ? 'software' : 'agile'}/`)) {
+      // Each board shows its own project's tickets.
+      const shown = issues.filter((issue) => issue.key.startsWith(`${board.location.projectKey}-`))
       const from = Number((cloud() ? query.nextPageToken : query.startAt) ?? 0)
       const size = Math.min(settings.pageSize, Number(query.maxResults))
-      const page = issues
+      const page = shown
         .slice(from, from + size)
         .map((issue) => ({ key: issue.key, fields: fieldsOf(issue) }))
-      if (!cloud()) return json({ startAt: from, total: issues.length, issues: page })
-      const isLast = from + size >= issues.length
+      if (!cloud()) return json({ startAt: from, total: shown.length, issues: page })
+      const isLast = from + size >= shown.length
       return json({
         isLast,
         ...(isLast ? {} : { nextPageToken: String(from + size) }),

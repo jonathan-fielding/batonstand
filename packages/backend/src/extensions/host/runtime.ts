@@ -224,6 +224,8 @@ export function runExtensionHost(port: MessagePortLike, loadModule: Load = load)
         return asJson({
           columns: await board.getColumns(),
           cards: await board.getCards(),
+          lanes: (await board.getLanes?.()) ?? [],
+          options: (await board.getOptions?.()) ?? [],
           actions: board.actions?.map(({ id, title }) => ({ id, title })) ?? [],
           movable: typeof board.moveCard === 'function',
         })
@@ -238,6 +240,12 @@ export function runExtensionHost(port: MessagePortLike, loadModule: Load = load)
         const board = registered(boards, call.provider, 'board')
         if (!board.runAction) throw new Error('Its board runs no actions.')
         await board.runAction(call.actionId, call.cardId)
+        return null
+      }
+      case 'setBoardOption': {
+        const board = registered(boards, call.provider, 'board')
+        if (!board.setOption) throw new Error('Its board offers no choices.')
+        await board.setOption(call.optionId, call.value)
         return null
       }
       case 'searchMentions': {

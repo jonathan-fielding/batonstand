@@ -30,6 +30,7 @@ export const activate: Extension['activate'] = (ctx: ExtensionContext) => {
 
   ctx.commands.register('jira.connect', () => connection.connect())
   ctx.commands.register('jira.chooseBoard', () => connection.chooseBoard())
+  ctx.commands.register('jira.removeBoard', () => connection.removeBoard())
   ctx.commands.register('jira.disconnect', () => connection.disconnect())
   ctx.commands.register('jira.import', async () => {
     if (!(await connection.setUp())) return

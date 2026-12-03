@@ -212,7 +212,7 @@ describe('the Jira extension in the packaged app', () => {
     expect(jira.requests).toEqual([])
     await shot('jira-allow')
     await allow.getByRole('button', { name: 'Allow' }).click()
-    const chooser = page.getByRole('dialog', { name: 'Choose a Jira board' })
+    const chooser = page.getByRole('dialog', { name: 'Add a Jira board' })
     await chooser.getByRole('button', { name: 'Show board' }).click()
     await card('AB-1').waitFor({ timeout: 15_000 })
     expect(await inColumn('To Do')).toEqual(['AB-1', 'AB-2'])
@@ -233,6 +233,44 @@ describe('the Jira extension in the packaged app', () => {
       .toContain('Jira doesn’t allow moving AB-1 to Done')
     await expect.poll(() => inColumn('To Do')).toEqual(['AB-1'])
   })
+
+  it('groups tickets in swimlanes, and switches between boards', async () => {
+    const lanes = () =>
+      board()
+        .locator('[data-lane]')
+        .evaluateAll((all) =>
+          all.map((lane) => [
+            lane.getAttribute('aria-label'),
+            [...lane.querySelectorAll('[data-card]')].map((one) => one.getAttribute('data-card')),
+          ]),
+        )
+    const swimlanes = board().getByRole('combobox', { name: 'Swimlanes' })
+    await swimlanes.selectOption('priority')
+    await expect.poll(lanes).toEqual([['Medium', ['AB-1', 'AB-2']]])
+    await shot('jira-swimlanes')
+    // A lane folds away.
+    const medium = board().getByRole('button', { name: /^Medium/ })
+    await medium.click()
+    expect(await medium.getAttribute('aria-expanded')).toBe('false')
+    await expect.poll(() => card('AB-1').count()).toBe(0)
+    await medium.click()
+    await card('AB-1').waitFor()
+    await swimlanes.selectOption('none')
+    await expect.poll(() => inColumn('To Do')).toEqual(['AB-1'])
+
+    jira.issues.push({ key: 'BE-1', summary: 'Light it', status: '1', type: 'Task', comments: [] })
+    const boards = board().getByRole('combobox', { name: 'Board' })
+    await boards.selectOption('add')
+    const chooser = page.getByRole('dialog', { name: 'Add a Jira board' })
+    await chooser.getByRole('combobox').selectOption('8')
+    await chooser.getByRole('button', { name: 'Show board' }).click()
+    await card('BE-1').waitFor({ timeout: 15_000 })
+    expect(await card('AB-1').count()).toBe(0)
+    expect(await boards.inputValue()).toBe('8')
+    await boards.selectOption('7')
+    await card('AB-1').waitFor({ timeout: 15_000 })
+    expect(await card('BE-1').count()).toBe(0)
+  }, 40_000)
 
   it('assigns a ticket to the agent', async () => {
     await choose('AB-1', 'Fix the sign-in form', 'Assign to Claude…')

@@ -194,7 +194,7 @@ describe('the Jira extension', () => {
       expect.stringContaining('It starts with https'),
       expect.stringContaining('needs your Atlassian email'),
       expect.stringContaining('a token with scopes has these: read:jira-user'),
-      undefined,
+      expect.stringContaining('Boards you add'),
     ])
     // A site of Atlassian's own needs no asking.
     expect(askedFor).toEqual([])
@@ -210,7 +210,10 @@ describe('the Jira extension', () => {
       scoped: false,
     })
     expect(JSON.stringify([...kv])).not.toContain(TOKEN)
-    expect(dialogs[4]?.fields?.[0]?.options).toEqual([{ value: '7', label: 'Atlas (AB)' }])
+    expect(dialogs[4]?.fields?.[0]?.options).toEqual([
+      { value: '7', label: 'Atlas (AB)' },
+      { value: '8', label: 'Beacon (BE)' },
+    ])
 
     expect(await board.getColumns()).toEqual([
       { id: '0:To Do', title: 'To Do', wipLimit: undefined },
@@ -532,6 +535,7 @@ describe('the Jira extension', () => {
   it('forgets the account when disconnected', async () => {
     await connect()
     await board.getColumns()
+    await board.setOption?.('swimlanes', 'epic')
     reread = 0
     await run('jira.disconnect')
     expect(secrets.size).toBe(0)
@@ -542,5 +546,159 @@ describe('the Jira extension', () => {
     await expect(board.getColumns()).rejects.toThrow('Jira: Connect')
     await expect(board.getColumns()).rejects.toThrow('Jira: Connect')
     expect(dialogs).toHaveLength(3)
+  })
+})
+
+describe('the boards added', () => {
+  const option = async (id: string) => (await board.getOptions?.())?.find((one) => one.id === id)
+
+  it('switches between boards, and adds and removes them', async () => {
+    jira.issues.push({ key: 'BE-1', summary: 'Light it', status: '2', type: 'Task', comments: [] })
+    await connect()
+    expect(await option('board')).toEqual({
+      id: 'board',
+      title: 'Board',
+      value: '7',
+      choices: [
+        { value: '7', label: 'Atlas (AB)' },
+        { value: 'add', label: 'Add a board…' },
+      ],
+    })
+    answers.push({ board: '8' })
+    reread = 0
+    await board.setOption?.('board', 'add')
+    expect(reread).toBe(1)
+    expect((await option('board'))?.value).toBe('8')
+    await board.getColumns()
+    expect((await board.getCards()).map((card) => card.id)).toEqual(['BE-1'])
+
+    await board.setOption?.('board', '7')
+    expect((await option('board'))?.choices.map((choice) => choice.value)).toEqual([
+      '7',
+      '8',
+      'add',
+    ])
+    await board.getColumns()
+    expect((await board.getCards()).map((card) => card.id)).toEqual(['AB-1', 'AB-2'])
+
+    // Removing the one shown shows another.
+    answers.push({ board: '7' })
+    await run('jira.removeBoard')
+    expect(await option('board')).toMatchObject({ value: '8' })
+    expect((await option('board'))?.choices).toHaveLength(2)
+    await expect(board.setOption?.('board', '7')).rejects.toThrow('isn’t added')
+  })
+
+  it('keeps a board chosen before there could be more than one', async () => {
+    await connect()
+    kv.delete('boards')
+    expect((await option('board'))?.choices.map((choice) => choice.value)).toEqual(['7', 'add'])
+    answers.push({ board: '8' })
+    await run('jira.chooseBoard')
+    expect(kv.get('boards')).toEqual([
+      { id: 7, name: 'Atlas', project: 'AB' },
+      { id: 8, name: 'Beacon', project: 'BE' },
+    ])
+  })
+})
+
+describe('swimlanes', () => {
+  const lanesOf = async () => {
+    await board.getColumns()
+    const cards = await board.getCards()
+    const lanes = (await board.getLanes?.()) ?? []
+    return lanes.map((lane) => ({
+      ...lane,
+      cards: cards.filter((card) => card.laneId === lane.id).map((card) => card.id),
+    }))
+  }
+
+  beforeEach(async () => {
+    jira.issues.push(
+      { key: 'AB-3', summary: 'Sign-in', status: '1', type: 'Epic', comments: [] },
+      {
+        key: 'AB-4',
+        summary: 'Remember me',
+        status: '2',
+        type: 'Story',
+        parent: 'AB-3',
+        assignee: 'Alex',
+        priority: { id: '1', name: 'Highest' },
+        comments: [],
+      },
+      {
+        key: 'AB-5',
+        summary: 'Its button',
+        status: '1',
+        type: 'Subtask',
+        parent: 'AB-4',
+        priority: null,
+        comments: [],
+      },
+    )
+    await connect()
+  })
+
+  it('shows none until chosen, as Jira does', async () => {
+    expect(await lanesOf()).toEqual([])
+    expect((await board.getCards()).some((card) => card.laneId)).toBe(false)
+    expect((await board.getOptions?.())?.find((one) => one.id === 'swimlanes')).toEqual({
+      id: 'swimlanes',
+      title: 'Swimlanes',
+      value: 'none',
+      choices: [
+        { value: 'epic', label: 'Epics' },
+        { value: 'priority', label: 'Priorities' },
+        { value: 'assignee', label: 'Assignees' },
+        { value: 'none', label: 'No swimlanes' },
+      ],
+    })
+  })
+
+  it('groups by epic, those without one last', async () => {
+    await board.setOption?.('swimlanes', 'epic')
+    expect(await lanesOf()).toEqual([
+      { id: 'epic:AB-3', title: 'Sign-in', subtitle: 'AB-3', cards: ['AB-3', 'AB-4'] },
+      { id: 'epic:', title: 'No epic', cards: ['AB-1', 'AB-2', 'AB-5'] },
+    ])
+  })
+
+  it('groups by priority, highest first', async () => {
+    await board.setOption?.('swimlanes', 'priority')
+    expect(await lanesOf()).toEqual([
+      { id: 'priority:1', title: 'Highest', cards: ['AB-4'] },
+      { id: 'priority:3', title: 'Medium', cards: ['AB-1', 'AB-2', 'AB-3'] },
+      { id: 'priority:', title: 'No priority', cards: ['AB-5'] },
+    ])
+  })
+
+  it('groups by assignee, the unassigned last', async () => {
+    await board.setOption?.('swimlanes', 'assignee')
+    expect(await lanesOf()).toEqual([
+      { id: 'assignee:id-Alex', title: 'Alex', cards: ['AB-4'] },
+      { id: 'assignee:id-Sam', title: 'Sam', cards: ['AB-1'] },
+      { id: 'assignee:', title: 'Unassigned', cards: ['AB-2', 'AB-3', 'AB-5'] },
+    ])
+  })
+
+  it('regroups without asking Jira again, and remembers the choice for each board', async () => {
+    await lanesOf()
+    const issueReads = () => jira.requests.filter((r) => r.path.endsWith('/issue')).length
+    const before = issueReads()
+    await board.setOption?.('swimlanes', 'priority')
+    expect(await lanesOf()).toHaveLength(3)
+    expect(issueReads()).toBe(before)
+    // The next reading asks again.
+    await lanesOf()
+    expect(issueReads()).toBe(before + 1)
+
+    answers.push({ board: '8' })
+    await board.setOption?.('board', 'add')
+    expect((await board.getOptions?.())?.find((one) => one.id === 'swimlanes')?.value).toBe('none')
+    await board.setOption?.('board', '7')
+    expect((await board.getOptions?.())?.find((one) => one.id === 'swimlanes')?.value).toBe(
+      'priority',
+    )
+    await expect(board.setOption?.('swimlanes', 'sprint')).rejects.toThrow('no such choice')
   })
 })
