@@ -1,4 +1,5 @@
 import type { Dialog, ExtensionContext } from '@batonstand/extension-api'
+import { FILTER_PREFIX } from './filters.ts'
 import { type Account, createJira, type Jira, MOST_BOARDS, SCOPES } from './jira.ts'
 import { locate, signIn } from './sign-in.ts'
 import { typedAddress } from './site.ts'
@@ -45,10 +46,11 @@ export function createConnection(ctx: ExtensionContext) {
     if (!boards) return board ? [board] : []
     return board && !boards.some((one) => one.id === board.id) ? [...boards, board] : boards
   }
-  /** The boards, and how each was grouped. */
+  /** The boards, and how each was grouped and filtered. */
   const forgetBoards = async () => {
     const keys = await ctx.storage.kv.keys()
-    for (const key of keys.filter((one) => one.startsWith('swimlanes:'))) {
+    const ofBoard = (key: string) => key.startsWith('swimlanes:') || key.startsWith(FILTER_PREFIX)
+    for (const key of keys.filter(ofBoard)) {
       await ctx.storage.kv.delete(key)
     }
     await ctx.storage.kv.delete('board')

@@ -702,3 +702,107 @@ describe('swimlanes', () => {
     await expect(board.setOption?.('swimlanes', 'sprint')).rejects.toThrow('no such choice')
   })
 })
+
+describe('filters', () => {
+  const cards = async () => {
+    await board.getColumns()
+    return (await board.getCards()).map((card) => card.id)
+  }
+  const option = async (id: string) => (await board.getOptions?.())?.find((one) => one.id === id)
+  const reads = () => jira.requests.filter((r) => r.path.endsWith('/issue'))
+
+  beforeEach(async () => {
+    jira.issues.push(
+      { key: 'AB-3', summary: 'Long done', status: '4', days: 30, type: 'Task', comments: [] },
+      { key: 'AB-4', summary: 'Just done', status: '4', days: 2, type: 'Bug', comments: [] },
+      { key: 'AB-5', summary: 'Waiting', status: '3', days: 12, type: 'Task', comments: [] },
+    )
+    await connect()
+  })
+
+  it('hides nothing until asked', async () => {
+    expect(await cards()).toEqual(['AB-1', 'AB-2', 'AB-3', 'AB-4', 'AB-5'])
+    expect(reads().at(-1)?.query.jql).toBeUndefined()
+    expect(await option('hide')).toMatchObject({ title: 'Hide from Done', value: '' })
+  })
+
+  it('leaves out what has been done longer than chosen, asking Jira to', async () => {
+    await cards()
+    await board.setOption?.('hide', '7')
+    expect(await cards()).toEqual(['AB-1', 'AB-2', 'AB-4', 'AB-5'])
+    expect(reads().at(-1)?.query.jql).toBe(
+      'NOT (status in (4) AND created < "-7d" AND NOT status CHANGED AFTER "-7d")',
+    )
+    expect(await option('hide')).toMatchObject({ value: '7' })
+    await board.setOption?.('hide', '')
+    expect(await cards()).toHaveLength(5)
+  })
+
+  it('keeps a Scrum board to its sprint while hiding', async () => {
+    jira.settings.boardType = 'scrum'
+    await cards()
+    await board.setOption?.('hide', '14')
+    await cards()
+    expect(reads().at(-1)?.query.jql).toMatch(/^\(sprint in openSprints\(\)\) AND NOT \(status/)
+  })
+
+  it('takes another column and time, asking again for a time that isn’t one', async () => {
+    await cards()
+    answers.push({ column: 'In Review', days: 'a week' }, { column: 'In Review', days: '10' })
+    await board.setOption?.('hide', 'other')
+    expect(dialogs.at(-1)?.message).toContain('Enter a number of days')
+    expect(await cards()).toEqual(['AB-1', 'AB-2', 'AB-3', 'AB-4'])
+    const hide = await option('hide')
+    expect(hide).toMatchObject({ title: 'Hide from In Review', value: '10' })
+    expect(hide?.choices).toContainEqual({ value: '10', label: 'After 10 days' })
+    // Another time keeps the column.
+    await board.setOption?.('hide', '14')
+    expect(await cards()).toHaveLength(5)
+    expect(await option('hide')).toMatchObject({ title: 'Hide from In Review', value: '14' })
+    // Giving up changes nothing.
+    answers.push(null)
+    await board.setOption?.('hide', 'other')
+    expect(await option('hide')).toMatchObject({ value: '14' })
+  })
+
+  it('shows one person’s, mine or nobody’s, without asking Jira for the board again', async () => {
+    const mine = jira.issues.find((issue) => issue.key === 'AB-4')
+    if (mine) mine.assignee = 'Alex'
+    await cards()
+    const before = reads().length
+    await board.setOption?.('assignee', 'me')
+    expect(await cards()).toEqual(['AB-1'])
+    await board.setOption?.('assignee', 'id:id-Alex')
+    expect(await cards()).toEqual(['AB-4'])
+    await board.setOption?.('assignee', 'none')
+    expect(await cards()).toEqual(['AB-2', 'AB-3', 'AB-5'])
+    expect(reads()).toHaveLength(before)
+    expect((await option('assignee'))?.choices.map((choice) => choice.label)).toEqual([
+      'Anyone',
+      'Me',
+      'Unassigned',
+      'Alex',
+      'Sam',
+    ])
+    await expect(board.setOption?.('assignee', 'id:nobody')).rejects.toThrow('no such choice')
+  })
+
+  it('shows one type, with the other filters, and keeps them for each board', async () => {
+    await cards()
+    await board.setOption?.('type', 'Bug')
+    expect(await cards()).toEqual(['AB-1', 'AB-4'])
+    await board.setOption?.('assignee', 'none')
+    expect(await cards()).toEqual(['AB-4'])
+
+    answers.push({ board: '8' })
+    await board.setOption?.('board', 'add')
+    await cards()
+    expect(await option('type')).toMatchObject({ value: '' })
+    await board.setOption?.('board', '7')
+    expect(await cards()).toEqual(['AB-4'])
+    expect(await option('type')).toMatchObject({ value: 'Bug' })
+
+    await run('jira.disconnect')
+    expect([...kv.keys()]).toEqual([])
+  })
+})

@@ -40,6 +40,8 @@ interface FakeIssue {
   key: string
   summary: string
   status: string
+  /** How long it's been in its status, and since it was made; today unless given. */
+  days?: number
   type: string
   assignee?: string
   /** Medium unless given. */
@@ -133,7 +135,7 @@ export function createFakeJira() {
 
   /** Answers one that's signed in; `path` is from where the API starts, without its version. */
   function answer({ method, query, body }: Asked, path: string): Response {
-    if (path === '/myself') return json({ displayName: 'Sam' })
+    if (path === '/myself') return json({ displayName: 'Sam', accountId: 'id-Sam' })
     if (path === '/rest/agile/1.0/board') {
       const boards = BOARDS.map((board) => ({ ...board, type: settings.boardType }))
       const values = boards.filter((board) => board.name.includes(query.name ?? ''))
@@ -159,7 +161,13 @@ export function createFakeJira() {
     }
     if (board && under === 'issue' && path.startsWith(`/rest/${cloud() ? 'software' : 'agile'}/`)) {
       // Each board shows its own project's tickets.
-      const shown = issues.filter((issue) => issue.key.startsWith(`${board.location.projectKey}-`))
+      // Of JQL, only the leaving out of old tickets is understood.
+      const old = /NOT \(status in \(([\d, ]+)\) AND created < "-(\d+)d"/.exec(query.jql ?? '')
+      const left = (issue: FakeIssue) =>
+        !!old?.[1]?.split(', ').includes(issue.status) && (issue.days ?? 0) > Number(old[2])
+      const shown = issues.filter(
+        (issue) => issue.key.startsWith(`${board.location.projectKey}-`) && !left(issue),
+      )
       const from = Number((cloud() ? query.nextPageToken : query.startAt) ?? 0)
       const size = Math.min(settings.pageSize, Number(query.maxResults))
       const page = shown
@@ -218,6 +226,7 @@ export function createFakeJira() {
       const move = movesFrom(issue.status).find(({ id }) => id === transition.id)
       if (!move) return refuse(400, 'That transition isn’t available.')
       issue.status = move.to.id
+      issue.days = 0
       return new Response(null, { status: 204 })
     }
     return refuse(404, 'Not found')
