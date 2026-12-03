@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.0
+
+### Minor Changes
+
+- [#55](https://github.com/jonathan-fielding/batonstand/pull/55) [`c0a8196`](https://github.com/jonathan-fielding/batonstand/commit/c0a819674305a0b3839af6fff7d30af339ead470) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Extensions can put buttons on a board's swimlanes, and, with your permission, ask Claude for text.
+
+### Patch Changes
+
+- [#56](https://github.com/jonathan-fielding/batonstand/pull/56) [`dc89534`](https://github.com/jonathan-fielding/batonstand/commit/dc8953422f22e884e4667091da068dbc5ef5f8e4) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - A workspace is now shown by its branch's name, so it follows when the branch is renamed after your first message. Names chosen by plugins, such as ticket keys, are kept, and the folder on disk doesn't move. Agents are also told that a placeholder branch may be renamed while they work, so they check its name before pushing.
+
 ## 0.9.1
 
 ### Patch Changes
