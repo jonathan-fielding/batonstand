@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from 'playwright-core'
@@ -14,12 +14,27 @@ const RECORDING = join(
   import.meta.dirname,
   '../../../packages/agent-claude/src/fixtures/claude-session.json',
 )
-const env = { BATON_TEST_AGENT_RECORDING: RECORDING }
 
 let app: RunningApp
 let page: Page
 const fixtures = realpathSync(mkdtempSync(join(tmpdir(), 'baton-composer-')))
 const userData = join(fixtures, 'user-data')
+const env = { BATON_TEST_AGENT_RECORDING: join(fixtures, 'session.json') }
+
+/**
+ * The recorded session, its second turn drawn out. As recorded it's over in a second and a
+ * half, which a slow Mac can spend before it has queued a message and pressed Stop; this one
+ * runs until it's stopped.
+ */
+function recordSession() {
+  const session = JSON.parse(readFileSync(RECORDING, 'utf8'))
+  const messages: { subtype?: string }[] = session.turns[1].messages
+  const at = messages.findIndex((message) => message.subtype === 'status')
+  const waiting = messages[at]
+  if (!waiting) throw new Error('The recording’s second turn has no status to repeat.')
+  messages.splice(at, 0, ...Array.from({ length: 400 }, () => waiting))
+  writeFileSync(env.BATON_TEST_AGENT_RECORDING, JSON.stringify(session))
+}
 
 /** Opens the workspace's chat (the sidebar's only workspace). */
 async function openChat() {
@@ -34,6 +49,7 @@ beforeAll(async () => {
   const repo = join(fixtures, 'notes')
   mkdirSync(repo)
   mkdirSync(userData)
+  recordSession()
   execFileSync('git', ['-C', repo, 'init', '--quiet', '--initial-branch', 'main'])
   execFileSync('git', [
     '-C',
