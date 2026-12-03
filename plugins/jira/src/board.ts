@@ -5,13 +5,14 @@ import type {
   ExtensionContext,
 } from '@batonstand/extension-api'
 import { boardLabel, type Connection } from './connection.ts'
+import { createFilters, filterOptions, isFilter, matching, narrowed } from './filters.ts'
 import { type BoardConfiguration, type Issue, MOST_ISSUES } from './jira.ts'
 import { GROUPINGS, type Grouping, isGrouping, swimlanes } from './lanes.ts'
 import type { Work } from './work.ts'
 
 /**
  * The Jira board shown, as the app draws it, with its swimlanes; above it, which of the boards
- * added to show, and how to group its cards.
+ * added to show, how to group its cards, and which to leave out.
  */
 
 /** The choice of board that asks for another. */
@@ -79,9 +80,11 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
     return isGrouping(saved) ? saved : 'none'
   }
 
-  /** The issues last read, to group again without asking Jira, and the lanes they're in. */
+  const filters = createFilters(ctx)
+
+  /** The issues last read, to group or filter again without asking Jira, and their lanes. */
   let last: { boardId: number; issues: Issue[] } | undefined
-  let regroup = false
+  let redraw = false
   let lanes: BoardLane[] = []
 
   const card = (site: string, columnId: string, { key, fields }: Issue): BoardCard => ({
@@ -106,12 +109,16 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
       const configuration = await known(current)
       const columns = columnsOf(configuration)
       const { jira, board } = current
-      // Only the grouping changed: the same issues, in other lanes.
-      const reuse = regroup && last?.boardId === board.id ? last.issues : undefined
-      regroup = false
+      const chosen = await filters.of(board.id)
+      // Only how they're shown changed: the same issues, in other lanes or fewer.
+      const reuse = redraw && last?.boardId === board.id ? last.issues : undefined
+      redraw = false
       const { issues, more } = reuse
         ? { issues: reuse, more: false }
-        : await jira.boardIssues(board.id, shown(configuration))
+        : await jira.boardIssues(
+            board.id,
+            narrowed(shown(configuration), configuration.columnConfig.columns, chosen),
+          )
       last = { boardId: board.id, issues }
       lastRead = Date.now()
       if (more && cut !== board.id) {
@@ -119,7 +126,8 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
         await ctx.ui.toast(`Only the first ${MOST_ISSUES} tickets of ${board.name} are shown.`)
       }
       // Those in none of its columns aren't shown, nor make a lane.
-      const placed = issues.flatMap((issue) => {
+      const me = chosen.assignee?.value === 'me' ? await jira.myself() : undefined
+      const placed = matching(issues, chosen, me).flatMap((issue) => {
         const status = issue.fields.status?.id ?? ''
         const column = columns.find((one) => one.statuses.includes(status))
         return column ? [{ issue, column }] : []
@@ -171,6 +179,11 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
           value: await groupingOf(current.board.id),
           choices: GROUPINGS.map(({ value, label }) => ({ value, label })),
         },
+        ...filterOptions(
+          await filters.of(current.board.id),
+          last?.boardId === current.board.id ? last.issues : [],
+          (await known(current)).columnConfig.columns,
+        ),
       ]
     },
     async setOption(option, value) {
@@ -179,11 +192,20 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
         else await connection.show(Number(value))
         return
       }
-      if (option !== 'swimlanes' || !isGrouping(value)) throw new Error('There’s no such choice.')
       const current = await connection.current()
       if (!current) throw new Error(NOT_SET_UP)
-      await ctx.storage.kv.set(groupingKey(current.board.id), value)
-      regroup = true
+      const { id } = current.board
+      if (isFilter(option)) {
+        const issues = last?.boardId === id ? last.issues : []
+        const { columns } = (await known(current)).columnConfig
+        await filters.choose(id, option, value, issues, columns)
+        // Jira leaves out what's old, so a change of that reads the board again.
+        redraw = option !== 'hide'
+        return
+      }
+      if (option !== 'swimlanes' || !isGrouping(value)) throw new Error('There’s no such choice.')
+      await ctx.storage.kv.set(groupingKey(id), value)
+      redraw = true
     },
     actions: [{ id: 'assign', title: 'Assign to Claude…' }],
     runAction: async (_action, key) => work.assign(key),
@@ -201,7 +223,7 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
     provider,
     refresh() {
       read = undefined
-      regroup = false
+      redraw = false
       listener?.()
     },
     close: () => clearInterval(timer),

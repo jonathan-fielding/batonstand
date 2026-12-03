@@ -50,6 +50,13 @@ it. Take that back under **Settings → Plugins**. It must be https (or on this 
   **Swimlanes** menu, as in Jira. Tickets without one go in the last row, and a row folds away
   when you click its name. Each board remembers its own choice. Priorities are ordered as Jira
   numbers them, highest first.
+- **Filters.** Narrow the board with the menus above it; each board remembers its own.
+  - **Assignee:** anyone, me, unassigned, or one of the people on the board.
+  - **Type:** one type of ticket, such as bugs.
+  - **Hide from Done:** leave out tickets that have been in the last column for more than a day,
+    3 days, 1, 2 or 4 weeks. **Another column or time…** picks any column and number of days.
+    The time starts again when a ticket changes status, even within the same column. Jira does
+    this filtering, so hidden tickets don't count towards the 1000 read from a board.
 - **Assign to Claude** (a card's menu): choose the repository and base branch, and edit the
   first message. A workspace named after the ticket starts on a branch `jira/KEY-summary`, with
   the ticket (description, acceptance criteria, subtasks and latest comments) as a file Claude
