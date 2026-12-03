@@ -170,11 +170,12 @@ export function createSessionService({
   checkpoint?: TurnCheckpointer
   /** A turn ended with nothing more to send, or one waits for the user. */
   onAttention?: (event: AttentionEvent) => void
-  /**
-   * A turn was wrapped up; `text` is everything it stored, as JSON (pull request linking reads
-   * URLs from it).
-   */
-  onTurnEnd?: (context: { workspaceId: string; sessionId: string; text: string }) => void
+  /** A turn was wrapped up; `events` is everything it stored (pull request linking reads it). */
+  onTurnEnd?: (context: {
+    workspaceId: string
+    sessionId: string
+    events: StoredSessionEvent[]
+  }) => void
   /** Asks Claude Code which model it uses when none is chosen, without starting a chat. */
   probeDefaultModel?: () => Promise<string | undefined>
 }) {
@@ -325,12 +326,14 @@ export function createSessionService({
       const turn = log.turns(session.id).find((t) => t.turnId === turnId)
       if (turn) {
         const events = log.read(session.id, { fromIndex: turn.startIndex })
-        const text = JSON.stringify(
-          turn.endIndex === null
-            ? events
-            : events.filter((event) => event.sessionIndex <= (turn.endIndex ?? 0)),
-        )
-        onTurnEnd({ workspaceId: session.workspaceId, sessionId: session.id, text })
+        onTurnEnd({
+          workspaceId: session.workspaceId,
+          sessionId: session.id,
+          events:
+            turn.endIndex === null
+              ? events
+              : events.filter((event) => event.sessionIndex <= (turn.endIndex ?? 0)),
+        })
       }
     }
   }
