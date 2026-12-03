@@ -7,7 +7,8 @@ import type {
 import { boardLabel, type Connection } from './connection.ts'
 import { createFilters, filterOptions, isFilter, matching, narrowed } from './filters.ts'
 import { type BoardConfiguration, type Issue, MOST_ISSUES } from './jira.ts'
-import { GROUPINGS, type Grouping, isGrouping, swimlanes } from './lanes.ts'
+import { GROUPINGS, type Grouping, isGrouping, laneEpic, swimlanes } from './lanes.ts'
+import { createTicket } from './new-ticket.ts'
 import type { Work } from './work.ts'
 
 /**
@@ -22,6 +23,8 @@ const ADD_BOARD = 'add'
 export const REFRESH_MS = 60_000
 /** A board read longer ago than this has been closed. */
 const OPEN_FOR_MS = 90_000
+
+const NEW_TICKET = { id: 'new-ticket', title: 'New ticket' }
 
 const NOT_SET_UP = 'No Jira board yet. Run “Jira: Connect” from the command palette (⌘K).'
 
@@ -132,15 +135,21 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
         const column = columns.find((one) => one.statuses.includes(status))
         return column ? [{ issue, column }] : []
       })
+      const grouping = await groupingOf(board.id)
       const grouped = swimlanes(
         placed.map(({ issue }) => issue),
-        await groupingOf(board.id),
+        grouping,
       )
-      lanes = grouped.lanes
-      const cards = placed.map(({ issue, column }) => {
-        const laneId = grouped.laneOf.get(issue.key)
-        return { ...card(jira.site, column.id, issue), ...(laneId ? { laneId } : {}) }
-      })
+      lanes =
+        grouping === 'epic'
+          ? grouped.lanes.map((lane) => ({ ...lane, actions: [NEW_TICKET] }))
+          : grouped.lanes
+      const cards = placed
+        .filter(({ issue }) => !grouped.heads.has(issue.key))
+        .map(({ issue, column }) => {
+          const laneId = grouped.laneOf.get(issue.key)
+          return { ...card(jira.site, column.id, issue), ...(laneId ? { laneId } : {}) }
+        })
       const linked = await work.workspaces(cards.map(({ id }) => id))
       return cards.map((one) => ({ ...one, linkedWorkspaceId: linked.get(one.id) }))
     },
@@ -159,6 +168,27 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
       await current.jira.transition(key, move.id)
     },
     getLanes: () => lanes,
+    async runLaneAction(_action, laneId) {
+      const current = await open()
+      const lane = lanes.find((one) => one.id === laneId)
+      if (!lane) throw new Error('The board has changed. Refresh it and try again.')
+      const epic = laneEpic(laneId)
+      // A ticket without an epic goes in the board's project, or that of its tickets.
+      const project = (epic ?? current.board.project ?? last?.issues[0]?.key)?.replace(/-\d+$/, '')
+      if (!project) throw new Error('This board names no project to put a ticket in.')
+      const { type } = await known(current)
+      const made = await createTicket(ctx, current.jira, {
+        project,
+        epic: epic ? { key: epic, title: lane.title } : undefined,
+        board: { id: current.board.id, type },
+      })
+      if (!made) return
+      // A Scrum board shows its sprint, not its backlog.
+      const unseen =
+        type === 'scrum' && !made.sprint ? ' It shows here once it’s in an active sprint.' : ''
+      const where = made.sprint ? ` in ${made.sprint}` : ''
+      await ctx.ui.toast(`Created ${made.key}${where}.${unseen}`, { tone: 'success' })
+    },
     async getOptions() {
       const current = await connection.current()
       if (!current) return []

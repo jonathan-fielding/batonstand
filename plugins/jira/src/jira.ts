@@ -29,6 +29,9 @@ export const SCOPES = [
   'read:board-scope.admin:jira-software',
   'read:project:jira',
   'read:issue-details:jira',
+  // To put a new ticket in a sprint.
+  'read:sprint:jira-software',
+  'write:sprint:jira-software',
 ]
 
 export class JiraError extends Error {
@@ -106,6 +109,38 @@ export interface Comment {
   body?: Doc
 }
 
+export interface Project {
+  key: string
+  issueTypes: (IssueType & { id: string; name: string; subtask?: boolean })[]
+}
+
+/** A field of a new issue, as Jira describes it for a project and type. */
+export interface CreateField {
+  fieldId: string
+  name?: string
+  required?: boolean
+  hasDefaultValue?: boolean
+  schema?: { type?: string; items?: string; system?: string; custom?: string }
+  allowedValues?: { id?: string; name?: string; value?: string }[]
+}
+
+export interface Sprint {
+  id: number
+  name: string
+}
+
+export interface NewIssue {
+  project: string
+  /** An issue type's id. */
+  type: string
+  summary: string
+  description: string
+  /** The epic it goes under. */
+  epic?: string
+  /** Any other fields, by their ids, as Jira takes them. */
+  others?: Record<string, unknown>
+}
+
 export interface Transition {
   id: string
   to: Status
@@ -151,10 +186,10 @@ function explain(account: Account, status: number, data: unknown): string {
 }
 
 /**
- * A comment in Cloud's document format: a paragraph for each block of lines, the last ending in
+ * Plain text in Cloud's document format: a paragraph for each block of lines, the last ending in
  * a link if there is one.
  */
-function commentDoc(text: string, link?: string): Doc {
+function textDoc(text: string, link?: string): Doc {
   const paragraphs: Doc[][] = text.split(/\n\s*\n/).map((block) =>
     block.split(/\r?\n/).flatMap((line, i) => [
       ...(i > 0 ? [{ type: 'hardBreak' }] : []),
@@ -248,6 +283,7 @@ export function createJira(account: Account, http: Http) {
   }
 
   return {
+    cloud,
     site,
     /** Fails unless the token is accepted. */
     myself: () => request<Person>(`${rest}/myself`),
@@ -305,8 +341,61 @@ export function createJira(account: Account, http: Http) {
         issuePath(key, '/comment'),
         {},
         // Data Center takes plain text.
-        { body: cloud ? commentDoc(text, link) : `${text}${link ?? ''}` },
+        { body: cloud ? textDoc(text, link) : `${text}${link ?? ''}` },
       ),
+    /** A project, with the types of issue it has. */
+    project: (key: string) => request<Project>(`${rest}/project/${encodeURIComponent(key)}`),
+    /** The fields an issue of a project and type can be made with. */
+    async createFields(project: string, type: string): Promise<CreateField[]> {
+      const path = `${rest}/issue/createmeta/${encodeURIComponent(project)}/issuetypes/${encodeURIComponent(type)}`
+      const fields: CreateField[] = []
+      for (;;) {
+        // Cloud and Data Center name the list differently.
+        const page = await request<{
+          fields?: CreateField[]
+          values?: CreateField[]
+          total?: number
+        }>(path, { startAt: fields.length, maxResults: 50 })
+        const found = page.fields ?? page.values ?? []
+        fields.push(...found)
+        if (found.length === 0 || fields.length >= (page.total ?? 0)) return fields
+      }
+    },
+    /** Long text as a field takes it: a document on Cloud, and Data Center as it is. */
+    text: (text: string): Doc | string => (cloud ? textDoc(text) : text),
+    /** The sprints a board is running. */
+    activeSprints: async (boardId: number) =>
+      (
+        await request<{ values: Sprint[] }>(`/rest/agile/1.0/board/${boardId}/sprint`, {
+          state: 'active',
+        })
+      ).values,
+    addToSprint: (sprint: number, key: string) =>
+      request<void>(`/rest/agile/1.0/sprint/${sprint}/issue`, {}, { issues: [key] }),
+    /** Makes an issue and gives its key. */
+    async create({ project, type, summary, description, epic, others }: NewIssue): Promise<string> {
+      const { key } = await request<{ key: string }>(
+        `${rest}/issue`,
+        {},
+        {
+          fields: {
+            ...others,
+            project: { key: project },
+            issuetype: { id: type },
+            summary,
+            // Data Center takes plain text.
+            ...(description ? { description: cloud ? textDoc(description) : description } : {}),
+            ...(epic && cloud ? { parent: { key: epic } } : {}),
+          },
+        },
+      )
+      return key
+    },
+    /** Data Center keeps an issue's epic in a field of each site's own: this sets it. */
+    async addToEpic(epic: string, key: string): Promise<void> {
+      if (!isIssueKey(epic)) throw new Error(`${epic} isn’t a ticket’s key.`)
+      await request<void>(`/rest/agile/1.0/epic/${epic}/issue`, {}, { issues: [key] })
+    },
     /** Tickets that look like what's been typed. */
     async pick(query: string) {
       const found = await request<{

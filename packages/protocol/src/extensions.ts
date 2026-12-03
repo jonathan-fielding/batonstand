@@ -95,6 +95,8 @@ export const ExtensionPermissions = z.strictObject({
   workspaceContext: z.boolean().optional(),
   /** Giving agents the tools it contributes. */
   agentTools: z.boolean().optional(),
+  /** Asking Claude for text, outside any chat. */
+  claude: z.boolean().optional(),
 })
 export type ExtensionPermissions = z.infer<typeof ExtensionPermissions>
 
@@ -121,6 +123,7 @@ export const permissionList = ({
   sessions = [],
   events = [],
   workspaceContext,
+  claude,
 }: ExtensionPermissions): string[] => [
   ...new Set([
     ...network.map((pattern) => `${NETWORK}${pattern}`),
@@ -130,6 +133,7 @@ export const permissionList = ({
     ...sessions.map((what) => `sessions:${what}`),
     ...events.map((name) => `events:${name}`),
     ...(workspaceContext ? ['workspaceContext'] : []),
+    ...(claude ? ['claude'] : []),
   ]),
 ]
 
@@ -149,6 +153,7 @@ const PERMISSIONS: Record<string, string> = {
   'events:pullRequest.opened': 'Hear when a pull request is opened',
   'events:pullRequest.merged': 'Hear when a pull request is merged',
   workspaceContext: 'Add files to your workspaces, in .context/',
+  claude: 'Ask Claude questions of its own, using your Claude account',
 }
 
 /** A granted permission in words. */
@@ -453,6 +458,11 @@ export const BoardData = z.object({
         id: z.string().min(1).max(200),
         title: shortText,
         subtitle: shortText.optional(),
+        /** Buttons beside its name. */
+        actions: z
+          .array(z.object({ id: z.string().min(1).max(200), title: z.string().min(1).max(40) }))
+          .max(3)
+          .optional(),
       }),
     )
     .max(200)
@@ -628,6 +638,10 @@ export const extensionCommands = {
   board: { input: onPage, output: BoardData },
   moveCard: { input: onCard.extend({ columnId: z.string().max(200) }), output: z.object({}) },
   cardAction: { input: onCard.extend({ actionId: z.string().max(200) }), output: z.object({}) },
+  laneAction: {
+    input: onPage.extend({ laneId: z.string().max(200), actionId: z.string().max(200) }),
+    output: z.object({}),
+  },
   /** One of the choices above a board was made. */
   setBoardOption: {
     input: onPage.extend({ optionId: z.string().max(200), value: z.string().max(200) }),

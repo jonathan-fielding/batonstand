@@ -21,6 +21,8 @@ interface Placed {
   order: number | string
   /** A lane for issues without one, which goes last. */
   last?: boolean
+  /** The issue is what the lane is named for: its name stands for it, and it isn't a card. */
+  heads?: boolean
 }
 
 const isEpic = (type: { name?: string; hierarchyLevel?: number } | undefined) =>
@@ -34,7 +36,7 @@ function epicLane({ key, fields }: Issue): Placed {
     order: 0,
   })
   // An epic heads its own lane.
-  if (isEpic(fields.issuetype)) return epic(key, fields.summary)
+  if (isEpic(fields.issuetype)) return { ...epic(key, fields.summary), heads: true }
   // Team-managed projects, and company-managed ones on Cloud now, give the epic as the parent.
   const { parent } = fields
   if (parent && isEpic(parent.fields?.issuetype)) return epic(parent.key, parent.fields?.summary)
@@ -69,18 +71,24 @@ const MOST_LANES = 200
 
 const PLACE = { epic: epicLane, priority: priorityLane, assignee: assigneeLane }
 
+/** The epic a lane is for; undefined for the lane of tickets without one. */
+export const laneEpic = (laneId: string) => laneId.replace(/^epic:/, '') || undefined
+
 /**
- * Each issue's lane by its key, and the lanes in order: those that hold an issue, the lane for
- * issues without one last. Nothing for no swimlanes.
+ * Each issue's lane by its key, the issues that head a lane instead of being in it, and the
+ * lanes in order: those that hold or are headed by an issue, the lane for issues without one
+ * last. Nothing for no swimlanes.
  */
 export function swimlanes(issues: Issue[], grouping: Grouping) {
   const laneOf = new Map<string, string>()
-  if (grouping === 'none') return { lanes: [] as BoardLane[], laneOf }
+  const heads = new Set<string>()
+  if (grouping === 'none') return { lanes: [] as BoardLane[], laneOf, heads }
   const place = PLACE[grouping]
   const found = new Map<string, Placed & { met: number }>()
   for (const issue of issues) {
     const placed = place(issue)
-    laneOf.set(issue.key, placed.lane.id)
+    if (placed.heads) heads.add(issue.key)
+    else laneOf.set(issue.key, placed.lane.id)
     if (!found.has(placed.lane.id)) found.set(placed.lane.id, { ...placed, met: found.size })
   }
   const lanes = [...found.values()]
@@ -94,5 +102,5 @@ export function swimlanes(issues: Issue[], grouping: Grouping) {
     )
     .slice(0, MOST_LANES)
     .map(({ lane }) => lane)
-  return { lanes, laneOf }
+  return { lanes, laneOf, heads }
 }

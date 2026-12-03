@@ -2,7 +2,15 @@ import { type BoardData, type ProtocolError, unwrap, type Workspace } from '@bat
 import * as ContextMenu from '@radix-ui/react-context-menu'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, ChevronDown, ChevronRight, Ellipsis, LoaderCircle, RefreshCw } from 'lucide-react'
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Ellipsis,
+  LoaderCircle,
+  Plus,
+  RefreshCw,
+} from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { CardCount, COLUMN_WIDTH, draggableCard, KanbanCell, KanbanColumn } from './Kanban.tsx'
 import { useSelection } from './selection.ts'
@@ -35,10 +43,15 @@ function lanesOf({ lanes, cards }: Pick<BoardData, 'lanes' | 'cards'>) {
 function Swimlanes({
   data,
   onDrop,
+  onLaneAction,
+  running,
   children,
 }: {
   data: BoardData
   onDrop?: (cardId: string, columnId: string) => void
+  onLaneAction: (laneId: string, actionId: string) => void
+  /** The lane's button that's being carried out; the others wait for it. */
+  running: { laneId: string; actionId: string } | undefined
   children: (card: Card) => ReactNode
 }) {
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
@@ -69,25 +82,48 @@ function Swimlanes({
           const open = !closed.has(lane.id)
           return (
             <section key={lane.id} aria-label={lane.title} data-lane={lane.id}>
-              <button
-                type="button"
-                aria-expanded={open}
-                onClick={() => toggle(lane.id)}
-                className="sticky left-0 flex max-w-full items-center gap-1.5 rounded px-1 py-1.5 text-left text-sm hover:bg-fg/5"
-              >
-                {open ? (
-                  <ChevronDown className="size-3.5 shrink-0 text-fg-muted" aria-hidden />
-                ) : (
-                  <ChevronRight className="size-3.5 shrink-0 text-fg-muted" aria-hidden />
-                )}
-                <span className="truncate font-medium">{lane.title}</span>
-                {lane.subtitle && (
-                  <span className="shrink-0 text-xs text-fg-muted">{lane.subtitle}</span>
-                )}
-                <span className="shrink-0 text-xs text-fg-muted">
-                  {cards.length === 1 ? '1 card' : `${cards.length} cards`}
-                </span>
-              </button>
+              <div className="sticky left-0 flex w-fit max-w-full items-center gap-2">
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  onClick={() => toggle(lane.id)}
+                  className="flex min-w-0 items-center gap-1.5 rounded px-1 py-1.5 text-left text-sm hover:bg-fg/5"
+                >
+                  {open ? (
+                    <ChevronDown className="size-3.5 shrink-0 text-fg-muted" aria-hidden />
+                  ) : (
+                    <ChevronRight className="size-3.5 shrink-0 text-fg-muted" aria-hidden />
+                  )}
+                  <span className="truncate font-medium">{lane.title}</span>
+                  {lane.subtitle && (
+                    <span className="shrink-0 text-xs text-fg-muted">{lane.subtitle}</span>
+                  )}
+                  <span className="shrink-0 text-xs text-fg-muted">
+                    {cards.length === 1 ? '1 card' : `${cards.length} cards`}
+                  </span>
+                </button>
+                {lane.actions?.map((action) => {
+                  const busy = running?.laneId === lane.id && running.actionId === action.id
+                  return (
+                    <button
+                      key={action.id}
+                      type="button"
+                      aria-label={`${action.title} in ${lane.title}`}
+                      aria-busy={busy}
+                      disabled={running !== undefined}
+                      onClick={() => onLaneAction(lane.id, action.id)}
+                      className="flex shrink-0 items-center gap-1 rounded border border-border px-2 py-0.5 text-xs text-fg-muted hover:bg-fg/5 hover:text-fg disabled:opacity-50"
+                    >
+                      {busy ? (
+                        <LoaderCircle className="size-3 animate-spin" aria-hidden />
+                      ) : (
+                        <Plus className="size-3" aria-hidden />
+                      )}
+                      {action.title}
+                    </button>
+                  )
+                })}
+              </div>
               {open && (
                 <div className="flex gap-3">
                   {data.columns.map((column) => (
@@ -306,6 +342,12 @@ export function ExtensionBoard({
     },
     onSettled: settled,
   })
+  const lane = useMutation<void, ProtocolError, { laneId: string; actionId: string }>({
+    mutationFn: async (input) => {
+      unwrap(await window.api.invoke('extensions.laneAction', { name, page, ...input }))
+    },
+    onSettled: settled,
+  })
   const choose = useMutation<void, ProtocolError, { optionId: string; value: string }>({
     mutationFn: async (input) => {
       unwrap(await window.api.invoke('extensions.setBoardOption', { name, page, ...input }))
@@ -331,13 +373,20 @@ export function ExtensionBoard({
     const card = data?.cards.find((c) => c.id === cardId)
     if (!card || card.columnId === columnId) return
     action.reset()
+    lane.reset()
     move.mutate({ cardId, columnId })
   }
   const run = (cardId: string, actionId: string) => {
     move.reset()
+    lane.reset()
     action.mutate({ cardId, actionId })
   }
-  const failed = board.error ?? move.error ?? action.error ?? choose.error
+  const runOnLane = (laneId: string, actionId: string) => {
+    move.reset()
+    action.reset()
+    lane.mutate({ laneId, actionId })
+  }
+  const failed = board.error ?? move.error ?? action.error ?? lane.error ?? choose.error
   const drawCard = (shown: BoardData, card: Card) => (
     <BoardCard
       key={card.id}
@@ -364,6 +413,7 @@ export function ExtensionBoard({
                 onChange={(event) => {
                   move.reset()
                   action.reset()
+                  lane.reset()
                   choose.mutate({ optionId: option.id, value: event.target.value })
                 }}
                 className={SELECT}
@@ -386,6 +436,7 @@ export function ExtensionBoard({
           onClick={() => {
             move.reset()
             action.reset()
+            lane.reset()
             choose.reset()
             void board.refetch()
           }}
@@ -400,7 +451,12 @@ export function ExtensionBoard({
         <p className="m-auto text-sm text-fg-muted">This board has no columns.</p>
       )}
       {data && data.columns.length > 0 && data.lanes.length > 0 && (
-        <Swimlanes data={data} onDrop={data.movable ? moveTo : undefined}>
+        <Swimlanes
+          data={data}
+          onDrop={data.movable ? moveTo : undefined}
+          onLaneAction={runOnLane}
+          running={lane.isPending ? lane.variables : undefined}
+        >
           {(card) => drawCard(data, card)}
         </Swimlanes>
       )}

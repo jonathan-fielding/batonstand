@@ -24,6 +24,7 @@ import {
 import { z } from 'zod'
 import type { Notices } from '../notices.ts'
 import type { Secrets } from '../secrets.ts'
+import type { GenerateText } from '../sessions/naming.ts'
 import type { ExtensionApp } from './app.ts'
 import { ContextFile, ContextPath, contextDirectory } from './context-files.ts'
 import type { SpawnExtension } from './processes.ts'
@@ -93,6 +94,8 @@ export interface ExtensionManagerOptions {
   secrets: Secrets
   notices?: Notices
   fetch?: typeof fetch
+  /** One answer from Claude; without it, extensions' questions are refused. */
+  generate?: GenerateText
   timeouts?: Partial<ExtensionTimeouts>
 }
 
@@ -221,6 +224,7 @@ export function createExtensionManager(options: ExtensionManagerOptions) {
     secrets,
     notices,
     fetch: options.fetch,
+    generate: options.generate,
     app: () => options.app?.(),
     emit,
     ask,
@@ -735,6 +739,11 @@ export function createExtensionManager(options: ExtensionManagerOptions) {
       const { extension, provider } = await boardOf(name, page)
       const running = await activate(extension)
       await running.call({ method: 'cardAction', provider, cardId, actionId }, timeouts.call)
+    },
+    async laneAction(name: string, page: string, laneId: string, actionId: string) {
+      const { extension, provider } = await boardOf(name, page)
+      const running = await activate(extension)
+      await running.call({ method: 'laneAction', provider, laneId, actionId }, timeouts.call)
     },
     async setBoardOption(name: string, page: string, optionId: string, value: string) {
       const { extension, provider } = await boardOf(name, page)

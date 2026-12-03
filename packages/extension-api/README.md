@@ -1,8 +1,9 @@
 # @batonstand/extension-api
 
-The types of Batonstand's extension API, version 1.1.0. Not published yet. An extension that
+The types of Batonstand's extension API, version 1.2.0. Not published yet. An extension that
 uses workspaces, sessions, events, boards, mentions, agent tools or dialogs sets
-`engines.batonstand` to `^1.1.0`.
+`engines.batonstand` to `^1.1.0`; one that asks Claude, or puts buttons on a
+board's swimlanes, to `^1.2.0`.
 
 ## A package
 
@@ -37,7 +38,10 @@ uses workspaces, sessions, events, boards, mentions, agent tools or dialogs sets
 - `chosenAddresses: true` lets it call `ctx.http.requestAccess(address)`: the app asks the user
   to allow that origin (https, or http on this Mac), for an address `network` can't name.
 - Permissions: `network` (addresses), `chosenAddresses`, `secrets`, `workspaces` (`read`, `create`, `update`),
-  `sessions` (`create`, `send`), `events` (their names), `workspaceContext` and `agentTools`.
+  `sessions` (`create`, `send`), `events` (their names), `workspaceContext`, `agentTools` and
+  `claude`.
+- `claude: true` lets it call `ctx.claude.ask`, for one answer in text from the user's Claude
+  account. Claude is given no tools.
 - A page listed in `contributes.boards` (`{ "id": "<page id>", "provider": "<name>" }`) is drawn
   by the app from `ctx.boards.registerProvider`, and needs no `ui`.
 - `contributes.mentions` (`{ "trigger": "#", "provider": "<name>" }`) makes `#` in a message

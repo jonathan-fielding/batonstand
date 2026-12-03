@@ -34,6 +34,9 @@ let toasts: string[]
 let created: NewWorkspace[]
 let opened: string[]
 let reread: number
+/** What Claude was asked, and what it says to each in turn. */
+let asked: { prompt: string; instructions: string }[]
+let claudeSays: (string | Error)[]
 let board: BoardProvider
 let mentions: MentionProvider
 /** The addresses it asked to be allowed, and what the user says. */
@@ -94,6 +97,14 @@ function context(): ExtensionContext {
       },
     },
     workspaceContext: { directory: '.context/ext/jira' },
+    claude: {
+      ask: async (request: { prompt: string; instructions: string }) => {
+        asked.push(request)
+        const said = claudeSays.shift()
+        if (typeof said !== 'string') throw said ?? new Error('Claude has nothing to say.')
+        return said
+      },
+    },
     boards: {
       registerProvider: (_id: string, provider: BoardProvider) => {
         board = provider
@@ -136,6 +147,8 @@ beforeEach(() => {
   created = []
   opened = []
   reread = 0
+  asked = []
+  claudeSays = []
   commands = new Map()
   events = new Map()
   tools = new Map()
@@ -603,6 +616,7 @@ describe('the boards added', () => {
 })
 
 describe('swimlanes', () => {
+  const actions = [{ id: 'new-ticket', title: 'New ticket' }]
   const lanesOf = async () => {
     await board.getColumns()
     const cards = await board.getCards()
@@ -658,9 +672,18 @@ describe('swimlanes', () => {
   it('groups by epic, those without one last', async () => {
     await board.setOption?.('swimlanes', 'epic')
     expect(await lanesOf()).toEqual([
-      { id: 'epic:AB-3', title: 'Sign-in', subtitle: 'AB-3', cards: ['AB-3', 'AB-4'] },
-      { id: 'epic:', title: 'No epic', cards: ['AB-1', 'AB-2', 'AB-5'] },
+      { id: 'epic:AB-3', title: 'Sign-in', subtitle: 'AB-3', actions, cards: ['AB-4'] },
+      { id: 'epic:', title: 'No epic', actions, cards: ['AB-1', 'AB-2', 'AB-5'] },
     ])
+    expect((await board.getCards()).map((card) => card.id)).not.toContain('AB-3')
+  })
+
+  it('gives an epic without tickets an empty row', async () => {
+    jira.issues.push({ key: 'AB-6', summary: 'Billing', status: '1', type: 'Epic', comments: [] })
+    await board.setOption?.('swimlanes', 'epic')
+    expect(await lanesOf()).toContainEqual(
+      expect.objectContaining({ id: 'epic:AB-6', title: 'Billing', cards: [] }),
+    )
   })
 
   it('groups by priority, highest first', async () => {
@@ -700,6 +723,248 @@ describe('swimlanes', () => {
       'priority',
     )
     await expect(board.setOption?.('swimlanes', 'sprint')).rejects.toThrow('no such choice')
+  })
+})
+
+describe('a new ticket', () => {
+  const DRAFT = {
+    summary: 'Offer passkeys',
+    type: 'bug',
+    description: 'People forget passwords.\n\nAcceptance criteria:\n- One can be added',
+  }
+  const SEVERITY = {
+    fieldId: 'customfield_1',
+    name: 'Severity',
+    required: true,
+    schema: { type: 'option' },
+    allowedValues: [
+      { id: '10', value: 'Low' },
+      { id: '11', value: 'High' },
+    ],
+  }
+  const POINTS = {
+    fieldId: 'customfield_2',
+    name: 'Points',
+    required: true,
+    schema: { type: 'number' },
+  }
+  const OWNER = {
+    fieldId: 'customfield_3',
+    name: 'Owner',
+    required: true,
+    schema: { type: 'user' },
+  }
+  const epicLane = async () => {
+    jira.issues.push({ key: 'AB-3', summary: 'Sign-in', status: '1', type: 'Epic', comments: [] })
+    await connect()
+    await board.setOption?.('swimlanes', 'epic')
+    await board.getColumns()
+    await board.getCards()
+    dialogs.length = 0
+  }
+  const press = (lane: string) => board.runLaneAction?.('new-ticket', lane)
+  const confirm = { summary: 'Offer passkeys', type: 'type-Bug', description: 'Because.' }
+  const posted = () => jira.requests.filter((r) => r.method === 'POST')
+  const shown = (dialog: Dialog | undefined) =>
+    Object.fromEntries((dialog?.fields ?? []).map((field) => [field.id, field.value]))
+
+  it('has Claude draft it, and creates it under the epic once previewed', async () => {
+    await epicLane()
+    claudeSays.push(['```json', JSON.stringify(DRAFT), '```'].join('\n'))
+    answers.push({ wanted: 'passkeys please' }, confirm)
+    await press('epic:AB-3')
+    expect(asked[0]?.prompt).toContain('Epic: Sign-in')
+    expect(asked[0]?.prompt).toContain('passkeys please')
+    expect(asked[0]?.instructions).toContain('- "Task"\n- "Bug"')
+    expect(asked[0]?.instructions).not.toContain('Subtask')
+    // Nothing is missing, so there's nothing to ask.
+    expect(dialogs.map((dialog) => dialog.title)).toEqual(['New ticket', 'Preview: new ticket'])
+    expect(shown(dialogs[1])).toEqual({
+      summary: DRAFT.summary,
+      type: 'type-Bug',
+      description: DRAFT.description,
+    })
+    expect(posted().map((r) => r.body)).toEqual([
+      {
+        fields: expect.objectContaining({
+          project: { key: 'AB' },
+          issuetype: { id: 'type-Bug' },
+          summary: 'Offer passkeys',
+          parent: { key: 'AB-3' },
+        }),
+      },
+    ])
+    expect(toasts).toEqual([expect.stringMatching(/^Created AB-\d+\.$/)])
+  })
+
+  it('asks for what the type requires and Claude’s questions, then previews it all', async () => {
+    jira.settings.required.Bug = [SEVERITY, POINTS]
+    await epicLane()
+    claudeSays.push(
+      JSON.stringify({
+        ...DRAFT,
+        fields: { customfield_1: 'high' },
+        questions: ['Which browsers?'],
+      }),
+      JSON.stringify({ ...DRAFT, description: 'In Safari.' }),
+    )
+    answers.push(
+      { wanted: 'passkeys' },
+      { 'field.customfield_2': '3', 'question.0': 'Safari' },
+      { ...confirm, 'field.customfield_1': '11', 'field.customfield_2': '3' },
+    )
+    await press('epic:AB-3')
+    expect(asked[0]?.instructions).toContain('customfield_1 (Severity): one of ["Low","High"]')
+    // What Claude could settle isn't asked again.
+    expect(dialogs[1]?.fields?.map((field) => field.label)).toEqual([
+      'Points (a number)',
+      'Which browsers?',
+    ])
+    expect(asked[1]?.prompt).toContain('Which browsers?\nSafari')
+    expect(shown(dialogs[2])).toMatchObject({
+      description: 'In Safari.',
+      'field.customfield_1': '11',
+      'field.customfield_2': '3',
+    })
+    expect(posted()[0]?.body).toMatchObject({
+      fields: { customfield_1: { id: '11' }, customfield_2: 3 },
+    })
+  })
+
+  it('asks what a type chosen in the preview requires, and shows it again', async () => {
+    jira.settings.required.Bug = [SEVERITY]
+    await epicLane()
+    claudeSays.push(JSON.stringify({ ...DRAFT, type: 'Task' }))
+    answers.push(
+      { wanted: 'x' },
+      confirm,
+      { 'field.customfield_1': '10' },
+      { ...confirm, 'field.customfield_1': '10' },
+    )
+    await press('epic:AB-3')
+    expect(dialogs.map((dialog) => dialog.title)).toEqual([
+      'New ticket',
+      'Preview: new ticket',
+      'A few questions',
+      'Preview: new ticket',
+    ])
+    expect(posted()).toHaveLength(1)
+  })
+
+  it('leaves out types that require what can’t be filled in here', async () => {
+    jira.settings.required.Bug = [OWNER]
+    await epicLane()
+    answers.push(null)
+    await press('epic:AB-3')
+    expect(dialogs[0]?.message).toContain('Bug isn’t offered: it requires Owner')
+    jira.settings.required.Task = [OWNER]
+    await expect(press('epic:AB-3')).rejects.toThrow('No ticket can be made in AB')
+  })
+
+  it('puts it in the running sprint, or the backlog if chosen', async () => {
+    jira.settings.boardType = 'scrum'
+    jira.settings.sprints = [{ id: 5, name: 'Sprint 5' }]
+    await connect()
+    await board.setOption?.('swimlanes', 'epic')
+    await board.getColumns()
+    await board.getCards()
+    dialogs.length = 0
+    claudeSays.push(JSON.stringify(DRAFT), JSON.stringify(DRAFT))
+    answers.push({ wanted: 'x' }, { ...confirm, sprint: '5' })
+    await press('epic:')
+    expect(dialogs[1]?.fields?.at(-1)).toMatchObject({
+      label: 'Add to',
+      value: '5',
+      options: [
+        { value: '5', label: 'Sprint 5' },
+        { value: '', label: 'Backlog' },
+      ],
+    })
+    expect(posted().at(-1)).toMatchObject({ path: '/rest/agile/1.0/sprint/5/issue' })
+    expect(toasts.at(-1)).toMatch(/in Sprint 5\.$/)
+    answers.push({ wanted: 'x' }, { ...confirm, sprint: '' })
+    await press('epic:')
+    expect(posted().at(-1)?.path).toBe('/rest/api/3/issue')
+    expect(toasts.at(-1)).toContain('once it’s in an active sprint')
+  })
+
+  it('says why there’s no sprint to choose', async () => {
+    jira.settings.boardType = 'scrum'
+    jira.settings.noSprintScope = true
+    await connect()
+    await board.setOption?.('swimlanes', 'epic')
+    await board.getColumns()
+    await board.getCards()
+    dialogs.length = 0
+    claudeSays.push(JSON.stringify(DRAFT))
+    answers.push({ wanted: 'x' }, null)
+    await press('epic:')
+    expect(dialogs[1]?.message).toContain('write:sprint:jira-software')
+    expect(posted()).toEqual([])
+  })
+
+  it('creates one without an epic in the board’s project', async () => {
+    await epicLane()
+    claudeSays.push(JSON.stringify(DRAFT))
+    answers.push({ wanted: 'x' }, confirm)
+    await press('epic:')
+    expect(posted()[0]?.body).toMatchObject({ fields: { project: { key: 'AB' } } })
+    expect(posted()[0]?.body).not.toHaveProperty('fields.parent')
+  })
+
+  it('creates nothing when a question is cancelled', async () => {
+    jira.settings.required.Bug = [POINTS]
+    await epicLane()
+    answers.push(null)
+    await press('epic:AB-3')
+    expect(asked).toEqual([])
+    claudeSays.push(JSON.stringify(DRAFT), JSON.stringify(DRAFT))
+    answers.push({ wanted: 'x' }, null)
+    await press('epic:AB-3')
+    answers.push({ wanted: 'x' }, { 'field.customfield_2': '1' }, null)
+    await press('epic:AB-3')
+    expect(posted()).toEqual([])
+  })
+
+  it('asks again, keeping what was written, when Claude or Jira refuses', async () => {
+    await epicLane()
+    claudeSays.push(new Error('Not signed in.'), 'Just some words')
+    jira.settings.refuseNew = 'A team is needed.'
+    answers.push(
+      { wanted: 'passkeys' },
+      { wanted: 'passkeys' },
+      { ...confirm, type: 'type-Task' },
+      null,
+    )
+    await press('epic:AB-3')
+    expect(dialogs[1]?.message).toContain('Not signed in.')
+    expect(dialogs[1]?.fields?.[0]?.value).toBe('passkeys')
+    // An answer that isn't as asked is kept to be mended.
+    expect(shown(dialogs[2])).toEqual({
+      summary: 'passkeys',
+      type: 'type-Task',
+      description: 'Just some words',
+    })
+    expect(dialogs[3]?.message).toContain('A team is needed.')
+    expect(shown(dialogs[3])).toMatchObject({ description: 'Because.' })
+    expect(toasts).toEqual([])
+  })
+
+  it('puts it in the epic on Data Center', async () => {
+    jira.settings.deployment = 'datacenter'
+    jira.settings.required.Bug = [POINTS]
+    jira.issues.push({ key: 'AB-3', summary: 'Sign-in', status: '1', type: 'Epic', comments: [] })
+    answers.push({ site: 'jira.acme.example', email: '', token: ACCESS_TOKEN }, { board: '7' })
+    await run('jira.connect')
+    await board.setOption?.('swimlanes', 'epic')
+    await board.getColumns()
+    await board.getCards()
+    claudeSays.push(JSON.stringify(DRAFT))
+    const points = { 'field.customfield_2': '2' }
+    answers.push({ wanted: 'x' }, points, { ...confirm, ...points })
+    await press('epic:AB-3')
+    expect(jira.issues.at(-1)?.parent).toBe('AB-3')
+    expect(toasts).toHaveLength(1)
   })
 })
 

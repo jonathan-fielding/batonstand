@@ -89,6 +89,13 @@ export function createFakeJira() {
     under: '',
     /** Whether it says what it is to those who haven't signed in. */
     anonymous: true,
+    /** Why a new issue is refused, if it is. */
+    refuseNew: '',
+    /** Fields each type requires beyond the usual, by its name. */
+    required: {} as Record<string, Record<string, unknown>[]>,
+    /** The sprints running; refused to a token that may not read them. */
+    sprints: [] as { id: number; name: string }[],
+    noSprintScope: false,
   }
   const cloud = () => settings.deployment === 'cloud'
 
@@ -193,6 +200,73 @@ export function createFakeJira() {
           { id: 'cs', issues: found },
         ],
       })
+    }
+    const [, projectKey] = /^\/project\/(\w+)$/.exec(path) ?? []
+    if (projectKey) {
+      const types = ['Epic', 'Task', 'Bug', 'Subtask']
+      return json({
+        key: projectKey,
+        issueTypes: types.map((name) => ({
+          id: `type-${name}`,
+          subtask: name === 'Subtask',
+          // Data Center says nothing of levels.
+          ...(cloud() ? typeOf(name) : { name }),
+        })),
+      })
+    }
+    const [, metaType] = /^\/issue\/createmeta\/\w+\/issuetypes\/type-(\w+)$/.exec(path) ?? []
+    if (metaType) {
+      const usual = ['summary', 'issuetype', 'project'].map((fieldId) => ({
+        fieldId,
+        required: true,
+        schema: { type: 'string' },
+      }))
+      const all = [...usual, ...(settings.required[metaType] ?? [])]
+      const page = all.slice(Number(query.startAt), Number(query.startAt) + 2)
+      // Cloud and Data Center name the list differently.
+      return json({ total: all.length, [cloud() ? 'fields' : 'values']: page })
+    }
+    if (board && under === 'sprint' && method === 'GET') {
+      if (settings.noSprintScope) return refuse(403, 'The token may not read sprints.')
+      return json({ values: settings.sprints.map((one) => ({ ...one, state: 'active' })) })
+    }
+    const [, sprintId] = /^\/rest\/agile\/1\.0\/sprint\/(\d+)\/issue$/.exec(path) ?? []
+    if (sprintId && method === 'POST') return new Response(null, { status: 204 })
+    if (path === '/issue' && method === 'POST') {
+      const { fields } = body as {
+        fields: {
+          project: { key: string }
+          issuetype: { id: string }
+          summary: string
+          description?: Doc | string
+          parent?: { key: string }
+        }
+      }
+      if (settings.refuseNew) return refuse(400, settings.refuseNew)
+      // Cloud takes a document, and Data Center text.
+      if (fields.description && (typeof fields.description === 'string') === cloud()) {
+        return refuse(400, 'Description is wrong.')
+      }
+      const made = `${fields.project.key}-${issues.length + 100}`
+      issues.push({
+        key: made,
+        summary: fields.summary,
+        status: '1',
+        type: fields.issuetype.id.replace('type-', ''),
+        parent: fields.parent?.key,
+        description:
+          typeof fields.description === 'string' ? text(fields.description) : fields.description,
+        comments: [],
+      })
+      return json({ id: made, key: made }, 201)
+    }
+    const [, epicKey] = /^\/rest\/agile\/1\.0\/epic\/([\w-]+)\/issue$/.exec(path) ?? []
+    if (epicKey && method === 'POST' && !cloud()) {
+      for (const key of (body as { issues: string[] }).issues) {
+        const moved = find(key)
+        if (moved) moved.parent = epicKey
+      }
+      return new Response(null, { status: 204 })
     }
     const [, key = '', rest = ''] = /^\/issue\/([^/]+)(\/\w+)?$/.exec(path) ?? []
     const issue = find(key)

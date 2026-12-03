@@ -15,6 +15,7 @@ import { z } from 'zod'
 import type { Notices } from '../notices.ts'
 import type { Secrets } from '../secrets.ts'
 import { createRateLimiter } from '../sessions/control-tools.ts'
+import type { GenerateText } from '../sessions/naming.ts'
 import type { ExtensionApp } from './app.ts'
 import { ContextFile, contextDirectory } from './context-files.ts'
 import { guardedFetch, HttpRequestParams } from './http.ts'
@@ -38,6 +39,7 @@ export interface RequestContext {
   secrets: Secrets
   notices?: Notices
   fetch?: typeof fetch
+  generate?: GenerateText
   /** The app's workspaces and chats, once it can be asked. */
   app: () => ExtensionApp | undefined
   emit: (event: ExtensionEvent) => void
@@ -86,6 +88,7 @@ const Params = {
   'ui.showDialog': ExtensionDialog,
   'pages.post': z.object({ page: ContributionId, message: z.json() }),
   'boards.changed': z.object({ provider: ContributionId }),
+  'claude.ask': z.object({ prompt: text, instructions: z.string().trim().min(1).max(20_000) }),
   'repositories.list': z.object({}),
   'workspaces.list': z.object({
     repositoryId: id.optional(),
@@ -238,6 +241,21 @@ export function createRequestHandler(context: RequestContext) {
         }
         emit({ type: 'boardChanged', name, provider })
         return null
+      },
+      'claude.ask': async ({ prompt, instructions }) => {
+        needs('claude')
+        const { generate } = context
+        if (!generate) throw new Error('Claude isn’t available.')
+        limit(id, 'SendSessionMessage')
+        return generate({
+          prompt,
+          systemPrompt: instructions,
+          // A folder of its own: nothing of the user's is where Claude starts.
+          cwd: await store.filesDir(id),
+          model: 'sonnet',
+          // Within the time the extension's own call has.
+          timeoutMs: 50_000,
+        })
       },
       'repositories.list': () => {
         needs('workspaces:read', 'workspaces:create')

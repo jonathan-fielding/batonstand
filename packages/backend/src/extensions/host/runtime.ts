@@ -184,6 +184,9 @@ export function runExtensionHost(port: MessagePortLike, loadModule: Load = load)
           }
         },
       },
+      claude: {
+        ask: ({ prompt, instructions }) => request('claude.ask', { prompt, instructions }),
+      },
       mentions: { registerProvider: (id, provider) => register(mentions, id, provider) },
       agentTools: { register: (name, handler) => register(tools, name, handler) },
       pages: {
@@ -240,6 +243,12 @@ export function runExtensionHost(port: MessagePortLike, loadModule: Load = load)
         const board = registered(boards, call.provider, 'board')
         if (!board.runAction) throw new Error('Its board runs no actions.')
         await board.runAction(call.actionId, call.cardId)
+        return null
+      }
+      case 'laneAction': {
+        const board = registered(boards, call.provider, 'board')
+        if (!board.runLaneAction) throw new Error('Its board runs no actions on lanes.')
+        await board.runLaneAction(call.actionId, call.laneId)
         return null
       }
       case 'setBoardOption': {

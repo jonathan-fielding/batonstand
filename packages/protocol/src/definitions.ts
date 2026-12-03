@@ -678,6 +678,7 @@ export const commands = {
   'extensions.board': defineCommand(extensionCommands.board),
   'extensions.moveCard': defineCommand(extensionCommands.moveCard),
   'extensions.cardAction': defineCommand(extensionCommands.cardAction),
+  'extensions.laneAction': defineCommand(extensionCommands.laneAction),
   'extensions.setBoardOption': defineCommand(extensionCommands.setBoardOption),
   'extensions.answerDialog': defineCommand(extensionCommands.answerDialog),
   'extensions.searchMentions': defineCommand(extensionCommands.searchMentions),

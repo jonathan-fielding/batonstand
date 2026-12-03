@@ -14,6 +14,9 @@ export type GenerateText = (request: {
   prompt: string
   systemPrompt: string
   cwd: string
+  /** A small, quick model unless said. */
+  model?: string
+  timeoutMs?: number
 }) => Promise<string>
 
 /** Branches start as the workspace's name, after the branch prefix. */
