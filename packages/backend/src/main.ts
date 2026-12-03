@@ -204,7 +204,7 @@ const sessions = createSessionService({
   checkpoint: turnCheckpointer(agentLog.child('checkpoints')),
   onAttention: (event) => attention?.notify(event),
   // A pull request the agent opened, or one from the branch, gets linked.
-  onTurnEnd: ({ workspaceId, text }) => void pullRequests?.afterTurn(workspaceId, text),
+  onTurnEnd: ({ workspaceId, events }) => void pullRequests?.afterTurn(workspaceId, events),
   // Names the branch and chat in the background; the turn doesn't wait for it.
   onFirstMessage: (context) =>
     void nameAfterFirstMessage({ db, ...context, generate, log: namingLog }),

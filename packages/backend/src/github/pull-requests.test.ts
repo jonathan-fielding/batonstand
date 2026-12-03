@@ -1,6 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { ARCHIVE_ON_MERGE_SETTING, type Notice, type PullRequest } from '@batonstand/protocol'
+import {
+  ARCHIVE_ON_MERGE_SETTING,
+  type Notice,
+  type PullRequest,
+  type SessionEvent,
+} from '@batonstand/protocol'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Database, openDatabase } from '../db/index.ts'
 import { inspectRepository } from '../git/repository.ts'
@@ -15,7 +20,11 @@ import {
   createPullRequestPrompt,
   reviewPrompt,
 } from './prompts.ts'
-import { createPullRequestService, parsePullRequestUrl, pullRequestUrls } from './pull-requests.ts'
+import {
+  createPullRequestService,
+  openedPullRequests,
+  parsePullRequestUrl,
+} from './pull-requests.ts'
 import { type Exchange, loadFixture, replay } from './replay.ts'
 
 const dir = fixtureDir()
@@ -204,13 +213,87 @@ describe('pull request URLs', () => {
     expect(parsePullRequestUrl('https://github.com/acme/widgets/issues/12')).toBeUndefined()
     expect(parsePullRequestUrl('https://evil.example/acme/widgets/pull/12')).toBeUndefined()
   })
+})
 
-  it('finds each one in an agent’s output once', () => {
-    const text = JSON.stringify({
-      result:
-        'Created https://github.com/acme/widgets/pull/7\nSee https://github.com/acme/widgets/pull/7.',
-    })
-    expect(pullRequestUrls(text)).toEqual([{ githubRepo: 'acme/widgets', number: 7 }])
+const url = (number: number, repo = 'acme/widgets') => `https://github.com/${repo}/pull/${number}`
+
+let events = 0
+function agent(type: 'assistant' | 'user', ...content: Record<string, unknown>[]): SessionEvent {
+  return {
+    type: 'agent',
+    eventId: `e${++events}`,
+    rawPayload: { type, message: { role: type, content: content as never } },
+  }
+}
+
+/** A tool call and its result, as Claude Code sends them. */
+function toolCall(
+  name: string,
+  input: Record<string, string>,
+  content: string | { type: string; text: string }[],
+  isError = false,
+): SessionEvent[] {
+  const id = `toolu_${++events}`
+  return [
+    agent('assistant', { type: 'tool_use', id, name, input }),
+    agent('user', { type: 'tool_result', tool_use_id: id, content, is_error: isError }),
+  ]
+}
+
+const bash = (command: string, output: string, isError = false) =>
+  toolCall('Bash', { command }, output, isError)
+
+const opened = (events: SessionEvent[]) => openedPullRequests(events).map((pull) => pull.number)
+
+describe('pull requests an agent opened', () => {
+  it('reads the URL `gh pr create` prints, once', () => {
+    const output = `Creating pull request for oak into main in acme/widgets\n\n${url(7)}\n`
+    for (const command of [
+      'gh pr create --base main --fill',
+      'git push -u origin oak && gh pr create --fill',
+      'cd web\nGH_PROMPT_DISABLED=1 gh pr new --fill 2>&1 | tail -1',
+      'url=$(gh pr create --fill); echo "$url"',
+    ]) {
+      expect(opened([...bash(command, output), ...bash(command, output)])).toEqual([7])
+    }
+  })
+
+  it('reads the answer of a create_pull_request tool, and not what its description mentions', () => {
+    const answer = (body: object) => [{ type: 'text', text: JSON.stringify(body) }]
+    const name = 'mcp__github__create_pull_request'
+    expect(
+      opened([
+        ...toolCall(name, {}, answer({ id: '1', url: url(7) })),
+        ...toolCall(
+          name,
+          {},
+          answer({
+            url: 'https://api.github.com/repos/acme/widgets/pulls/8',
+            html_url: url(8),
+            body: `Follows\n${url(2)}`,
+          }),
+        ),
+      ]),
+    ).toEqual([7, 8])
+  })
+
+  it('leaves out URLs the agent only read, wrote or was told', () => {
+    expect(
+      opened([
+        { type: 'userMessage', eventId: 'm', id: 'm', state: 'sent', message: url(1) },
+        agent('assistant', { type: 'text', text: `Like\n${url(2)}` }),
+        ...toolCall('Read', { file_path: 'CHANGELOG.md' }, url(3)),
+        ...bash('git log', url(4)),
+        ...bash('gh pr view 5 --json url -q .url', url(5)),
+        ...bash('grep -r "gh pr create" docs', `docs/a.md: gh pr create printed ${url(6)}`),
+        ...bash('echo gh pr create', url(8)),
+        // Beside the new one, a mention in the same output.
+        ...bash('gh pr create --fill && cat CHANGELOG.md', `- Fixed ([#9](${url(9)}))`),
+        // It fails when the branch has one already, which the branch search finds.
+        ...bash('gh pr create --fill', `a pull request already exists:\n${url(10)}`, true),
+        ...toolCall('mcp__github__get_pull_request', {}, JSON.stringify({ html_url: url(11) })),
+      ]),
+    ).toEqual([])
   })
 })
 
@@ -257,18 +340,17 @@ describe('linking', () => {
     expect(t.service.list(t.workspace.id).map((p) => [p.number, p.state])).toEqual([[9, 'merged']])
   })
 
-  it('links what the agent named in its turn, then looks at the branch', async () => {
+  it('links what the agent opened in its turn, then looks at the branch', async () => {
     const t = await setup([
       get('/repos/acme/widgets/pulls/7', pull(7)),
       get(BRANCH_QUERY, [pull(7)]),
       statusAnswer([{ number: 7 }]),
     ])
-    await t.service.afterTurn(
-      t.workspace.id,
-      JSON.stringify([
-        { text: 'https://github.com/acme/widgets/pull/7 and https://github.com/other/repo/pull/1' },
-      ]),
-    )
+    await t.service.afterTurn(t.workspace.id, [
+      ...toolCall('Read', { file_path: 'CHANGELOG.md' }, url(2)),
+      ...bash('gh pr create --fill', url(7)),
+      ...bash('gh pr create -R other/repo --fill', url(1, 'other/repo')),
+    ])
     expect(t.service.list(t.workspace.id).map((p) => [p.number, p.linkedBy])).toEqual([
       [7, 'agent'],
     ])

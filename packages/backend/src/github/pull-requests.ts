@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { ProtocolError, type PullRequest } from '@batonstand/protocol'
+import { ProtocolError, type PullRequest, type SessionEvent } from '@batonstand/protocol'
 import { z } from 'zod'
 import type { Database } from '../db/index.ts'
 import type { pullRequests } from '../db/schema.ts'
@@ -15,14 +15,14 @@ import { fetchStatuses } from './pr-status.ts'
  * Pull requests linked to workspaces. Three ways in:
  * - by branch: GitHub's open pull requests from the workspace's branch, and closed or merged
  *   ones opened since the workspace was made (an older branch of the same name isn't this one);
- * - by agent: a pull request URL in the agent's turn, such as `gh pr create`'s output;
+ * - by agent: one the agent opened in its turn, with `gh pr create` or a tool named
+ *   `create_pull_request` (as GitHub's MCP server's is), or linked with LinkPullRequest. URLs
+ *   it only read, wrote or was told don't count: they're often other pull requests;
  * - by the user, from a URL.
  * Each link also gets its `.context/pull-requests/N.md` file.
  */
 
 type Row = typeof pullRequests.$inferSelect
-
-const PULL_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g
 
 /** `owner/name` and number of a pull request URL on GitHub. */
 export function parsePullRequestUrl(
@@ -34,11 +34,77 @@ export function parsePullRequestUrl(
   return match?.[1] && match[2] ? { githubRepo: match[1], number: Number(match[2]) } : undefined
 }
 
-/** Every pull request URL in `text`, once each. */
-export function pullRequestUrls(text: string): { githubRepo: string; number: number }[] {
-  const found = new Map<string, { githubRepo: string; number: number }>()
-  for (const [, repo = '', number = ''] of text.matchAll(PULL_URL)) {
-    found.set(`${repo.toLowerCase()}#${number}`, { githubRepo: repo, number: Number(number) })
+type PullRef = { githubRepo: string; number: number }
+
+/** `gh pr create` (or `gh pr new`) where a shell command starts, not as another's argument. */
+const GH_PR_CREATE = /(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*gh\s+pr\s+(?:create|new)(?![\w-])/
+
+/** A line that is a pull request URL and nothing else, as `gh pr create` prints it. */
+const URL_LINE = /^[ \t]*(https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+)[ \t\r]*$/gm
+
+const AgentPayload = z.object({
+  message: z.object({ content: z.array(z.unknown()) }),
+})
+
+const ToolUse = z.object({
+  type: z.literal('tool_use'),
+  id: z.string(),
+  name: z.string(),
+  input: z.object({ command: z.string().optional() }).optional(),
+})
+
+const ToolResult = z.object({
+  type: z.literal('tool_result'),
+  tool_use_id: z.string(),
+  is_error: z.boolean().optional(),
+  content: z.union([z.string(), z.array(z.object({ text: z.string().optional() }))]),
+})
+
+/** The URL a `create_pull_request` tool answers with, in its JSON. */
+const CreatedPull = z.object({ html_url: z.string().optional(), url: z.string().optional() })
+
+function createdUrls(text: string): string[] {
+  try {
+    const { data } = CreatedPull.safeParse(JSON.parse(text))
+    return [data?.html_url ?? data?.url ?? '']
+  } catch {
+    return bareUrls(text)
+  }
+}
+
+const bareUrls = (text: string) => [...text.matchAll(URL_LINE)].map(([, url = '']) => url)
+
+/** How to read the result of a tool call that opens a pull request; undefined for others. */
+function urlReader({ name, input }: z.infer<typeof ToolUse>) {
+  if (name === 'Bash') return GH_PR_CREATE.test(input?.command ?? '') ? bareUrls : undefined
+  return /^mcp__.+__create_pull_request$/.test(name) ? createdUrls : undefined
+}
+
+/** The pull requests the agent opened, from its tool calls and their results, once each. */
+export function openedPullRequests(events: readonly SessionEvent[]): PullRef[] {
+  const calls = new Map<string, (text: string) => string[]>()
+  const found = new Map<string, PullRef>()
+  for (const event of events) {
+    if (event.type !== 'agent') continue
+    const payload = AgentPayload.safeParse(event.rawPayload)
+    if (!payload.success) continue
+    for (const block of payload.data.message.content) {
+      const use = ToolUse.safeParse(block)
+      if (use.success) {
+        const reader = urlReader(use.data)
+        if (reader) calls.set(use.data.id, reader)
+        continue
+      }
+      const result = ToolResult.safeParse(block)
+      if (!result.success || result.data.is_error) continue
+      const { tool_use_id, content } = result.data
+      const text =
+        typeof content === 'string' ? content : content.map((part) => part.text ?? '').join('\n')
+      for (const url of calls.get(tool_use_id)?.(text) ?? []) {
+        const pull = parsePullRequestUrl(url)
+        if (pull) found.set(`${pull.githubRepo.toLowerCase()}#${pull.number}`, pull)
+      }
+    }
   }
   return [...found.values()]
 }
@@ -318,10 +384,10 @@ export function createPullRequestService({
   }
 
   /**
-   * After an agent's turn: links the pull requests of the workspace's repository it named
-   * (`gh pr create` prints the URL), then looks for one from the branch.
+   * After an agent's turn: links the pull requests of the workspace's repository it opened,
+   * then looks for one from the branch.
    */
-  async function afterTurn(workspaceId: string, turnText: string): Promise<void> {
+  async function afterTurn(workspaceId: string, turn: readonly SessionEvent[]): Promise<void> {
     try {
       const { workspace } = workspaceAndRepo(workspaceId)
       const found = await Promise.all(
@@ -329,10 +395,10 @@ export function createPullRequestService({
       )
       const own = new Set(found.flatMap((github) => (github ? [github.toLowerCase()] : [])))
       if (own.size === 0) return
-      const named = pullRequestUrls(turnText).filter((pull) =>
+      const opened = openedPullRequests(turn).filter((pull) =>
         own.has(pull.githubRepo.toLowerCase()),
       )
-      for (const found of named) {
+      for (const found of opened) {
         const pull = await fetchPull(found.githubRepo, found.number).catch(() => undefined)
         await store(
           workspaceId,
@@ -343,7 +409,7 @@ export function createPullRequestService({
           pull,
         )
       }
-      if (named.length > 0) notify(workspaceId)
+      if (opened.length > 0) notify(workspaceId)
       await refresh(workspaceId)
     } catch (error) {
       // Signed out or offline: the git header's refresh tries again.
