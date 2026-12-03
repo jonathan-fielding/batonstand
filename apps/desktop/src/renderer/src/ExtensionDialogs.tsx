@@ -31,7 +31,11 @@ function Input({
     onChange: (event: { target: { value: string } }) => onChange(event.target.value),
     className: INPUT,
   }
-  if (field.type === 'multiline') return <textarea {...shared} rows={4} />
+  if (field.type === 'multiline') {
+    // Taller when it starts with more to read.
+    const lines = field.value?.split('\n').length ?? 0
+    return <textarea {...shared} rows={Math.min(12, Math.max(4, lines))} />
+  }
   if (field.type === 'select') {
     return (
       <select {...shared}>

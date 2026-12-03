@@ -254,6 +254,8 @@ export interface BoardLane {
   id: string
   title: string
   subtitle?: string
+  /** Up to 3 buttons beside its name, answered by `runLaneAction`. */
+  actions?: { id: string; title: string }[]
 }
 
 /** A choice shown above the board, such as which board or which swimlanes. */
@@ -275,8 +277,10 @@ export interface BoardProvider {
   /** What's offered on each card. */
   actions?: { id: string; title: string }[]
   runAction?(actionId: string, cardId: string): unknown
+  /** One of a lane's buttons was pressed; the board is read again after. */
+  runLaneAction?(actionId: string, laneId: string): unknown
   /**
-   * The rows its cards are put in, in order; asked after `getCards`. A card without a lane, or
+   * The rows its cards are put in, in order, empty ones too; asked after `getCards`. A card without a lane, or
    * with one not given, goes in a last row of its own. Without lanes, the board is one row.
    */
   getLanes?(): BoardLane[] | Promise<BoardLane[]>
@@ -291,6 +295,15 @@ export interface BoardProvider {
 export interface Boards {
   /** For a board the manifest contributes, by its `provider`. */
   registerProvider(id: string, provider: BoardProvider): Disposable
+}
+
+/** Needs the `claude` permission. */
+export interface Claude {
+  /**
+   * One answer from Claude, signed in as the user's chats are: text only, with no tools, files
+   * or memory of earlier calls. `instructions` says what the job is. Up to 50 seconds.
+   */
+  ask(request: { prompt: string; instructions: string }): Promise<string>
 }
 
 export interface MentionProvider {
@@ -366,6 +379,7 @@ export interface ExtensionContext {
   boards: Boards
   mentions: Mentions
   agentTools: AgentTools
+  claude: Claude
 }
 
 export interface Extension {

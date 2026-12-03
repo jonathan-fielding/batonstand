@@ -31,6 +31,7 @@ import type { OpenInOptions } from './open-in/service.ts'
 import { createPluginService, type PluginService } from './plugins/service.ts'
 import { type CommandHandlers, createRpcServer, type StreamHandlers } from './rpc-server.ts'
 import { hostSecrets, type Secrets } from './secrets.ts'
+import type { GenerateText } from './sessions/naming.ts'
 import type { SessionService } from './sessions/service.ts'
 import type { SpotlightService } from './spotlight/service.ts'
 import type { TerminalService } from './terminals/service.ts'
@@ -57,6 +58,8 @@ export interface Backend {
 }
 
 export interface StartBackendOptions {
+  /** One answer from Claude, for extensions allowed to ask. */
+  generate?: GenerateText
   db: Database
   /** `agents.log`. Optional so tests needn't open a file. */
   agentLog?: Logger
@@ -216,6 +219,7 @@ export function startBackend(transport: Transport, options: StartBackendOptions)
       store: createExtensionStore(options.extensionDataDir),
       secrets,
       notices,
+      generate: options.generate,
     })
   }
   const commands =

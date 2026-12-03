@@ -262,6 +262,7 @@ const backend = startBackend(transportFromPort(connected), {
   rgPath,
   themesDir,
   safeMode,
+  generate,
   pluginsDir: join(dataDir, 'plugins'),
   extensionDataDir: join(dataDir, 'extension-data'),
   searchWorker: join(import.meta.dirname, 'search-worker.js'),

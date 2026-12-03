@@ -92,7 +92,13 @@ export function activate(ctx) {
         linkedWorkspaceId: (await ctx.storage.kv.get(card.id)) ?? undefined,
         ...(grouping === 'kind' ? { laneId: 'bugs' } : {}),
       }))),
-    getLanes: () => (grouping === 'kind' ? [{ id: 'bugs', title: 'Bugs' }] : []),
+    getLanes: () =>
+      grouping === 'kind'
+        ? [{ id: 'bugs', title: 'Bugs', actions: [{ id: 'add', title: 'Add' }] }]
+        : [],
+    runLaneAction: async (action, lane) => {
+      await ctx.storage.kv.set('pressed', action + ' in ' + lane)
+    },
     getOptions: () => [
       {
         id: 'group',
@@ -168,6 +174,8 @@ export function activate(ctx) {
       open: (id) => ctx.ui.openWorkspace(id),
       heard: () => heard,
       refused: () => refused,
+      pressed: () => ctx.storage.kv.get('pressed'),
+      ask: (request) => ctx.claude.ask(request),
     }
     try {
       return { value: (await ops[op](...args)) ?? null }
@@ -210,6 +218,7 @@ const ALL = [
   'events:workspace.status',
   'events:session.state',
   'workspaceContext',
+  'claude',
   messagePermission(KEY),
   toolPermission({ name: 'find', readOnly: true }),
   toolPermission({ name: 'note', readOnly: false }),
@@ -306,6 +315,7 @@ beforeAll(async () => {
       }
     },
     servePages: async () => {},
+    generate: async ({ prompt, systemPrompt, model }) => `${model}: ${systemPrompt} ${prompt}`,
     app: () => app,
     offIn: (name, id) => offIn(db, name, id),
     offInWorkspace: (name, id) => offInWorkspace(db, name, id),
@@ -344,6 +354,15 @@ const asked = () =>
     { timeout: 15_000 },
   )
 
+describe('asking Claude', () => {
+  const request = { prompt: 'Hello', instructions: 'Greet.' }
+
+  it('answers an extension that was allowed to, and no other', async () => {
+    expect((await probe('tracker')('ask', request)).value).toBe('sonnet: Greet. Hello')
+    expect((await probe('nobody')('ask', request)).error).toMatch(/claude permission/)
+  })
+})
+
 describe('an extension’s board', () => {
   it('is what its provider gives, with only what the app shows of its actions', async () => {
     expect(await manager.board('tracker', 'issues')).toEqual({
@@ -380,7 +399,11 @@ describe('an extension’s board', () => {
   it('makes a choice above the board, which puts its cards in swimlanes', async () => {
     await manager.setBoardOption('tracker', 'issues', 'group', 'kind')
     const board = await manager.board('tracker', 'issues')
-    expect(board.lanes).toEqual([{ id: 'bugs', title: 'Bugs' }])
+    expect(board.lanes).toEqual([
+      { id: 'bugs', title: 'Bugs', actions: [{ id: 'add', title: 'Add' }] },
+    ])
+    await manager.laneAction('tracker', 'issues', 'bugs', 'add')
+    expect((await probe('tracker')('pressed')).value).toBe('add in bugs')
     expect(board.cards[0]?.laneId).toBe('bugs')
     expect(board.options[0]?.value).toBe('kind')
     await manager.setBoardOption('tracker', 'issues', 'group', 'none')

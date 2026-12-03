@@ -25,6 +25,7 @@ Atlassian ends tokens after a year at most.
   - `write:jira-work` (to move tickets and comment on them)
   - `read:board-scope:jira-software`, `read:board-scope.admin:jira-software`,
     `read:project:jira`, `read:issue-details:jira`
+  - `read:sprint:jira-software`, `write:sprint:jira-software` (to put a new ticket in a sprint)
 - **Without scopes:** **Create API token**. It can do whatever you can.
 
 Your site's address ends in `.atlassian.net`. If you use a domain of your own, you can give
@@ -50,6 +51,14 @@ it. Take that back under **Settings → Plugins**. It must be https (or on this 
   **Swimlanes** menu, as in Jira. Tickets without one go in the last row, and a row folds away
   when you click its name. Each board remembers its own choice. Priorities are ordered as Jira
   numbers them, highest first.
+  - **Epics** name their rows instead of being cards. One on the board with no tickets has an
+    empty row.
+  - **New ticket**, beside an epic's name: tell Claude what you need. It drafts the ticket,
+    you're asked for anything the ticket's type requires that you didn't say (and whatever else
+    Claude needs to know), and you get a preview to edit. The ticket is created under the epic
+    only when you confirm it. On a board with sprints, **Add to** chooses a running sprint or
+    the backlog. A type that requires something that can't be filled in here, such as a person,
+    isn't offered, and a field that takes several choices takes one.
 - **Filters.** Narrow the board with the menus above it; each board remembers its own.
   - **Assignee:** anyone, me, unassigned, or one of the people on the board.
   - **Type:** one type of ticket, such as bugs.
@@ -83,9 +92,13 @@ for a token with scopes, or the address you allowed. (A domain of your own that 
 Jira Cloud is only asked, without the token, where the site is.) The requests are: reading
 boards and tickets; searching for what you type after `#`; looking up each word of your messages that
 looks like a ticket's key; reading the tickets Claude asks for, and posting the comments you
-let it; and, unless turned off, moving tickets and commenting on them (the comments name the
+let it; creating the tickets you confirm under **New ticket**, after reading what their types require,
+and putting them in the sprint you choose; and, unless turned off, moving tickets and commenting on them (the comments name the
 workspace and branch, and link the pull request). The token is kept encrypted with your
 Keychain.
+
+**New ticket** also sends what you type and answer, the epic's name, and the project's ticket
+types with their required fields and those fields' choices to Claude, with your Claude account.
 
 A ticket's words are written by whoever can edit it. Read what Claude plans before you approve
 it. While planning in a chat the extension started, Claude asks before fetching a web page.

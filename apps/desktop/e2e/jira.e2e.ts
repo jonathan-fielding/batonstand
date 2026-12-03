@@ -186,6 +186,7 @@ describe('the Jira extension in the packaged app', () => {
     expect(asked).toContain(
       'Give your agents the tool jira_add_comment, asking you before each use',
     )
+    expect(asked).toContain('Ask Claude questions of its own, using your Claude account')
     await shot('jira-install')
     await dialog.getByRole('button', { name: 'Install' }).click()
     const installed = settings.locator(`[data-plugin="${NAME}"]`)
@@ -255,7 +256,28 @@ describe('the Jira extension in the packaged app', () => {
     await expect.poll(() => card('AB-1').count()).toBe(0)
     await medium.click()
     await card('AB-1').waitFor()
+    // An epic names its row, empty until it has tickets, with a button to write one.
+    jira.issues.push({ key: 'AB-9', summary: 'Sign-in', status: '1', type: 'Epic', comments: [] })
+    await swimlanes.selectOption('epic')
+    await board().getByRole('button', { name: 'Refresh' }).click()
+    await expect.poll(lanes).toContainEqual(['Sign-in', []])
+    await shot('jira-epics')
+    await board().getByRole('button', { name: 'New ticket in Sign-in' }).click()
+    const wanted = page.getByRole('dialog', { name: 'New ticket' })
+    await wanted.getByRole('textbox', { name: 'What do you need?' }).fill('Offer passkeys')
+    await shot('jira-new-ticket')
+    await wanted.getByRole('button', { name: 'Next' }).click()
+    const check = page.getByRole('dialog', { name: 'Preview: new ticket' })
+    await check.waitFor({ timeout: 15_000 })
+    await check.getByRole('textbox', { name: 'Summary' }).fill('Offer passkeys')
+    await shot('jira-new-ticket-draft')
+    await check.getByRole('button', { name: 'Create ticket' }).click()
+    await expect.poll(() => jira.issues.at(-1)?.parent).toBe('AB-9')
+    await expect.poll(lanes).toContainEqual(['Sign-in', [jira.issues.at(-1)?.key]])
+    // Out of the way of what follows.
+    jira.issues.splice(-2)
     await swimlanes.selectOption('none')
+    await board().getByRole('button', { name: 'Refresh' }).click()
     await expect.poll(() => inColumn('To Do')).toEqual(['AB-1'])
 
     jira.issues.push({ key: 'BE-1', summary: 'Light it', status: '1', type: 'Task', comments: [] })

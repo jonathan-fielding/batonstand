@@ -133,12 +133,21 @@ export function claudeTextGenerator({
       return `branch: ${words.join('-')}\ntitle: ${words.join(' ')}`
     }
   }
-  return async ({ prompt, systemPrompt, cwd }) => {
+  return async ({ prompt, systemPrompt, cwd, model, timeoutMs }) => {
     const env: Record<string, string> = { ...(await loginShellEnv()) }
     await addApiKey(env, secrets, agentLog)
     const executablePath = query ? undefined : locateClaude(env, claudeExecutable?.())
     if (!query && !executablePath) throw new Error(CLAUDE_NOT_INSTALLED)
-    return generateText({ prompt, systemPrompt, cwd, env, executablePath, query })
+    return generateText({
+      prompt,
+      systemPrompt,
+      cwd,
+      model,
+      timeoutMs,
+      env,
+      executablePath,
+      query,
+    })
   }
 }
 

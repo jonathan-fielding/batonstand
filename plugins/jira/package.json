@@ -14,7 +14,7 @@
     "directory": "plugins/jira"
   },
   "engines": {
-    "batonstand": "^1.1.0"
+    "batonstand": "^1.2.0"
   },
   "files": [
     "dist/host.js"
@@ -57,7 +57,8 @@
         "pullRequest.merged"
       ],
       "workspaceContext": true,
-      "agentTools": true
+      "agentTools": true,
+      "claude": true
     },
     "contributes": {
       "pages": [
