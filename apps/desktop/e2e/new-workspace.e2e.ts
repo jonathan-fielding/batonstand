@@ -9,8 +9,8 @@ import { launchApp, type RunningApp } from './app.ts'
 /**
  * In the packaged debug build: ⌘N → type → send creates a workspace, and the
  * agent starts once setup finishes (the message waits in the queue while the script runs).
- * Also: the placeholder branch is renamed after the first message, and a taken name gets
- * a suffix. (Test builds name from the message's first words instead of asking Claude.)
+ * Also: the placeholder branch is renamed after the first message, the workspace with it,
+ * and a taken name gets a suffix. (Test builds name from the message's first words instead of asking Claude.)
  */
 const RECORDING = join(
   import.meta.dirname,
@@ -180,6 +180,8 @@ describe('the New workspace dialog, end to end in the packaged app', () => {
 
     // The branch and the chat are named after the message.
     await expect.poll(() => header(), { timeout: 10_000 }).toMatch(/^add-a-checkout-page from main/)
+    // The workspace goes by the new name too.
+    await expect.poll(() => region.locator('h1').textContent()).toBe('add-a-checkout-page')
     await expect
       .poll(() => page.getByTestId('session-title').textContent())
       .toBe('Add a checkout page')

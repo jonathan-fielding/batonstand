@@ -81,6 +81,7 @@ import { createThemeService } from './themes/service.ts'
 import { type Archiver, archiveLogPath } from './workspaces/archive.ts'
 import { checkoutsOf } from './workspaces/checkouts.ts'
 import { createWorkspace, validBranchPrefix, type WorkspacePaths } from './workspaces/create.ts'
+import { shownName } from './workspaces/names.ts'
 import { createProject, updateProject } from './workspaces/projects.ts'
 import { cancelSetupScript, hasSetup, isSetupRunning, runSetupScript } from './workspaces/setup.ts'
 import type { Env } from './workspaces/shell-env.ts'
@@ -284,7 +285,7 @@ function workspaceMapper(db: Database) {
     return {
       id: row.id,
       repoId: row.repoId,
-      name: row.name,
+      name: shownName(row),
       branch: row.branch,
       targetBranch: row.targetBranch,
       directoryPath: row.directoryPath,

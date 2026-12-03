@@ -61,6 +61,10 @@ beforeAll(async () => {
   git(repo, 'commit', '--quiet', '-m', 'Initial commit')
   writeFileSync(join(repo, '.env'), 'TOKEN=local\n')
   await launch()
+  // The tests find workspaces by name, which a renamed branch would change.
+  await page.evaluate(() =>
+    window.api.invoke('settings.set', { key: 'git.autoRenameBranches', value: false }),
+  )
   await app.setPickedFolder(repo)
   await app.clickMenuItem('add-repository')
   await page.locator('[data-repo="barn"] > div > button').first().click()
@@ -236,6 +240,9 @@ describe('archive and restore, end to end in the packaged app', () => {
     expect(git(folder, 'rev-parse', 'HEAD')).toBe(head)
     expect(content('tracked.txt')).toBe('changed, not committed\n')
     expect(content('.context/plan.md')).toBe('# Plan\n')
+    // The workspace goes by its new branch; its folder stays where it was.
+    name = `${name}-restored`
+    await expect.poll(() => row().count()).toBe(1)
   }, 90_000)
 
   it('deletes the branch on archive when that’s turned on', async () => {

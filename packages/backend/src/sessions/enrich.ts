@@ -232,7 +232,7 @@ async function typedFiles(
 
 const branchLine = ({ branch, placeholderBranch }: WorkspaceContext) =>
   placeholderBranch
-    ? `The branch ${branch} has a placeholder name. Keep it unless the user asks you to rename it.`
+    ? `The branch ${branch} has a placeholder name, which Batonstand may change while you work: check \`git branch --show-current\` before using the name. Don’t rename it unless the user asks you to.`
     : `You are on the branch ${branch}. Keep it unless the user asks you to rename it.`
 
 const CLOSING = [
