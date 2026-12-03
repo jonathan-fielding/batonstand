@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1
+
+### Patch Changes
+
+- [#52](https://github.com/jonathan-fielding/batonstand/pull/52) [`9b8b155`](https://github.com/jonathan-fielding/batonstand/commit/9b8b155659912b60175bbe04a5489bf070ee3feb) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Workspaces no longer link pull requests the agent only read about, such as ones mentioned in a changelog, `git log` or `gh pr view`. The agent's links are now the ones it opens with `gh pr create` or a `create_pull_request` tool, or adds on purpose. Wrong links made before stay until you remove them with the × on their badge.
+
 ## 0.9.0
 
 ### Minor Changes
