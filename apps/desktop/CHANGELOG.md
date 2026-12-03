@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+
+### Minor Changes
+
+- [#48](https://github.com/jonathan-fielding/batonstand/pull/48) [`a87db45`](https://github.com/jonathan-fielding/batonstand/commit/a87db453947b842acc5c7a8697c4c396c8b6337f) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Extension boards can group their cards into swimlanes that fold away, and offer choices above the board, such as which board to show.
+
 ## 0.8.1
 
 ### Patch Changes
