@@ -22,7 +22,7 @@ describe('themeVariables', () => {
     expect(variables['--baton-diff-added-bg']).toBe(DEFAULT_THEMES.dark.diff['added-bg'])
     expect(variables['--baton-terminal-background']).toBe(DEFAULT_THEMES.dark.ui.bg)
     expect(variables['--baton-terminal-ansi-15']).toBe(DEFAULT_THEMES.dark.terminal.ansi[15])
-    expect(variables['--baton-on-accent']).toBe('#ffffff')
+    expect(variables['--baton-on-accent']).toBe('#16171b')
     expect(variables).not.toHaveProperty('--baton-font-mono')
   })
 

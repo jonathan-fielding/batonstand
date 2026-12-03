@@ -45,6 +45,9 @@ export const useSessionFeeds = create<{
 export const useSessionFeed = (sessionId: string | undefined) =>
   useSessionFeeds((state) => (sessionId ? state.feeds[sessionId] : undefined) ?? emptyFeed)
 
+/** How long events are gathered before they're shown, in milliseconds. */
+const GATHER_MS = 30
+
 const lastIndex = (sessionId: string) =>
   (useSessionFeeds.getState().feeds[sessionId]?.events.length ?? 0) - 1
 
@@ -61,8 +64,21 @@ export function useSessionStream(sessionId: string | undefined) {
     let unsubscribe: (() => void) | undefined
     let retry: ReturnType<typeof setTimeout> | undefined
     let attempt = 0
+    // A chat's history arrives an event at a time: drawing after each would take far too long.
+    let gathered: StoredSessionEvent[] = []
+    let gathering: ReturnType<typeof setTimeout> | undefined
+
+    const show = () => {
+      clearTimeout(gathering)
+      gathering = undefined
+      if (gathered.length === 0) return
+      const more = gathered
+      gathered = []
+      update(sessionId, (feed) => ({ events: feed.events.concat(more), connected: true }))
+    }
 
     const reconnect = (delayMs: number) => {
+      show()
       unsubscribe?.()
       unsubscribe = undefined
       update(sessionId, () => ({ connected: false }))
@@ -84,6 +100,8 @@ export function useSessionStream(sessionId: string | undefined) {
         {
           onItem: (item) => {
             attempt = 0
+            // Anything else is about the events before it, so they're shown first.
+            if (item.kind !== 'event') show()
             if (item.kind === 'status') {
               update(sessionId, () => ({ status: item.status, connected: true }))
               return
@@ -110,13 +128,14 @@ export function useSessionStream(sessionId: string | undefined) {
               }))
               return
             }
-            const expected = lastIndex(sessionId) + 1
+            const expected = lastIndex(sessionId) + gathered.length + 1
             if (item.event.sessionIndex < expected) return // already held
             if (item.event.sessionIndex > expected) {
               reconnect(0) // a gap: catch up from what we hold
               return
             }
-            update(sessionId, (feed) => ({ events: [...feed.events, item.event], connected: true }))
+            gathered.push(item.event)
+            gathering ??= setTimeout(show, GATHER_MS)
           },
           onEnd: (error) => {
             if (stopped || error?.code === 'not_found') return
@@ -131,6 +150,7 @@ export function useSessionStream(sessionId: string | undefined) {
       stopped = true
       clearTimeout(retry)
       unsubscribe?.()
+      show()
     }
   }, [sessionId])
 }

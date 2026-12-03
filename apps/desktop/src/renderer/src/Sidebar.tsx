@@ -20,7 +20,7 @@ import {
   SquareKanban,
   TriangleAlert,
 } from 'lucide-react'
-import { type DragEvent, type ReactNode, useState } from 'react'
+import { type DragEvent, type KeyboardEvent, type ReactNode, useState } from 'react'
 import { useArchiveRequests } from './archive-requests.ts'
 import { useArtifactsEnabled } from './artifacts.ts'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
@@ -87,6 +87,16 @@ function NavLabel({ shortcut, children }: { shortcut: string; children: ReactNod
       <span className="truncate">{children}</span>
       <kbd className="shrink-0 font-sans text-xs text-fg-muted">{shortcut}</kbd>
     </span>
+  )
+}
+
+/** ⇧F10 opens an item's context menu, which a Mac's keyboard otherwise can't. */
+function openMenuByKey(event: KeyboardEvent<HTMLElement>) {
+  if (event.key !== 'F10' || !event.shiftKey) return
+  event.preventDefault()
+  const { left, bottom } = event.currentTarget.getBoundingClientRect()
+  event.currentTarget.dispatchEvent(
+    new MouseEvent('contextmenu', { bubbles: true, clientX: left + 24, clientY: bottom }),
   )
 }
 
@@ -158,6 +168,8 @@ function WorkspaceRow({
             data-id={workspace.id}
             title={details.join('\n')}
             aria-current={selected || undefined}
+            aria-keyshortcuts="Shift+F10"
+            onKeyDown={openMenuByKey}
             onClick={() => select({ kind: 'workspace', id: workspace.id })}
             className={`${NAV_ITEM} ${selected ? SELECTED : 'hover:bg-fg/5'} ${busy || archived ? 'opacity-50' : ''}`}
           >

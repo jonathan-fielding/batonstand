@@ -18,6 +18,7 @@ import { ArtifactEmbed } from './ArtifactViews.tsx'
 import { Chip, FileChip, SentImage } from './AttachmentChips.tsx'
 import { useArtifactsEnabled, useMentionTemplates } from './artifacts.ts'
 import { useAttach, useAttachRequest } from './attachments.ts'
+import { ChatAnnouncer } from './ChatAnnouncer.tsx'
 import { composerKey, useChats } from './chats.ts'
 import { useCommands } from './commands.ts'
 import { useComposerRequests, useComposerState, useDraftReloads } from './composer-state.ts'
@@ -193,7 +194,10 @@ export function ChatView({
         data-connected={String(feed.connected)}
         data-event-count={feed.events.length}
         data-last-index={feed.events.at(-1)?.sessionIndex ?? -1}
-        className="min-h-0 flex-1 overflow-y-auto py-1"
+        // The arrow and page keys scroll it.
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region has to be reachable
+        tabIndex={0}
+        className="-mx-1 min-h-0 flex-1 overflow-y-auto p-1"
       >
         {/* What's in the chat, as one element whose growth can be followed. */}
         <div className={empty ? 'h-full' : undefined}>
@@ -243,6 +247,7 @@ export function ChatView({
           )}
         </div>
       </section>
+      <ChatAnnouncer key={`announce:${session?.id}`} status={feed.status} />
       {session &&
         feed.approvals.map((request) => (
           <ApprovalCard

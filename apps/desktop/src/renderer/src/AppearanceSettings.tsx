@@ -85,7 +85,7 @@ function SidebarLayoutChoice() {
   return (
     <div className="flex flex-wrap items-center gap-6 border-b border-border py-4">
       <div className="min-w-48 flex-1">
-        <h3 className="text-sm font-medium">Sidebar layout</h3>
+        <h2 className="text-sm font-medium">Sidebar layout</h2>
         <p className="mt-1 text-sm text-fg-muted">
           Workspaces: pinned workspaces and sections, then workspaces by repository. Groups: your
           own groups of repositories, each with its workspaces.
@@ -151,7 +151,7 @@ export function AppearancePage() {
         </fieldset>
       </div>
       <div className="py-4">
-        <h3 className="text-sm font-medium">Preview</h3>
+        <h2 className="text-sm font-medium">Preview</h2>
         <p className="mt-1 text-sm text-fg-muted">Code and the terminal’s colours, as now.</p>
         <div data-testid="theme-preview" className="mt-3 flex flex-col gap-2">
           <CodeBlock
@@ -176,7 +176,7 @@ export function AppearancePage() {
       </div>
       {list.data && list.data.problems.length > 0 && (
         <div role="alert" className="text-sm text-fg-muted">
-          <h3 className="font-medium text-warning">Some themes have problems</h3>
+          <h2 className="font-medium text-warning">Some themes have problems</h2>
           <ul className="mt-1 select-text">
             {list.data.problems.map((problem) => (
               <li key={problem}>{problem}</li>

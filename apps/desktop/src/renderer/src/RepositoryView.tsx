@@ -392,7 +392,7 @@ export function RepositoryView({ repo, repos }: { repo: Repo; repos: Repo[] }) {
           onChange={(archiveScript) => edit({ archiveScript })}
         />
         <section aria-label="Environment variables" className="flex flex-col gap-2">
-          <h3 className="text-sm font-medium">Environment variables</h3>
+          <h2 className="text-sm font-medium">Environment variables</h2>
           <p className="text-xs text-fg-muted">
             Passed to {project ? 'this project’s' : 'this repository’s'} chats, terminals and
             scripts, on top of the ones in Settings → Environment. A change applies at once and

@@ -97,6 +97,22 @@ interface Payload {
   error?: unknown
 }
 
+/**
+ * Whether two items, or anything in them, say the same. Whatever came straight from an event is
+ * the same object each time, so this seldom looks far.
+ */
+export function sameValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false
+  const keys = Object.keys(a)
+  if (keys.length !== Object.keys(b).length) return false
+  return keys.every(
+    (key) =>
+      key in b &&
+      sameValue((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]),
+  )
+}
+
 const blocks = (content: unknown): ContentBlock[] =>
   Array.isArray(content)
     ? content.filter((b): b is ContentBlock => typeof b === 'object' && b !== null)

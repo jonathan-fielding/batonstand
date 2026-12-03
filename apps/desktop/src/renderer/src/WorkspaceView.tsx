@@ -1,4 +1,5 @@
 import type { MenuCommand, Repo, Session, Workspace } from '@batonstand/protocol'
+import { tabListKeys } from '@batonstand/ui'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { ScrollText, TriangleAlert, X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
@@ -95,6 +96,7 @@ function TabStrip({ chosen, children }: { chosen: string; children: ReactNode })
       ref={strip}
       role="tablist"
       aria-label="Workspace"
+      onKeyDown={tabListKeys}
       onWheel={(event) => {
         if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
           event.currentTarget.scrollLeft += event.deltaY

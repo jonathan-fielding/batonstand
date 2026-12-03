@@ -7,6 +7,7 @@ export {
   sidebarMaxWidth,
   useShellLayout,
 } from './shell-layout.ts'
+export { tabListKeys } from './tab-keys.ts'
 export {
   type Appearance,
   applyTheme,

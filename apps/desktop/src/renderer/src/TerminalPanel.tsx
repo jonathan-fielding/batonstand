@@ -8,7 +8,7 @@ import {
   type TerminalTab,
   type Workspace,
 } from '@batonstand/protocol'
-import { BOTTOM_PANEL, useShellLayout } from '@batonstand/ui'
+import { BOTTOM_PANEL, tabListKeys, useShellLayout } from '@batonstand/ui'
 import { TerminalView } from '@batonstand/ui/terminal'
 import {
   ChevronDown,
@@ -206,6 +206,7 @@ export function TerminalPanel({
       <div
         role="tablist"
         aria-label="Terminals"
+        onKeyDown={tabListKeys}
         className={`flex shrink-0 flex-wrap content-start items-center gap-1 py-0.5 ${
           collapsed ? 'h-8 overflow-hidden' : 'min-h-8'
         }`}

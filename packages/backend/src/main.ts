@@ -78,6 +78,10 @@ const workspacesDir = argument('workspaces-dir')
 const testRecording = process.argv
   .find((arg) => arg.startsWith('--test-agent-recording='))
   ?.slice('--test-agent-recording='.length)
+/** …and how far apart its messages come, in milliseconds. */
+const testDelay = process.argv
+  .find((arg) => arg.startsWith('--test-agent-delay='))
+  ?.slice('--test-agent-delay='.length)
 /** Where bundled tools such as `gh` are, when there are any. */
 const toolsDir = process.argv
   .find((arg) => arg.startsWith('--tools-dir='))
@@ -145,7 +149,9 @@ const agentOptions = {
   agentLog,
   toolApprovals: () => db.reads.getSetting(CLAUDE_TOOL_APPROVALS_SETTING)?.value === true,
   secrets: { get: async (key: string) => secrets?.get(key) },
-  testRecording: testRecording ? { path: testRecording, delayMs: 150 } : undefined,
+  testRecording: testRecording
+    ? { path: testRecording, delayMs: Number(testDelay ?? 150) }
+    : undefined,
   githubEnv,
   sessionTools: () => sessionTools,
   artifactTools: () => artifactTools,
