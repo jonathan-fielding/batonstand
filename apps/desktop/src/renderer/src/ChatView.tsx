@@ -9,8 +9,8 @@ import {
   type Workspace,
 } from '@batonstand/protocol'
 import { useShellLayout } from '@batonstand/ui'
-import { Composer, type ModelChoice, QueueList } from '@batonstand/ui/composer'
-import { ApprovalCard, Transcript, useExpanded } from '@batonstand/ui/transcript'
+import { Composer, type ModelChoice, QueueList, UsageLimitBanner } from '@batonstand/ui/composer'
+import { ApprovalCard, Transcript, UsageMeter, useExpanded } from '@batonstand/ui/transcript'
 import { useQueryClient } from '@tanstack/react-query'
 import { MessageSquare } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -28,7 +28,13 @@ import { InitializingCard } from './InitializingCard.tsx'
 import { useNewWorkspaceDialog } from './NewWorkspaceDialog.tsx'
 import { RewindDialog, UndoFileDialog } from './RewindDialogs.tsx'
 import { useSessionFeed, useSessionStream } from './session-stream.ts'
-import { useInterrupt, useQueueActions, useResolveApproval, useSendMessage } from './sessions.ts'
+import {
+  useInterrupt,
+  useQueueActions,
+  useResolveApproval,
+  useSendMessage,
+  useUsageLimitActions,
+} from './sessions.ts'
 import { useDefaultModel, useSetting } from './settings.ts'
 import { useShortcuts } from './shortcuts.ts'
 import { isInitializing } from './workspace-logs.ts'
@@ -85,6 +91,9 @@ export function ChatView({
   const resolveApproval = useResolveApproval()
   const queue = useMemo(() => pendingMessages(feed.events), [feed.events])
   const queueActions = useQueueActions()
+  const limitActions = useUsageLimitActions()
+  const limitError =
+    limitActions.resume.error ?? limitActions.schedule.error ?? limitActions.dismiss.error
   const followUpSetting = useSetting(FOLLOW_UP_SETTING).data
   const followUpMode: FollowUpMode = followUpSetting === 'steer' ? 'steer' : 'queue'
   const ready = workspace.state === 'ready'
@@ -252,13 +261,42 @@ export function ChatView({
             }}
           />
         ))}
+      {session && !archived && feed.usageLimit && !running && (
+        <UsageLimitBanner
+          limit={feed.usageLimit}
+          held={queue.length}
+          busy={limitActions.resume.isPending}
+          onResume={() =>
+            limitActions.resume.mutate({
+              sessionId: session.id,
+              // The model picked since, say one the limit doesn't cover.
+              ...(choice.model && { model: choice.model }),
+            })
+          }
+          onSchedule={(scheduled) =>
+            limitActions.schedule.mutate({ sessionId: session.id, scheduled })
+          }
+          onDismiss={() => limitActions.dismiss.mutate({ sessionId: session.id })}
+        />
+      )}
+      {limitError && feed.usageLimit && (
+        <p role="alert" className="text-sm text-danger">
+          {limitError.message}
+        </p>
+      )}
       {session && !archived && (
         <QueueList
           items={queue}
           running={running}
           paused={feed.queuePaused}
           onPause={(paused) => queueActions.pause.mutate({ sessionId: session.id, paused })}
-          waitingFor={ready ? undefined : 'Queued: sends when the workspace is ready'}
+          waitingFor={
+            !ready
+              ? 'Queued: sends when the workspace is ready'
+              : feed.usageLimit
+                ? 'Held: sends once the chat carries on after the usage limit'
+                : undefined
+          }
           onEdit={(id, message) => queueActions.edit.mutate({ sessionId: session.id, id, message })}
           onMove={(id, before) => queueActions.move.mutate({ sessionId: session.id, id, before })}
           onCancel={(id) => queueActions.cancel.mutate({ sessionId: session.id, id })}
@@ -301,6 +339,7 @@ export function ChatView({
       {session && undoing && (
         <UndoFileDialog sessionId={session.id} {...undoing} onClose={() => setUndoing(null)} />
       )}
+      {session && <UsageMeter events={feed.events} />}
       {archived ? (
         <p className="text-sm text-fg-muted">Unarchive the workspace to continue the chat.</p>
       ) : (

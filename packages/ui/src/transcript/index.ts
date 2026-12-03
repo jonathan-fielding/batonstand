@@ -18,4 +18,6 @@ export {
   type TranscriptActions,
   type TranscriptProps,
 } from './Transcript.tsx'
+export { UsageMeter } from './UsageMeter.tsx'
 export { Attachments } from './UserMessage.tsx'
+export { formatCost, formatTokens } from './usage-format.ts'

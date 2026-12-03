@@ -1,4 +1,9 @@
-import { type PullRequestStatus, type RunAction, WORKSPACE_STATUSES } from '@batonstand/protocol'
+import {
+  type PullRequestStatus,
+  type RunAction,
+  type UsageLimit,
+  WORKSPACE_STATUSES,
+} from '@batonstand/protocol'
 import { sql } from 'drizzle-orm'
 import {
   type AnySQLiteColumn,
@@ -278,6 +283,8 @@ export const sessions = sqliteTable(
     harnessSessionId: text('harness_session_id'),
     /** Queued messages wait until the user resumes them. */
     queuePaused: integer('queue_paused', { mode: 'boolean' }).notNull().default(false),
+    /** Set while a usage limit holds its messages. */
+    usageLimit: text('usage_limit', { mode: 'json' }).$type<UsageLimit>(),
     /** When its tab was closed; it can be reopened. */
     closedAt: integer('closed_at'),
     /** A turn ended since the chat was last on screen. */

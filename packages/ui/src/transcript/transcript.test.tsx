@@ -8,6 +8,7 @@ import { Markdown, MarkdownImages } from './Markdown.tsx'
 import { buildTranscript, resultText, type ToolCall } from './model.ts'
 import { formatDuration, Transcript } from './Transcript.tsx'
 import { genericDetail, humanToolName, parseAnswers, todoChange, toolView } from './tools.tsx'
+import { formatCost, formatTokens } from './usage-format.ts'
 
 const fixture = (id: string) => {
   const found = TRANSCRIPT_FIXTURES.find((f) => f.id === id)
@@ -477,5 +478,19 @@ describe('pictures in Markdown', () => {
 
   it('shows its description without the app', () => {
     expect(render('![Shot](/Users/me/shot.png)', false)).toContain('>Shot</span>')
+  })
+})
+
+describe('usage', () => {
+  it('writes tokens and costs shortly', () => {
+    expect([950, 1000, 56_421, 200_000, 999_999, 1_250_000].map(formatTokens)).toEqual([
+      '950',
+      '1k',
+      '56.4k',
+      '200k',
+      '1M',
+      '1.3M',
+    ])
+    expect([0.0045, 0.042, 12.3].map(formatCost)).toEqual(['<$0.01', '$0.04', '$12.30'])
   })
 })

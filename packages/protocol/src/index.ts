@@ -320,6 +320,8 @@ export { deriveTurns, runningTurn, type Turn } from './turns.ts'
 // For TanStack Query and other callers that want failures thrown.
 export { unwrap } from './unwrap.ts'
 export * from './updates.ts'
+export { type ContextUsage, type SessionUsage, sessionUsage, type TurnUsage } from './usage.ts'
+export { planApprovedIn, RESUME_MESSAGE, UsageLimit, usageLimitOf } from './usage-limits.ts'
 export {
   BackendReadyMessage,
   ClientMessage,

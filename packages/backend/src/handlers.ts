@@ -1236,6 +1236,18 @@ export function createCommandHandlers({
       await requireSessions(sessions).pauseQueue(sessionId, paused)
       return {}
     },
+    'sessions.resumeAfterLimit': async ({ sessionId, model }) => {
+      await requireSessions(sessions).resumeAfterLimit(sessionId, { model })
+      return {}
+    },
+    'sessions.scheduleLimitResume': async ({ sessionId, scheduled }) => {
+      await requireSessions(sessions).scheduleLimitResume(sessionId, scheduled)
+      return {}
+    },
+    'sessions.dismissLimit': async ({ sessionId }) => {
+      await requireSessions(sessions).dismissLimit(sessionId)
+      return {}
+    },
     'sessions.holdQueued': async ({ sessionId, id, held }) => {
       await requireSessions(sessions).holdQueued(sessionId, id, held)
       return {}

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { ApprovalRequest } from './approvals.ts'
 import { MessageAttachment } from './attachments.ts'
 import { EFFORT_LEVELS } from './models.ts'
+import { UsageLimit } from './usage-limits.ts'
 
 /**
  * The session event log: only three event types. Everything the transcript
@@ -130,6 +131,8 @@ export const SessionStreamItem = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('approvals'), pending: z.array(ApprovalRequest) }),
   /** Whether the queue is paused, whenever that changes (and on subscribe). */
   z.object({ kind: z.literal('queue'), paused: z.boolean() }),
+  /** The usage limit holding the chat's messages, whenever that changes (and on subscribe). */
+  z.object({ kind: z.literal('usageLimit'), limit: UsageLimit.nullable() }),
 ])
 export type SessionStreamItem = z.infer<typeof SessionStreamItem>
 

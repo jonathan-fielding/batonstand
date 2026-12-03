@@ -1,4 +1,9 @@
-import type { ApprovalRequest, SessionStatus, StoredSessionEvent } from '@batonstand/protocol'
+import type {
+  ApprovalRequest,
+  SessionStatus,
+  StoredSessionEvent,
+  UsageLimit,
+} from '@batonstand/protocol'
 import { useEffect } from 'react'
 import { create } from 'zustand'
 
@@ -9,6 +14,8 @@ interface SessionFeed {
   /** Tool calls waiting for the user's decision. */
   approvals: ApprovalRequest[]
   queuePaused: boolean
+  /** The usage limit holding the chat's messages. */
+  usageLimit: UsageLimit | null
   /** False while the stream is down (e.g. the backend is restarting). */
   connected: boolean
 }
@@ -18,6 +25,7 @@ const emptyFeed: SessionFeed = {
   status: 'idle',
   approvals: [],
   queuePaused: false,
+  usageLimit: null,
   connected: false,
 }
 
@@ -86,6 +94,10 @@ export function useSessionStream(sessionId: string | undefined) {
             }
             if (item.kind === 'queue') {
               update(sessionId, () => ({ queuePaused: item.paused }))
+              return
+            }
+            if (item.kind === 'usageLimit') {
+              update(sessionId, () => ({ usageLimit: item.limit }))
               return
             }
             if (item.kind === 'reverted') {
