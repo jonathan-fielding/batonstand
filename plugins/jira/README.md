@@ -11,6 +11,8 @@ for Claude to work on.
 2. Make a token (below).
 3. Click **Jira** in the sidebar, or run **Jira: Connect** (⌘K). Give Jira's address and the
    token, with your email for Cloud, then choose a board.
+4. To show other boards, choose **Add a board…** from the **Board** menu above the board, or
+   run **Jira: Add a board**. **Jira: Remove a board** takes one away.
 
 ### Jira Cloud
 
@@ -43,7 +45,11 @@ it. Take that back under **Settings → Plugins**. It must be https (or on this 
 
 - **Board.** Your board's columns and tickets, read again each minute while it's open. A Scrum
   board shows its active sprints. Drag a card, or use its menu, to move the ticket where your
-  workflow allows.
+  workflow allows. Switch between the boards you've added with the **Board** menu above it.
+- **Swimlanes.** Group the tickets into rows by **epic**, **priority** or **assignee** with the
+  **Swimlanes** menu, as in Jira. Tickets without one go in the last row, and a row folds away
+  when you click its name. Each board remembers its own choice. Priorities are ordered as Jira
+  numbers them, highest first.
 - **Assign to Claude** (a card's menu): choose the repository and base branch, and edit the
   first message. A workspace named after the ticket starts on a branch `jira/KEY-summary`, with
   the ticket (description, acceptance criteria, subtasks and latest comments) as a file Claude

@@ -62,8 +62,17 @@ interface Named {
   name?: string
 }
 
+/** Where an issue's type sits: 1 for an epic, 0 for most, -1 for a subtask. */
+interface IssueType extends Named {
+  hierarchyLevel?: number
+}
+
 export interface Person {
   displayName?: string
+  /** Cloud's. */
+  accountId?: string
+  /** Data Center's. */
+  name?: string
 }
 
 export interface Status extends Named {
@@ -78,12 +87,14 @@ export interface Issue {
     summary?: string
     description?: Doc | null
     status?: Status
-    issuetype?: Named
-    priority?: Named | null
+    issuetype?: IssueType
+    priority?: (Named & { id?: string }) | null
     assignee?: Person | null
     reporter?: Person | null
     labels?: string[]
-    parent?: { key: string; fields?: { summary?: string } }
+    parent?: { key: string; fields?: { summary?: string; issuetype?: IssueType } }
+    /** A company-managed project's epic, as the board's API gives it. */
+    epic?: { key?: string; name?: string; summary?: string } | null
     subtasks?: { key: string; fields?: { summary?: string; status?: Named } }[]
     [field: string]: unknown
   }
@@ -209,7 +220,7 @@ export function createJira(account: Account, http: Http) {
     return data as T
   }
 
-  const ISSUE_FIELDS = 'summary,status,assignee,issuetype,priority'
+  const ISSUE_FIELDS = 'summary,status,assignee,issuetype,priority,parent,epic'
 
   /** A page of a board's issues, and what asks for the next one; nothing after the last. */
   async function issuesPage(boardId: number, jql: string | undefined, after: PageStart) {

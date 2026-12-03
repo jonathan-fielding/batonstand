@@ -11,6 +11,7 @@ export type HostCall =
   | { method: 'board'; provider: string }
   | { method: 'moveCard'; provider: string; cardId: string; columnId: string }
   | { method: 'cardAction'; provider: string; cardId: string; actionId: string }
+  | { method: 'setBoardOption'; provider: string; optionId: string; value: string }
   | { method: 'searchMentions'; provider: string; query: string }
   | { method: 'resolveMention'; provider: string; item: string }
   | {

@@ -83,13 +83,27 @@ export function activate(ctx) {
   const cards = [
     { id: 'AB-1', columnId: 'todo', title: 'Fix the thing', url: 'https://example.com/AB-1' },
   ]
+  let grouping = 'none'
   ctx.boards.registerProvider('issues', {
     getColumns: () => [{ id: 'todo', title: 'To do' }, { id: 'done', title: 'Done', wipLimit: 3 }],
     getCards: async () =>
       Promise.all(cards.map(async (card) => ({
         ...card,
         linkedWorkspaceId: (await ctx.storage.kv.get(card.id)) ?? undefined,
+        ...(grouping === 'kind' ? { laneId: 'bugs' } : {}),
       }))),
+    getLanes: () => (grouping === 'kind' ? [{ id: 'bugs', title: 'Bugs' }] : []),
+    getOptions: () => [
+      {
+        id: 'group',
+        title: 'Swimlanes',
+        value: grouping,
+        choices: [{ value: 'none', label: 'None' }, { value: 'kind', label: 'Kinds' }],
+      },
+    ],
+    setOption: (id, value) => {
+      if (id === 'group') grouping = value
+    },
     moveCard: (id, columnId) => {
       cards.find((card) => card.id === id).columnId = columnId
       changed()
@@ -345,10 +359,31 @@ describe('an extension’s board', () => {
           url: 'https://example.com/AB-1',
         },
       ],
+      lanes: [],
+      options: [
+        {
+          id: 'group',
+          title: 'Swimlanes',
+          value: 'none',
+          choices: [
+            { value: 'none', label: 'None' },
+            { value: 'kind', label: 'Kinds' },
+          ],
+        },
+      ],
       actions: [{ id: 'start', title: 'Start work' }],
       movable: true,
     })
     await expect(manager.board('tracker', 'probe')).rejects.toThrow(/no board/)
+  })
+
+  it('makes a choice above the board, which puts its cards in swimlanes', async () => {
+    await manager.setBoardOption('tracker', 'issues', 'group', 'kind')
+    const board = await manager.board('tracker', 'issues')
+    expect(board.lanes).toEqual([{ id: 'bugs', title: 'Bugs' }])
+    expect(board.cards[0]?.laneId).toBe('bugs')
+    expect(board.options[0]?.value).toBe('kind')
+    await manager.setBoardOption('tracker', 'issues', 'group', 'none')
   })
 
   it('moves a card through the provider, and hears that it changed', async () => {

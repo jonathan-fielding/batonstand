@@ -85,7 +85,11 @@
         },
         {
           "id": "jira.chooseBoard",
-          "title": "Jira: Choose a board"
+          "title": "Jira: Add a board"
+        },
+        {
+          "id": "jira.removeBoard",
+          "title": "Jira: Remove a board"
         },
         {
           "id": "jira.import",

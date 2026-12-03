@@ -441,9 +441,37 @@ export const BoardData = z.object({
           .optional(),
         /** The workspace working on it; the card shows how it's doing. */
         linkedWorkspaceId: shortText.optional(),
+        /** Its swimlane. */
+        laneId: shortText.optional(),
       }),
     )
     .max(2000),
+  /** Swimlanes, in order; none draws the board as one row. */
+  lanes: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(200),
+        title: shortText,
+        subtitle: shortText.optional(),
+      }),
+    )
+    .max(200)
+    .default([]),
+  /** Choices shown above it, such as which board. */
+  options: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(200),
+        title: z.string().min(1).max(60),
+        value: z.string().max(200),
+        choices: z
+          .array(z.object({ value: z.string().max(200), label: shortText }))
+          .min(1)
+          .max(200),
+      }),
+    )
+    .max(5)
+    .default([]),
   /** What can be done with a card. */
   actions: z
     .array(z.object({ id: z.string().min(1).max(200), title: z.string().min(1).max(100) }))
@@ -600,6 +628,11 @@ export const extensionCommands = {
   board: { input: onPage, output: BoardData },
   moveCard: { input: onCard.extend({ columnId: z.string().max(200) }), output: z.object({}) },
   cardAction: { input: onCard.extend({ actionId: z.string().max(200) }), output: z.object({}) },
+  /** One of the choices above a board was made. */
+  setBoardOption: {
+    input: onPage.extend({ optionId: z.string().max(200), value: z.string().max(200) }),
+    output: z.object({}),
+  },
   /** Null values: it was cancelled. */
   answerDialog: {
     input: z.object({ id: z.string(), values: DialogValues.nullable() }),
