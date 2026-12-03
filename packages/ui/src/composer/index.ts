@@ -3,4 +3,9 @@ export { type ModelChoice, ModelPicker } from './ModelPicker.tsx'
 export { type QueueItem, QueueList, type QueueListProps } from './QueueList.tsx'
 export type { MentionTemplate, SearchMentions } from './text.ts'
 export { messageText, textToDoc } from './text.ts'
+export {
+  formatResetTime,
+  UsageLimitBanner,
+  type UsageLimitBannerProps,
+} from './UsageLimitBanner.tsx'
 export type { SearchFiles } from './useMentions.ts'

@@ -212,6 +212,8 @@ const sessions = createSessionService({
 // Nothing survives a backend restart: end turns that were running.
 const recovered = await sessions.recoverInterrupted()
 if (recovered > 0) console.log(`[backend] stopped ${recovered} interrupted session(s)`)
+// Chats asked to carry on once a usage limit resets, even if it reset while the app was shut.
+sessions.watchUsageLimits()
 
 const terminals = createTerminalService({ db, dataDir, githubEnv })
 const spotlight = createSpotlightService({ db, logger: agentLog.child('spotlight') })

@@ -172,6 +172,11 @@ export function createReads(db: Db) {
       )
     },
 
+    /** Chats a usage limit is holding. */
+    sessionsWithUsageLimit() {
+      return db.select().from(sessions).where(isNotNull(sessions.usageLimit)).all()
+    },
+
     /** Sessions a harness was working in, by status. */
     sessionsWithStatus(statuses: (typeof sessions.$inferSelect)['status'][]) {
       return db.select().from(sessions).where(inArray(sessions.status, statuses)).all()

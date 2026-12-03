@@ -4,6 +4,8 @@ import {
   type MessageAttachment,
   SESSION_TOOLS_SERVER,
   type StoredSessionEvent,
+  sessionUsage,
+  type TurnUsage,
 } from '@batonstand/protocol'
 
 /** A tool call with its result once it arrives (each tool_use pairs with its tool_result). */
@@ -65,6 +67,7 @@ export type TranscriptItem =
       index: number
       turnId?: string
       durationMs?: number
+      usage?: TurnUsage
       endedAt: number
     }
 
@@ -201,6 +204,7 @@ function planFileAfter(plan: string, call: ToolCall): string {
 
 export function buildTranscript(events: readonly StoredSessionEvent[]): TranscriptItem[] {
   const items: TranscriptItem[] = []
+  const usage = sessionUsage(events).turns
   const calls = new Map<string, ToolCall>()
   /** The current turn was stopped: its failed result isn't an error worth showing. */
   let stopped = false
@@ -338,6 +342,7 @@ export function buildTranscript(events: readonly StoredSessionEvent[]): Transcri
         index,
         ...(event.turnId && { turnId: event.turnId }),
         durationMs: typeof payload.duration_ms === 'number' ? payload.duration_ms : undefined,
+        ...(usage.has(index) && { usage: usage.get(index) }),
         endedAt: event.receivedAt,
       }
       items.push(end)

@@ -7,6 +7,7 @@ import { Markdown } from './Markdown.tsx'
 import { buildTranscript, publishedArtifact, type ToolCall, type TranscriptItem } from './model.ts'
 import { generic, MAX_OUTPUT, type ToolView, toolView } from './tools.tsx'
 import { Attachments, MessageText } from './UserMessage.tsx'
+import { formatCost, formatTokens, sentTokens, usageDetail } from './usage-format.ts'
 
 /** Renders its fallback when a card body throws (fall back to the generic card). */
 class Fallback extends Component<
@@ -312,6 +313,16 @@ function Item({
       const meta = (
         <p data-testid="turn-meta" className="text-xs text-fg-muted">
           {item.durationMs !== undefined && `${formatDuration(item.durationMs)} · `}
+          {item.usage && (
+            <>
+              <span data-testid="turn-usage" title={usageDetail(item.usage)}>
+                {formatTokens(sentTokens(item.usage))} tokens in ·{' '}
+                {formatTokens(item.usage.outputTokens)} out
+                {item.usage.costUsd !== undefined && ` · ${formatCost(item.usage.costUsd)}`}
+              </span>
+              {' · '}
+            </>
+          )}
           <time dateTime={new Date(item.endedAt).toISOString()}>{formatTime(item.endedAt)}</time>
         </p>
       )

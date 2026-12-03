@@ -477,7 +477,14 @@ export const writeOps = {
     }: { id: string } & Partial<
       Pick<
         typeof sessions.$inferInsert,
-        'status' | 'harnessSessionId' | 'title' | 'model' | 'queuePaused' | 'closedAt' | 'unread'
+        | 'status'
+        | 'harnessSessionId'
+        | 'title'
+        | 'model'
+        | 'queuePaused'
+        | 'usageLimit'
+        | 'closedAt'
+        | 'unread'
       >
     >,
   ) {

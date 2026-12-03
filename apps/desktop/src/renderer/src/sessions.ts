@@ -108,3 +108,23 @@ export function useQueueActions() {
     pause: useMutation({ mutationFn: run('sessions.pauseQueue'), onError: report }),
   }
 }
+
+/** What can be done about a usage limit; the session stream shows the effect. */
+export function useUsageLimitActions() {
+  const resume = useMutation<void, ProtocolError, CommandInput<'sessions.resumeAfterLimit'>>({
+    mutationFn: async (input) => {
+      unwrap(await window.api.invoke('sessions.resumeAfterLimit', input))
+    },
+  })
+  const schedule = useMutation<void, ProtocolError, CommandInput<'sessions.scheduleLimitResume'>>({
+    mutationFn: async (input) => {
+      unwrap(await window.api.invoke('sessions.scheduleLimitResume', input))
+    },
+  })
+  const dismiss = useMutation<void, ProtocolError, CommandInput<'sessions.dismissLimit'>>({
+    mutationFn: async (input) => {
+      unwrap(await window.api.invoke('sessions.dismissLimit', input))
+    },
+  })
+  return { resume, schedule, dismiss }
+}

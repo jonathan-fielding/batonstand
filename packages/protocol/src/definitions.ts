@@ -749,6 +749,24 @@ export const commands = {
     input: z.object({ sessionId: z.string(), paused: z.boolean() }),
     output: z.object({}),
   }),
+  /**
+   * Carries on a turn a usage limit stopped, now, with `model` if given. Held messages then
+   * send as usual. If the limit hasn't lifted, the chat is held again.
+   */
+  'sessions.resumeAfterLimit': defineCommand({
+    input: z.object({ sessionId: z.string(), model: z.string().min(1).max(100).optional() }),
+    output: z.object({}),
+  }),
+  /** Whether a chat a usage limit stopped carries on by itself once the limit resets. */
+  'sessions.scheduleLimitResume': defineCommand({
+    input: z.object({ sessionId: z.string(), scheduled: z.boolean() }),
+    output: z.object({}),
+  }),
+  /** Leaves a turn a usage limit stopped as it is; queued messages wait, paused. */
+  'sessions.dismissLimit': defineCommand({
+    input: z.object({ sessionId: z.string() }),
+    output: z.object({}),
+  }),
   /** Stops the running turn. */
   'sessions.interrupt': defineCommand({
     input: z.object({ sessionId: z.string() }),

@@ -17,12 +17,16 @@ import {
   type MessageAttachment,
   ProtocolError,
   pendingMessages,
+  planApprovedIn,
   queuePosition,
+  RESUME_MESSAGE,
   type RunnerListeners,
   runningTurn,
   type Session,
   type SessionStreamItem,
   type StoredSessionEvent,
+  type UsageLimit,
+  usageLimitOf,
 } from '@batonstand/protocol'
 import type { AttentionEvent } from '../attention.ts'
 import {
@@ -59,6 +63,11 @@ export type RunnerFactory = (
   },
   listeners: RunnerListeners,
 ) => Promise<AgentRunner>
+
+/** How often chats waiting for a usage limit to reset are looked at. */
+const LIMIT_CHECK_MS = 15_000
+/** …and how long after the reset one carries on, so a clock a little ahead doesn't try early. */
+export const LIMIT_GRACE_MS = 30_000
 
 export const BACKEND_RESTARTED =
   'Batonstand’s backend restarted during this turn, so it was stopped. Send a message to continue.'
@@ -210,6 +219,9 @@ export function createSessionService({
   }
   /** Per session, the drain in progress. */
   const draining = new Map<string, Promise<boolean>>()
+  /** Sessions carrying on after a usage limit, so one isn't carried on twice. */
+  const resuming = new Set<string>()
+  let limitTimer: ReturnType<typeof setInterval> | undefined
   /** Per session, the message being sent: the next waits until it has its turn. */
   const sending = new Map<string, Promise<unknown>>()
   /** Per session, tool calls waiting for the user, in the order they came. */
@@ -309,8 +321,13 @@ export function createSessionService({
    * Wraps up a finished turn: once its events are stored, the end checkpoint, then idle. The
    * session counts as running until then, so the next turn can't change files meanwhile.
    */
-  async function endTurn(session: SessionRow, turnId: string | undefined) {
+  async function endTurn(session: SessionRow, turnId: string | undefined, stoppedByUser = false) {
     await writes.get(session.id)
+    // Before the chat is idle, so nothing is sent into a limit meanwhile.
+    if (turnId !== undefined && !stoppedByUser) {
+      const limit = usageLimitOf(log.read(session.id), turnId)
+      if (limit) await setUsageLimit(session.id, { ...limit, autoResume: false })
+    }
     const workspace = db.reads.getWorkspace(session.workspaceId)
     const started = turnId === undefined ? undefined : startCheckpoints.get(turnId)
     if (turnId !== undefined && started && workspace) {
@@ -385,7 +402,7 @@ export function createSessionService({
             // A turn the user stopped is no news to them.
             const stoppedByUser = endedTurnId !== undefined && stopped.has(endedTurnId)
             abandonApprovals(session.id)
-            const ended = endTurn(session, endedTurnId)
+            const ended = endTurn(session, endedTurnId, stoppedByUser)
             ending.set(
               session.id,
               ended.catch(() => {}),
@@ -552,6 +569,28 @@ export function createSessionService({
     publish(sessionId, { kind: 'queue', paused })
   }
 
+  async function setUsageLimit(sessionId: string, limit: UsageLimit | null) {
+    await db.write('updateSession', { id: sessionId, usageLimit: limit })
+    publish(sessionId, { kind: 'usageLimit', limit })
+  }
+
+  /** A chat that won't be looked at (closed, or archived) doesn't carry on by itself. */
+  async function unschedule(sessionId: string) {
+    const limit = db.reads.getSession(sessionId)?.usageLimit
+    if (limit?.autoResume) await setUsageLimit(sessionId, { ...limit, autoResume: false })
+  }
+
+  /**
+   * Whether a message is held by the chat's usage limit. Once it has reset, with nothing
+   * waiting and nothing due to carry on by itself, a new message goes ahead.
+   */
+  function heldByLimit(session: SessionRow): boolean {
+    const limit = session.usageLimit
+    if (!limit) return false
+    if (limit.autoResume || limit.resetsAt === undefined || limit.resetsAt > Date.now()) return true
+    return pendingMessages(log.read(session.id)).length > 0
+  }
+
   /** A pause is about the messages waiting: it ends with the last of them. */
   async function unpauseEmptyQueue(sessionId: string) {
     if (!db.reads.getSession(sessionId)?.queuePaused) return
@@ -645,7 +684,9 @@ export function createSessionService({
     if (endedTurnId !== undefined && latestTurn.get(sessionId) !== endedTurnId) return false
     if (endedTurnId !== undefined && stopped.delete(endedTurnId)) return false
     const session = db.reads.getSession(sessionId)
-    if (!session || session.queuePaused || isBusy(session.status)) return false
+    if (!session || session.queuePaused || session.usageLimit || isBusy(session.status)) {
+      return false
+    }
     // A closed chat's queue waits for it to be opened again.
     if (session.closedAt !== null) return false
     if (db.reads.getWorkspace(session.workspaceId)?.state !== 'ready') return false
@@ -705,6 +746,7 @@ export function createSessionService({
         await db.write('deleteSession', { id: sessionId })
         return
       }
+      await unschedule(sessionId)
       await db.write('updateSession', { id: sessionId, closedAt: Date.now(), unread: false })
     },
 
@@ -772,6 +814,8 @@ export function createSessionService({
       },
       /** A queued message being sent now: its `sent` event shares the queued one's id. */
       queuedId?: string,
+      /** Carrying on after a usage limit: sent although the limit is still on the chat. */
+      { resume = false }: { resume?: boolean } = {},
     ): Promise<{ userMessageId: string; turnId?: string; state: 'sent' | 'queued' }> {
       // One at a time: fetching what a message mentions takes a while, and another sent
       // meanwhile must find this one's turn running.
@@ -786,9 +830,12 @@ export function createSessionService({
         }
         requireUnarchived(session.workspaceId)
         await reopenIfClosed(session)
-        // Still being set up: it waits for setup, like the workspace's first message.
+        // Still being set up: it waits for setup, like the workspace's first message. A usage
+        // limit holds it too, until the chat carries on.
         const setup = db.reads.getWorkspace(session.workspaceId)?.state
-        if (!queuedId && (setup === 'initializing' || setup === 'setting_up')) {
+        const waitsForSetup = setup === 'initializing' || setup === 'setting_up'
+        const limited = !resume && !isBusy(session.status) && heldByLimit(session)
+        if (!queuedId && (waitsForSetup || limited)) {
           const queued = await service.queue(sessionId, {
             message,
             model,
@@ -852,6 +899,8 @@ export function createSessionService({
         await ending.get(sessionId)
         // Starts the agent first: if it can't run, the message isn't stored.
         const runner = await runnerFor(session)
+        // A turn is starting, whoever asked for it: the limit no longer holds the chat.
+        if (db.reads.getSession(sessionId)?.usageLimit) await setUsageLimit(sessionId, null)
         const turnId = randomUUID()
         const userMessageId = queuedId ?? id ?? randomUUID()
         latestTurn.set(sessionId, turnId)
@@ -1056,6 +1105,11 @@ export function createSessionService({
           events: indexes.map((sessionIndex) => ({ sessionIndex, revertedAt })),
         })
         await setStatus(sessionId, 'idle')
+        // The turn a limit stopped may be gone.
+        const limit = db.reads.getSession(sessionId)?.usageLimit
+        if (limit && !log.turns(sessionId).some((turn) => turn.turnId === limit.turnId)) {
+          await setUsageLimit(sessionId, null)
+        }
         return {
           message: target.message,
           ...(target.attachments && { attachments: target.attachments }),
@@ -1137,6 +1191,95 @@ export function createSessionService({
       if (paused && pendingMessages(log.read(sessionId)).length === 0) return
       await setQueuePaused(sessionId, paused)
       if (!paused) await drain(sessionId)
+    },
+
+    /**
+     * Carries on the turn a usage limit stopped, as it was asked for (with `model` if given).
+     * Anything held then sends as usual.
+     */
+    async resumeAfterLimit(sessionId: string, { model }: { model?: string } = {}) {
+      const session = db.reads.getSession(sessionId)
+      if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
+      requireUnarchived(session.workspaceId)
+      const limit = session.usageLimit
+      if (!limit || resuming.has(sessionId)) return
+      if (isBusy(session.status)) {
+        throw new ProtocolError('invalid_input', 'The chat is already working.')
+      }
+      resuming.add(sessionId)
+      try {
+        const events = log.read(sessionId)
+        const stoppedTurn = events.find(
+          (e) => e.type === 'userMessage' && e.state === 'sent' && e.turnId === limit.turnId,
+        )
+        const asked = stoppedTurn?.type === 'userMessage' ? stoppedTurn : undefined
+        const planMode = asked?.planMode && !planApprovedIn(events, limit.turnId)
+        await service.send(
+          sessionId,
+          {
+            message: RESUME_MESSAGE,
+            model: model ?? asked?.model,
+            effort: asked?.effort,
+            // Still unplanned: an extension's request stays one, to be planned first.
+            ...(planMode && { planMode, senderExtension: asked.senderExtension }),
+          },
+          undefined,
+          { resume: true },
+        )
+      } finally {
+        resuming.delete(sessionId)
+      }
+    },
+
+    async scheduleLimitResume(sessionId: string, scheduled: boolean) {
+      const session = db.reads.getSession(sessionId)
+      if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
+      requireUnarchived(session.workspaceId)
+      const limit = session.usageLimit
+      if (!limit) throw new ProtocolError('invalid_input', 'The chat isn’t held by a usage limit.')
+      if (scheduled && limit.resetsAt === undefined) {
+        throw new ProtocolError('invalid_input', 'Claude didn’t say when this limit resets.')
+      }
+      await setUsageLimit(sessionId, { ...limit, autoResume: scheduled })
+    },
+
+    async dismissLimit(sessionId: string) {
+      const session = db.reads.getSession(sessionId)
+      if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
+      requireUnarchived(session.workspaceId)
+      if (!session.usageLimit) return
+      // What was held doesn't send by surprise: the user resumes the queue.
+      if (pendingMessages(log.read(sessionId)).length > 0) await setQueuePaused(sessionId, true)
+      await setUsageLimit(sessionId, null)
+    },
+
+    /** Carries on the chats asked to, whose usage limit has reset. */
+    async resumeDueLimits(now = Date.now()): Promise<void> {
+      for (const session of db.reads.sessionsWithUsageLimit()) {
+        const limit = session.usageLimit
+        if (!limit?.autoResume || limit.resetsAt === undefined) continue
+        if (limit.resetsAt + LIMIT_GRACE_MS > now || closing) continue
+        try {
+          await service.resumeAfterLimit(session.id)
+        } catch (error) {
+          console.error(`[sessions] couldn’t carry on ${session.id} after its limit:`, error)
+          // Left for the user, rather than tried over and over.
+          await unschedule(session.id)
+        }
+      }
+    },
+
+    /**
+     * Watches for limits resetting. By the clock on an interval, not one long timer, which
+     * wouldn't count time the Mac was asleep.
+     */
+    watchUsageLimits(): void {
+      limitTimer ??= setInterval(() => {
+        void service
+          .resumeDueLimits()
+          .catch((error) => console.error('[sessions] usage limits:', error))
+      }, LIMIT_CHECK_MS)
+      limitTimer.unref?.()
     },
 
     /** Holds a queued message while it's edited; releasing it sends it if nothing runs. */
@@ -1246,6 +1389,7 @@ export function createSessionService({
       listener({ kind: 'status', status: session.status })
       listener({ kind: 'approvals', pending: pendingApprovals(sessionId) })
       listener({ kind: 'queue', paused: session.queuePaused })
+      listener({ kind: 'usageLimit', limit: session.usageLimit })
       // What the subscriber already holds may have been reverted since.
       const reverted = log
         .read(sessionId, { includeReverted: true })
@@ -1319,6 +1463,7 @@ export function createSessionService({
         await dropRunner(session.id)
         const status = db.reads.getSession(session.id)?.status
         if (status && isBusy(status)) await setStatus(session.id, 'idle')
+        await unschedule(session.id)
       }
     },
 
@@ -1348,6 +1493,7 @@ export function createSessionService({
     /** Ends every harness process (the backend is stopping). */
     async closeAll(): Promise<void> {
       closing = true
+      clearInterval(limitTimer)
       for (const runner of runners.values()) (await runner.catch(() => undefined))?.close()
       runners.clear()
     },
