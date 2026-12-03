@@ -1,6 +1,6 @@
 # @batonstand/jira
 
-Jira for [Batonstand](../../README.md), Cloud or Data Center: your board in the app, and tickets
+Jira for [Batonstand](https://github.com/jonathan-fielding/batonstand#readme), Cloud or Data Center: your board in the app, and tickets
 for Claude to work on.
 
 ## Set up
