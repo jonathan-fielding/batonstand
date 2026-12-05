@@ -44,6 +44,8 @@ ${sourceUsers('.zshrc')}
 
 __oc_mark() { builtin printf '\\e]633;Batonstand;%s\\a' "$1" }
 __oc_preexec() {
+  # The GitHub token may have changed since the shell started.
+  if [[ -f \${BATONSTAND_GITHUB_REFRESH-} ]]; then source $BATONSTAND_GITHUB_REFRESH; fi
   __oc_running=1
   local command=\${1[1,500]}
   __oc_mark "Start;$__oc_nonce;\${command//[[:cntrl:]]/ }"
