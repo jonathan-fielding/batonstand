@@ -245,6 +245,7 @@ export {
 export { Checkout, MAX_PROJECT_REPOS, MIN_PROJECT_REPOS, ProjectName } from './projects.ts'
 export {
   awaitsExtensionPlan,
+  EXPAND_TOOL_CALLS_SETTING,
   FOLLOW_UP_MODES,
   FOLLOW_UP_SETTING,
   type FollowUpMode,

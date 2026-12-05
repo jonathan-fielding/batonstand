@@ -77,6 +77,7 @@ export const COMMAND_SHORTCUTS = {
   'archive-workspace': command('Workspace', 'Archive workspace', 'Shift+Cmd+A'),
 
   'focus-chat': command('Chat', 'Focus the message box', 'Cmd+L'),
+  'find-in-chat': command('Chat', 'Find in chat', 'Cmd+F'),
   'add-attachment': command('Chat', 'Add attachment', 'Cmd+U'),
   'model-picker': command('Chat', 'Choose model and effort', 'Cmd+/'),
   'cycle-effort': command('Chat', 'Next effort level', 'Shift+Cmd+/'),
@@ -120,6 +121,9 @@ export const FIXED_SHORTCUTS: readonly CommandShortcut[] = [
   command('Chat', 'Approve plan', 'Shift+Cmd+Return'),
   command('Chat', 'Send an answer or plan feedback', 'Cmd+Return'),
   command('Chat', 'Expand all tool calls', 'Ctrl+O'),
+  command('Chat', 'Older match, in find', 'Return'),
+  command('Chat', 'Newer match, in find', 'Shift+Return'),
+  command('Chat', 'Older match again, in find', 'Cmd+G'),
 
   command('Code review', 'Next file in the changes', 'Down'),
   command('Code review', 'Previous file in the changes', 'Up'),

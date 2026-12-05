@@ -1,5 +1,6 @@
-import { readPlanFeedback, SESSION_TOOLS_SERVER } from '@batonstand/protocol'
+import { claudeModelLabel, readPlanFeedback, SESSION_TOOLS_SERVER } from '@batonstand/protocol'
 import {
+  Bot,
   CircleCheck,
   CircleDashed,
   CircleDot,
@@ -9,6 +10,8 @@ import {
   FilePlus,
   FileText,
   FolderSearch,
+  ListChecks,
+  ListPlus,
   ListTodo,
   type LucideIcon,
   MessageCircleQuestion,
@@ -30,12 +33,17 @@ import {
 import { languageForPath } from './highlight.ts'
 import { Markdown } from './Markdown.tsx'
 import type { ToolCall } from './model.ts'
+import { plainMarkdown } from './plain-markdown.ts'
 
 /** How a tool card shows a call. No `body` means it doesn't expand. */
 export interface ToolView {
   icon: LucideIcon
   label: string
   detail?: ReactNode
+  /** The detail's words, for find in chat. */
+  detailText?: string
+  /** The body's words, for find in chat. */
+  text?: () => string
   /** Keep the detail visible while expanded (Read's file chip). */
   detailAlways?: boolean
   body?: () => ReactNode
@@ -120,6 +128,9 @@ function bash(call: ToolCall): ToolView {
     icon: SquareTerminal,
     label: str(call.input.description) ?? 'Bash',
     detail: command && <span className="font-mono">{command}</span>,
+    detailText: command,
+    text: () =>
+      `> ${command}\n${call.result && !call.result.isError ? text.replace(/^/gm, '> ') : ''}`,
     body: () => (
       <>
         <CodeBlock code={`> ${command}`} language="bash" />
@@ -159,6 +170,8 @@ function read(call: ToolCall): ToolView {
     icon: FileText,
     label,
     detail: path && <FileChip path={path} />,
+    detailText: basename(path),
+    text: () => content ?? call.result?.text ?? '',
     detailAlways: true,
     body:
       image || !call.result || call.result.isError
@@ -192,17 +205,20 @@ function grep(call: ToolCall): ToolView {
     content?.split('\n').filter(Boolean) ??
     (filenames.length ? filenames : call.result?.text.split('\n').filter(Boolean)) ??
     []
+  const found =
+    call.result && !call.result.isError
+      ? plural(
+          matches ?? lines.length,
+          mode === 'files_with_matches' ? 'file' : 'match',
+          mode === 'files_with_matches' ? 'files' : 'matches',
+        )
+      : undefined
   return {
     icon: Search,
     label: `Search for '${pattern}'${path ? ` in ${path}` : ''}${glob ? ` (include: ${glob})` : ''}`,
-    detail:
-      call.result && !call.result.isError
-        ? plural(
-            matches ?? lines.length,
-            mode === 'files_with_matches' ? 'file' : 'match',
-            mode === 'files_with_matches' ? 'files' : 'matches',
-          )
-        : undefined,
+    detail: found,
+    detailText: found,
+    text: () => lines.join('\n'),
     body:
       call.result && !call.result.isError && lines.length
         ? () => (
@@ -241,6 +257,8 @@ function glob(call: ToolCall): ToolView {
     icon: FolderSearch,
     label: 'Glob',
     detail: str(call.input.pattern) && <span className="font-mono">{str(call.input.pattern)}</span>,
+    detailText: str(call.input.pattern),
+    text: () => files.join('\n'),
     body:
       call.result && !call.result.isError
         ? () => (
@@ -263,6 +281,8 @@ function edit(call: ToolCall): ToolView {
   return {
     icon: FilePen,
     label: 'Edit',
+    detailText: basename(path),
+    text: () => hunks.flatMap((hunk) => hunk.lines.map((line) => line.slice(1))).join('\n'),
     detail: path && (
       <span className="flex items-center gap-2">
         <FileChip path={path} />
@@ -281,6 +301,8 @@ function write(call: ToolCall): ToolView {
     icon: FilePlus,
     label: `Write ${plural(lineCount(content), 'line')}`,
     detail: path && <FileChip path={path} />,
+    detailText: basename(path),
+    text: () => content,
     body: () =>
       long ? (
         <ShowMore>
@@ -343,36 +365,198 @@ export function todoChange(call: ToolCall): { label: string; detail: string; tod
 
 const TODO_ICONS = { completed: CircleCheck, in_progress: CircleDot, pending: CircleDashed }
 
+function Checklist({ todos }: { todos: readonly Todo[] }) {
+  return (
+    <ul className="space-y-1 font-sans text-sm">
+      {todos.map((todo, n) => {
+        const Icon = TODO_ICONS[todo.status] ?? CircleDashed
+        return (
+          <li
+            // biome-ignore lint/suspicious/noArrayIndexKey: todos may repeat
+            key={n}
+            data-status={todo.status}
+            className={`flex items-start gap-2 ${todo.status === 'completed' ? 'line-through opacity-60' : ''}`}
+          >
+            <Icon
+              aria-label={todo.status.replace('_', ' ')}
+              className={`mt-0.5 size-4 shrink-0 ${todo.status === 'in_progress' ? 'text-accent' : 'text-fg-muted'}`}
+            />
+            <span>{todo.content}</span>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
 function todos(call: ToolCall): ToolView {
   const change = todoChange(call)
   return {
     icon: ListTodo,
     label: change.label,
     detail: change.detail,
+    detailText: change.detail,
+    text: () => change.todos.map((todo) => todo.content).join('\n'),
     body: () =>
       change.todos.length === 0 ? (
         <p className="text-fg-muted">No todos</p>
       ) : (
-        <ul className="space-y-1 font-sans text-sm">
-          {change.todos.map((todo, n) => {
-            const Icon = TODO_ICONS[todo.status] ?? CircleDashed
-            return (
-              <li
-                // biome-ignore lint/suspicious/noArrayIndexKey: todos may repeat
-                key={n}
-                data-status={todo.status}
-                className={`flex items-start gap-2 ${todo.status === 'completed' ? 'line-through opacity-60' : ''}`}
-              >
-                <Icon
-                  aria-label={todo.status.replace('_', ' ')}
-                  className={`mt-0.5 size-4 shrink-0 ${todo.status === 'in_progress' ? 'text-accent' : 'text-fg-muted'}`}
-                />
-                <span>{todo.content}</span>
-              </li>
-            )
-          })}
-        </ul>
+        <Checklist todos={change.todos} />
       ),
+  }
+}
+
+/** Rows of a name and its value, for a task's details. */
+function Facts({ facts }: { facts: readonly [name: string, value: string][] }) {
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 font-sans text-sm">
+      {facts.map(([name, value]) => (
+        <div key={name} className="contents">
+          <dt className="text-fg-muted">{name}</dt>
+          <dd className="whitespace-pre-wrap">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+const factsText = (facts: readonly [string, string][]) =>
+  facts.map(([name, value]) => `${name}\n${value}`).join('\n')
+
+function taskCard(
+  view: { icon: LucideIcon; label: string; detail?: string },
+  facts: [string, string][],
+): ToolView {
+  return {
+    ...view,
+    detailText: view.detail,
+    text: () => factsText(facts),
+    body: facts.length ? () => <Facts facts={facts} /> : undefined,
+  }
+}
+
+const words = (status: string) => status.replaceAll('_', ' ')
+const taskIds = (value: unknown) =>
+  Array.isArray(value) && value.length ? value.map((id) => `#${id}`).join(', ') : undefined
+const given = (facts: [string, string | undefined][]) =>
+  facts.filter((fact): fact is [string, string] => Boolean(fact[1]))
+
+function taskCreate(call: ToolCall): ToolView {
+  const task = rec(rec(call.result?.structured).task)
+  const subject = str(task.subject) ?? str(call.input.subject) ?? ''
+  return taskCard(
+    { icon: ListPlus, label: call.result ? 'Task created' : 'Creating task', detail: subject },
+    given([
+      ['Subject', subject],
+      ['Description', str(task.description) ?? str(call.input.description)],
+      ['Task ID', str(task.id)],
+    ]),
+  )
+}
+
+function taskGet(call: ToolCall): ToolView {
+  const result = rec(call.result?.structured)
+  const task = rec(result.task)
+  const subject = str(task.subject) ?? call.taskSubject ?? `Task #${call.input.taskId}`
+  return taskCard(
+    { icon: ListTodo, label: 'Task details', detail: subject },
+    !call.result
+      ? []
+      : result.task === null
+        ? [['Task', 'Not found']]
+        : given([
+            ['Subject', str(task.subject)],
+            ['Status', str(task.status) && words(String(task.status))],
+            ['Description', str(task.description)],
+            ['Blocked by', taskIds(task.blockedBy)],
+            ['Blocks', taskIds(task.blocks)],
+          ]),
+  )
+}
+
+/** TaskUpdate: what changed, in the label. */
+function taskUpdate(call: ToolCall): ToolView {
+  const { status, addBlocks, addBlockedBy, subject: renamed, taskId } = call.input
+  const refused = rec(call.result?.structured).success === false
+  const blockedBy = taskIds(addBlockedBy)
+  const blocks = taskIds(addBlocks)
+  const label = refused
+    ? 'Task not updated'
+    : status === 'in_progress'
+      ? 'Task started'
+      : status === 'completed'
+        ? 'Task completed'
+        : status === 'deleted'
+          ? 'Task deleted'
+          : status === 'pending'
+            ? 'Task reset to pending'
+            : blockedBy || blocks
+              ? 'Task dependency added'
+              : 'Task updated'
+  const subject = str(renamed) ?? call.taskSubject
+  const detail = blockedBy
+    ? `Blocked by task ${blockedBy}`
+    : blocks
+      ? `Now blocks task ${blocks}`
+      : (subject ?? `Task #${taskId}`)
+  return taskCard(
+    { icon: status === 'completed' ? CircleCheck : CircleDot, label, detail },
+    given([
+      ['Task ID', String(taskId ?? '')],
+      ['Subject', subject],
+      ['Status', str(status) && words(String(status))],
+      ['Description', str(call.input.description)],
+      ['Blocked by', blockedBy],
+      ['Blocks', blocks],
+      ['Problem', refused ? str(rec(call.result?.structured).error) : undefined],
+    ]),
+  )
+}
+
+function taskList(call: ToolCall): ToolView {
+  const listed = rec(call.result?.structured).tasks
+  const tasks: Todo[] = (Array.isArray(listed) ? listed : []).flatMap((each) => {
+    const task = rec(each)
+    const subject = str(task.subject)
+    return subject
+      ? [{ content: subject, status: (str(task.status) ?? 'pending') as Todo['status'] }]
+      : []
+  })
+  const count = (status: Todo['status']) => tasks.filter((t) => t.status === status).length
+  const active = tasks.find((t) => t.status === 'in_progress')
+  const detail = !call.result
+    ? undefined
+    : (active?.content ?? `${count('completed')}/${tasks.length} completed`)
+  const totals = `${count('pending')} pending, ${count('in_progress')} in progress, ${count('completed')} completed`
+  return {
+    icon: ListChecks,
+    label: active ? 'Task in progress' : 'Task list',
+    detail,
+    detailText: detail,
+    text: () => [totals, ...tasks.map((t) => t.content)].join('\n'),
+    body: call.result
+      ? () => (
+          <div className="space-y-2 font-sans text-sm">
+            <p className="text-fg-muted">{totals}</p>
+            <Checklist todos={tasks} />
+          </div>
+        )
+      : undefined,
+  }
+}
+
+/** A sub-agent's card; the transcript draws its body, which holds a transcript of its own. */
+function agent(call: ToolCall): ToolView {
+  const type = str(call.input.subagent_type)
+  const model = call.agent?.model
+  const name = type && type !== 'general-purpose' ? type : 'Agent'
+  const description = str(call.input.description) ?? ''
+  return {
+    icon: Bot,
+    label: model ? `${name} • ${claudeModelLabel(model)}` : name,
+    detail: description,
+    detailText: description,
+    detailAlways: true,
   }
 }
 
@@ -474,6 +658,14 @@ export function generic(call: ToolCall): ToolView {
     icon: mcp ? Plug : Wrench,
     label,
     detail: detail && <span className="font-mono">{detail}</span>,
+    detailText: detail,
+    text: () =>
+      [
+        mcp ? `Tool: ${call.name}` : '',
+        'Input:',
+        JSON.stringify(call.input, null, 2),
+        call.result && !call.result.isError ? `Output:\n${call.result.text}` : '',
+      ].join('\n'),
     body: () => (
       <div className="max-h-96 space-y-2 overflow-y-auto">
         {mcp && <p>Tool: {call.name}</p>}
@@ -510,7 +702,7 @@ export function generic(call: ToolCall): ToolView {
 
 const BADGE = 'shrink-0 rounded-full px-2 py-0.5 text-xs'
 
-function CopyButton({ text, label }: { text: string; label: string }) {
+export function CopyButton({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState(false)
   return (
     <button
@@ -552,6 +744,7 @@ function exitPlanMode(call: ToolCall): ToolView {
     defaultOpen: true,
     ownsError: true,
     status,
+    text: () => `${plainMarkdown(plan)}\n${feedback ?? ''}`,
     body: () => (
       <div className="flex flex-col gap-2">
         <div className="flex justify-end">
@@ -612,6 +805,11 @@ function askUserQuestion(call: ToolCall): ToolView {
     ownsError: true,
     status,
     detail: questions[0]?.question,
+    detailText: questions[0]?.question,
+    text: () =>
+      answered
+        ? questions.map((q) => `${q.question}\n${answers[q.question] ?? ''}`).join('\n')
+        : '',
     body: answered
       ? () => (
           <dl className="flex flex-col gap-2 text-sm">
@@ -639,6 +837,12 @@ const VIEWS: Record<string, (call: ToolCall) => ToolView> = {
   Write: write,
   TodoWrite: todos,
   TodoRead: todos,
+  TaskCreate: taskCreate,
+  TaskGet: taskGet,
+  TaskUpdate: taskUpdate,
+  TaskList: taskList,
+  Agent: agent,
+  Task: agent,
 }
 
 /** The card for a call: the tool's own, or the generic one (also when the tool's own fails). */

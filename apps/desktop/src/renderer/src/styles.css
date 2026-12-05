@@ -59,6 +59,20 @@ html:has([data-separator="active"]) webview {
   color: var(--baton-accent);
 }
 
+/* Find in chat: every match, the one it's on, and the part of the chat holding that one. */
+::highlight(baton-find) {
+  background: color-mix(in srgb, var(--baton-warning) 30%, transparent);
+}
+::highlight(baton-find-current) {
+  background: var(--baton-accent);
+  color: var(--baton-on-accent);
+}
+[data-find-current] {
+  border-radius: 0.25rem;
+  outline: 1px solid var(--baton-accent);
+  outline-offset: 2px;
+}
+
 /* The diff view: a drag that starts on one side selects that side only. */
 .baton-diff[data-selecting="left"] [data-side="right"],
 .baton-diff[data-selecting="right"] [data-side="left"] {

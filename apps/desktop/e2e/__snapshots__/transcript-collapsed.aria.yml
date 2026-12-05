@@ -56,34 +56,7 @@
         - heading "You said" [level=2]
         - text: Add a comment to sub, write some notes and check the tests.
       - listitem:
-        - button "Todo list created 3 todos"
-      - listitem:
-        - 'button "Search for ''function'' in src (include: *.ts) 2 matches"'
-      - listitem:
-        - button "Glob **/*.test.ts"
-      - listitem:
-        - button "Read 3 lines math.ts"
-      - listitem:
-        - button "Todo completed 1. Find the functions"
-      - listitem:
-        - button "Edit math.ts +1 −0"
-      - listitem:
-        - button "Edit README.md +1 −1"
-      - listitem:
-        - button "Write 4 lines NOTES.md"
-      - listitem:
-        - button "Write 122 lines CHANGELOG.md"
-      - listitem:
-        - button "Run the tests pnpm test"
-      - listitem:
-        - button "Bash Failed cat missing.txt"
-        - alert: "Exit code 1 cat: missing.txt: No such file or directory"
-      - listitem:
-        - button "Todo list completed 3/3 completed"
-      - listitem:
-        - button "websearch vitest coverage thresholds"
-      - listitem:
-        - 'button "List issues {\"owner\":\"example\",\"repo\":\"demo\",\"state\":\"open\"}"'
+        - button "14 tool calls 1 tool call failed"
       - listitem:
         - text: "Claude:"
         - paragraph:
@@ -101,11 +74,7 @@
         - heading "You said" [level=2]
         - text: Read the config.
       - listitem:
-        - text: Read Failed config.json
-        - alert: File does not exist.
-      - listitem: Read image logo.png
-      - listitem:
-        - button "Wait for the server sleep 600"
+        - button "3 tool calls 1 tool call failed"
       - listitem: Conversation compacted
       - listitem:
         - alert: The turn was interrupted because the backend restarted.
@@ -195,3 +164,31 @@
         - list:
           - listitem: Add a test for the greeting.
       - listitem: User input Awaiting response Which greeting should the file contain?
+  - region "Sub-agents, tasks and a running turn":
+    - heading "Sub-agents, tasks and a running turn" [level=2]
+    - list "Messages":
+      - listitem:
+        - heading "You said" [level=2]
+        - text: How long are the notes? Keep track as you go.
+      - listitem:
+        - button "5 tool calls, 1 subagent"
+      - listitem:
+        - text: "Claude:"
+        - paragraph: The notes are two lines long.
+      - listitem:
+        - paragraph:
+          - text: 9.4s ·
+          - time: 09:30
+      - listitem:
+        - heading "You said" [level=2]
+        - text: Look over the tests as well.
+      - listitem:
+        - button "reviewer Working 1 tool call Review the tests":
+          - text: reviewer
+          - img "Working"
+          - text: 1 tool call Review the tests
+        - paragraph: Bash · ls test
+      - listitem:
+        - button "2 tool calls"
+      - listitem:
+        - button "Bash pnpm test"

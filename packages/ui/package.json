@@ -9,6 +9,7 @@
     "./theme": "./src/theme.ts",
     "./transcript": "./src/transcript/index.ts",
     "./transcript/fixtures": "./src/transcript/fixtures.ts",
+    "./transcript/grouping": "./src/transcript/grouping.ts",
     "./transcript/model": "./src/transcript/model.ts",
     "./composer": "./src/composer/index.ts",
     "./terminal": "./src/terminal/index.ts",

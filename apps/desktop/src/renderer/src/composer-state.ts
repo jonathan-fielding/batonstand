@@ -116,15 +116,17 @@ export const useDraftReloads = create<{
     })),
 }))
 
-/** The menu asking for the message box, or its model picker, once it's on screen. */
+/** The menu asking for the message box, its model picker or find, once the chat is on screen. */
 export const useComposerRequests = create<{
   focus: boolean
   picker: boolean
-  ask(what: 'focus' | 'picker'): void
-  done(what: 'focus' | 'picker'): void
+  find: boolean
+  ask(what: 'focus' | 'picker' | 'find'): void
+  done(what: 'focus' | 'picker' | 'find'): void
 }>()((set) => ({
   focus: false,
   picker: false,
+  find: false,
   ask: (what) => set({ [what]: true }),
   done: (what) => set({ [what]: false }),
 }))

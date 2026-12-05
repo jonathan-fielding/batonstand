@@ -15,7 +15,28 @@ export interface ToolCall {
   name: string
   input: Record<string, unknown>
   result?: ToolResult
+  /** For `TaskGet` and `TaskUpdate`: the subject of the task they name, as known by then. */
+  taskSubject?: string
+  /** Set for a call that started a sub-agent. */
+  agent?: AgentRun
 }
+
+/** A sub-agent's work, as far as Claude Code has told of it. */
+export interface AgentRun {
+  /** What it said and did, in order. */
+  items: TranscriptItem[]
+  status: 'working' | 'completed' | 'failed' | 'stopped'
+  /** It runs while the chat carries on. */
+  background?: boolean
+  /** Its report, once it has one. */
+  report?: string
+  model?: string
+  toolUses?: number
+  durationMs?: number
+}
+
+/** The tools that start a sub-agent. */
+export const isAgentTool = (name: string) => name === 'Agent' || name === 'Task'
 
 export interface ToolResult {
   /** The result as text (the model's view). */
@@ -98,6 +119,10 @@ interface Payload {
   result?: unknown
   duration_ms?: number
   error?: unknown
+  tool_use_id?: string
+  status?: string
+  summary?: string
+  usage?: unknown
 }
 
 /**
@@ -197,10 +222,46 @@ export function publishedArtifact(
 
 const PUBLISH_ARTIFACT = `mcp__${SESSION_TOOLS_SERVER}__PublishArtifact`
 
+const number = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isFinite(value) ? value : undefined
+
+/** Claude Code's note ahead of a sub-agent's report. */
+const TOOLS_USED_NOTE = /^<tools-used-before-summary>[\s\S]*?<\/tools-used-before-summary>\s*/
+
+/** What a sub-agent's call result says of its run. */
+function agentResult(call: ToolCall, run: AgentRun): void {
+  const result = call.result
+  if (!result) return
+  const structured = isRecord(result.structured) ? result.structured : {}
+  if (typeof structured.resolvedModel === 'string') run.model = structured.resolvedModel
+  // Launched into the background: this result only says so, and the report comes later.
+  if (structured.status === 'async_launched') {
+    run.background = true
+    return
+  }
+  run.status = result.stopped ? 'stopped' : result.isError ? 'failed' : 'completed'
+  run.toolUses = number(structured.totalToolUseCount) ?? run.toolUses
+  run.durationMs = number(structured.totalDurationMs) ?? run.durationMs
+  if (run.status !== 'completed') return
+  const text = Array.isArray(structured.content) ? resultText(structured.content) : result.text
+  run.report = text.replace(TOOLS_USED_NOTE, '').trim() || undefined
+}
+
+/** A background sub-agent's end, which comes as a message of its own. */
+function agentEnded(run: AgentRun, payload: Payload): void {
+  if (payload.status !== 'completed' && payload.status !== 'failed' && payload.status !== 'stopped')
+    return
+  run.status = payload.status
+  const usage = isRecord(payload.usage) ? payload.usage : {}
+  run.toolUses = number(usage.tool_uses) ?? run.toolUses
+  run.durationMs = number(usage.duration_ms) ?? run.durationMs
+  if (run.background && payload.summary) run.report = payload.summary
+}
+
 /**
  * The transcript's items from a session's events, in order. Tool results attach to their call
- * rather than showing on their own. Sub-agent messages (`parent_tool_use_id`) are left out until
- * agent cards exist; reverted events are skipped.
+ * rather than showing on their own, and a sub-agent's messages (`parent_tool_use_id`) to the
+ * call that started it. Reverted events are skipped.
  */
 /** Claude Code's plan files, written in plan mode. */
 const PLAN_FILE = /\/\.claude\/plans\/[^/]+\.md$/
@@ -221,10 +282,27 @@ function planFileAfter(plan: string, call: ToolCall): string {
   return plan
 }
 
+/** Notes the subjects of the tasks a call created or reported. */
+function rememberTasks(tasks: Map<string, string>, call: ToolCall): void {
+  if (!call.name.startsWith('Task') || !isRecord(call.result?.structured)) return
+  const { task, tasks: list } = call.result.structured
+  for (const each of Array.isArray(list) ? list : [task]) {
+    if (isRecord(each) && typeof each.id === 'string' && typeof each.subject === 'string') {
+      tasks.set(each.id, each.subject)
+    }
+  }
+  const subject = call.input.subject
+  if (call.name === 'TaskUpdate' && typeof subject === 'string') {
+    tasks.set(String(call.input.taskId), subject)
+  }
+}
+
 export function buildTranscript(events: readonly StoredSessionEvent[]): TranscriptItem[] {
   const items: TranscriptItem[] = []
   const usage = sessionUsage(events).turns
   const calls = new Map<string, ToolCall>()
+  /** Task ids to their subjects, from the calls that named them. */
+  const tasks = new Map<string, string>()
   /** The current turn was stopped: its failed result isn't an error worth showing. */
   let stopped = false
   /** The current turn's failure was already explained (an API error): skip its failed result. */
@@ -298,7 +376,11 @@ export function buildTranscript(events: readonly StoredSessionEvent[]): Transcri
     }
     if (event.type !== 'agent' || !isRecord(event.rawPayload)) continue
     const payload = event.rawPayload as Payload
-    if (payload.parent_tool_use_id) continue
+    const parent = payload.parent_tool_use_id
+    // A sub-agent's messages go in its card; one whose call isn't here is left out.
+    const run = parent ? calls.get(parent)?.agent : undefined
+    if (parent && !run) continue
+    const into = run?.items ?? items
 
     if (payload.type === 'assistant') {
       // A failed API call (no login, bad key, billing…): one explained error instead of its text.
@@ -307,21 +389,21 @@ export function buildTranscript(events: readonly StoredSessionEvent[]): Transcri
           .map((b) => (b.type === 'text' ? (b.text ?? '') : ''))
           .join('\n')
           .trim()
-        items.push({
+        into.push({
           kind: 'error',
           key: `e${index}`,
           index,
           text: apiErrorText(payload.error, said),
         })
-        explained = true
+        if (!run) explained = true
         continue
       }
       blocks(payload.message?.content).forEach((block, n) => {
         const key = `a${index}.${n}`
         if (block.type === 'text' && block.text?.trim()) {
-          items.push({ kind: 'text', key, index, text: block.text })
+          into.push({ kind: 'text', key, index, text: block.text })
         } else if (block.type === 'thinking' && block.thinking?.trim()) {
-          items.push({ kind: 'thinking', key, index, text: block.thinking })
+          into.push({ kind: 'thinking', key, index, text: block.thinking })
         } else if (block.type === 'tool_use' && block.id && block.name) {
           const call: ToolCall = {
             id: block.id,
@@ -332,8 +414,20 @@ export function buildTranscript(events: readonly StoredSessionEvent[]): Transcri
           if (call.name === 'ExitPlanMode' && !call.input.plan && planFile) {
             call.input = { ...call.input, plan: planFile }
           }
+          if (isAgentTool(call.name)) {
+            call.agent = {
+              items: [],
+              status: 'working',
+              ...(call.input.run_in_background === true && { background: true }),
+              ...(typeof call.input.model === 'string' && { model: call.input.model }),
+            }
+          }
+          if (call.name === 'TaskGet' || call.name === 'TaskUpdate') {
+            const subject = tasks.get(String(call.input.taskId))
+            if (subject) call.taskSubject = subject
+          }
           calls.set(block.id, call)
-          items.push({ kind: 'tool', key: block.id, index, call })
+          into.push({ kind: 'tool', key: block.id, index, call })
         }
       })
     } else if (payload.type === 'user') {
@@ -351,15 +445,26 @@ export function buildTranscript(events: readonly StoredSessionEvent[]): Transcri
           structured: results.length === 1 ? payload.tool_use_result : undefined,
           images: resultImages(block.content),
         }
+        if (call.agent) agentResult(call, call.agent)
+        rememberTasks(tasks, call)
       }
       const note = blocks(payload.message?.content).some(
         (b) => b.type === 'text' && b.text?.startsWith(INTERRUPTED_NOTE),
       )
-      if (note && !stopped) {
+      if (note && !stopped && !run) {
         stopped = true
         items.push({ kind: 'stopped', key: `s${index}`, index })
       }
+    } else if (payload.type === 'system' && payload.subtype === 'task_notification') {
+      const agent = payload.tool_use_id ? calls.get(payload.tool_use_id)?.agent : undefined
+      if (agent) agentEnded(agent, payload)
+    } else if (run) {
+      // Nothing else of a sub-agent's shows: its result ends its task, not the turn.
     } else if (payload.type === 'result') {
+      // A turn can't end while it waits on a sub-agent: one with no result was cut off.
+      for (const { agent, result } of calls.values()) {
+        if (agent?.status === 'working' && !agent.background && !result) agent.status = 'stopped'
+      }
       if (payload.is_error && !stopped && !explained)
         items.push({ kind: 'error', key: `e${index}`, index, text: failureText(payload) })
       if (event.turnId && clearing.has(event.turnId)) continue

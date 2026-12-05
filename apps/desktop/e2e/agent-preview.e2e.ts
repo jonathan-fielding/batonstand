@@ -303,6 +303,11 @@ describe('an agent using the preview', () => {
     expect(await page.getByRole('tab', { name: 'Sign up' }).getAttribute('aria-selected')).toBe(
       'false',
     )
+    // The turn is over, so its work is folded away.
+    await page.getByTestId('turn-summary').getByRole('button').first().click()
+    for (const group of await page.getByTestId('tool-group').all()) {
+      await group.getByRole('button').first().click()
+    }
     await page.getByRole('button', { name: /^Take a screenshot/ }).click()
     await page.getByRole('img', { name: 'What the tool saw' }).waitFor()
     await page.getByRole('img', { name: 'What the tool saw' }).scrollIntoViewIfNeeded()

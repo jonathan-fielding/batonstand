@@ -243,6 +243,9 @@ export function WorkspaceView({ workspace, repos }: { workspace: Workspace; repo
       else if (chats.active && !archived) closeChat(chats.active)
       // Nothing left to close: the window.
       else window.close()
+    } else if (name === 'find-in-chat') {
+      setTab('chat')
+      useComposerRequests.getState().ask('find')
     } else if (archived) return
     else if (name === 'open-localhost') void openDefaultPreview(workspace, repo)
     else if (name === 'focus-chat' || name === 'model-picker') {

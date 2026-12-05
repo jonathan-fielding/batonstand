@@ -79,6 +79,10 @@ function followNewest(element: HTMLElement) {
       following = true
       stick()
     },
+    /** Stops following, ahead of scrolling to somewhere in particular. */
+    release() {
+      following = false
+    },
     stop() {
       observer.disconnect()
       cancelAnimationFrame(settling)
@@ -88,7 +92,10 @@ function followNewest(element: HTMLElement) {
   }
 }
 
-/** `ref` goes on the scrolling element; `toEnd` returns to the newest, as sending does. */
+/**
+ * `ref` goes on the scrolling element; `toEnd` returns to the newest, as sending does, and
+ * `release` leaves it, as going to a match does.
+ */
 export function useFollowNewest() {
   const follower = useRef<ReturnType<typeof followNewest>>(null)
   const ref = useCallback((element: HTMLElement | null) => {
@@ -98,5 +105,6 @@ export function useFollowNewest() {
     return follow.stop
   }, [])
   const toEnd = useCallback(() => follower.current?.toEnd(), [])
-  return { ref, toEnd }
+  const release = useCallback(() => follower.current?.release(), [])
+  return { ref, toEnd, release }
 }

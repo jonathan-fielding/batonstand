@@ -29,10 +29,42 @@ function builder() {
   }
   const agent = (rawPayload: Record<string, unknown>) =>
     push({ type: 'agent', rawPayload, turnId: `t${turn}`, userMessageId: `m${turn}` })
+  /** The call whose sub-agent is speaking, if one is. */
+  let parent: string | null = null
   const assistant = (...content: Record<string, unknown>[]) =>
-    agent({ type: 'assistant', message: { role: 'assistant', content }, parent_tool_use_id: null })
+    agent({
+      type: 'assistant',
+      message: { role: 'assistant', content },
+      parent_tool_use_id: parent,
+    })
   return {
     events,
+    /** A system message of the harness's, such as a background task's end. */
+    system: (subtype: string, payload: Record<string, unknown>) =>
+      agent({ type: 'system', subtype, ...payload }),
+    /** A call that starts a sub-agent, what it then does, and its result. */
+    subagent(
+      input: Record<string, unknown>,
+      does: () => void,
+      result?: { text: string; structured?: unknown },
+    ) {
+      const id = `toolu_${String(++tool).padStart(4, '0')}`
+      assistant({ type: 'tool_use', id, name: 'Agent', input })
+      parent = id
+      does()
+      parent = null
+      if (!result) return id
+      agent({
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [{ type: 'tool_result', tool_use_id: id, content: result.text }],
+        },
+        parent_tool_use_id: null,
+        tool_use_result: result.structured,
+      })
+      return id
+    },
     user(message: string) {
       turn++
       push({ type: 'userMessage', id: `m${turn}`, message, state: 'sent', turnId: `t${turn}` })
@@ -69,7 +101,7 @@ function builder() {
             },
           ],
         },
-        parent_tool_use_id: null,
+        parent_tool_use_id: parent,
         tool_use_result:
           result.structured ?? (result.isError ? `Error: ${result.text}` : undefined),
       })
@@ -426,6 +458,83 @@ function notSignedIn(): TranscriptFixture {
   return { id: 'not-signed-in', title: 'Claude Code isn’t signed in', events: s.events }
 }
 
+function agentsAndTasks(): TranscriptFixture {
+  const s = builder()
+  s.user('How long are the notes? Keep track as you go.')
+  s.tool(
+    'TaskCreate',
+    { subject: 'Count the lines', description: 'Have an agent read notes.txt.' },
+    {
+      text: 'Task #1 created successfully: Count the lines',
+      structured: { task: { id: '1', subject: 'Count the lines' } },
+    },
+  )
+  s.tool(
+    'TaskCreate',
+    { subject: 'Report back', description: 'Say how long they are.' },
+    {
+      text: 'Task #2 created successfully: Report back',
+      structured: { task: { id: '2', subject: 'Report back' } },
+    },
+  )
+  s.tool(
+    'TaskUpdate',
+    { taskId: '1', status: 'in_progress' },
+    { text: 'Updated task #1 status', structured: { success: true, taskId: '1' } },
+  )
+  s.subagent(
+    {
+      description: 'Count lines',
+      subagent_type: 'general-purpose',
+      prompt: 'Read notes.txt and reply with the number of lines.',
+    },
+    () => {
+      s.text('Reading notes.txt now.')
+      s.tool('Read', { file_path: '/workspace/notes.txt' }, { text: '1\talpha\n2\tbeta' })
+    },
+    {
+      text: 'notes.txt has **2 lines**.',
+      structured: {
+        status: 'completed',
+        content: [{ type: 'text', text: 'notes.txt has **2 lines**.' }],
+        resolvedModel: 'claude-haiku-5-5',
+        totalToolUseCount: 1,
+        totalDurationMs: 2200,
+      },
+    },
+  )
+  s.tool(
+    'TaskUpdate',
+    { taskId: '1', status: 'completed' },
+    { text: 'Updated task #1 status', structured: { success: true, taskId: '1' } },
+  )
+  s.tool(
+    'TaskList',
+    {},
+    {
+      text: '#1 [completed] Count the lines\n#2 [pending] Report back',
+      structured: {
+        tasks: [
+          { id: '1', subject: 'Count the lines', status: 'completed', blockedBy: [] },
+          { id: '2', subject: 'Report back', status: 'pending', blockedBy: [] },
+        ],
+      },
+    },
+  )
+  s.text('The notes are two lines long.')
+  s.result(9400)
+  s.user('Look over the tests as well.')
+  s.subagent(
+    { description: 'Review the tests', subagent_type: 'reviewer', run_in_background: true },
+    () => s.tool('Bash', { command: 'ls test' }, { text: 'math.test.ts' }),
+    { text: 'Async agent launched.', structured: { status: 'async_launched' } },
+  )
+  s.tool('Bash', { command: 'git status' }, { text: 'clean' })
+  s.tool('Bash', { command: 'git log -1' }, { text: 'f10a996' })
+  s.tool('Bash', { command: 'pnpm test' })
+  return { id: 'agents-and-tasks', title: 'Sub-agents, tasks and a running turn', events: s.events }
+}
+
 export const TRANSCRIPT_FIXTURES: TranscriptFixture[] = [
   conversation(),
   everyCard(),
@@ -433,4 +542,5 @@ export const TRANSCRIPT_FIXTURES: TranscriptFixture[] = [
   stopped(),
   notSignedIn(),
   plansAndQuestions(),
+  agentsAndTasks(),
 ]

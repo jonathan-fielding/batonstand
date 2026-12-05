@@ -47,7 +47,7 @@ async function screenshot(name: string) {
 
 describe('transcript gallery', () => {
   it('renders every fixture, collapsed, matching the snapshot', async () => {
-    expect(await page.locator('section[data-fixture]').count()).toBe(6)
+    expect(await page.locator('section[data-fixture]').count()).toBe(7)
     expect(await page.locator('[data-testid="diff"]').count()).toBe(0)
     await expect(await main().ariaSnapshot()).toMatchFileSnapshot(
       '__snapshots__/transcript-collapsed.aria.yml',
@@ -64,7 +64,14 @@ describe('transcript gallery', () => {
     await page.getByLabel('Dark').uncheck()
   })
 
-  it('opens and closes one card, remembering it per tool call', async () => {
+  it('folds a finished turn, and opens one card, remembering it per tool call', async () => {
+    const turn = page.locator('[data-fixture="every-card"]')
+    expect(await turn.locator('[data-tool="Edit"]').count()).toBe(0)
+    await turn.getByTestId('turn-summary').getByRole('button').first().click()
+    // Its tool calls are in groups of their own inside.
+    for (const group of await turn.getByTestId('tool-group').all()) {
+      await group.getByRole('button').first().click()
+    }
     const edit = card('Edit')
     await edit.getByRole('button').first().click()
     expect(await edit.getByTestId('diff').locator('[data-change="added"]').textContent()).toContain(
