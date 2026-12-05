@@ -4,7 +4,9 @@ import {
   type ApprovalRequest,
   type ApprovalResponse,
   abandonedResponse,
+  type ChatChoice,
   CLAUDE_DEFAULT_MODEL_SETTING,
+  chatChoice,
   clearsConversation,
   displayMessage,
   type EffortLevel,
@@ -17,6 +19,9 @@ import {
   GENERAL_PROMPT_SETTING,
   leadingCommand,
   type MessageAttachment,
+  NEW_CHAT_EFFORT_SETTING,
+  NEW_CHAT_MODEL_SETTING,
+  newChatChoice,
   ProtocolError,
   pendingMessages,
   planApprovedIn,
@@ -789,6 +794,20 @@ export function createSessionService({
           ...(model && { model }),
         }),
       )
+    },
+
+    /**
+     * What to send a chat's first message with when whoever sends it names nothing: a pull
+     * request action, an agent or an extension. Empty once something has been said.
+     */
+    openingChoice(sessionId: string): ChatChoice {
+      const events = log.read(sessionId)
+      if (events.some((e) => e.type === 'userMessage')) return {}
+      const forNew = newChatChoice(
+        db.reads.getSetting(NEW_CHAT_MODEL_SETTING)?.value,
+        db.reads.getSetting(NEW_CHAT_EFFORT_SETTING)?.value,
+      )
+      return chatChoice(events, db.reads.getSession(sessionId)?.model, forNew)
     },
 
     /**

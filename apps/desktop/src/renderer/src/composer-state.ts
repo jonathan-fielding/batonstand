@@ -4,15 +4,13 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
 /**
- * Composer drafts and model choices, per session. A workspace without a session
+ * Composer drafts and the model choices the user made, per session. A workspace without a session
  * yet keys them as `workspace:<id>` until its first message creates one. Kept in local storage,
  * so they survive a restart.
  */
 interface ComposerState {
   drafts: Record<string, string>
   choices: Record<string, ModelChoice>
-  /** The last choice made anywhere: new chats start with it. */
-  lastChoice: ModelChoice
   /** Files attached to each next message, already saved in the workspace. */
   files: Record<string, FileAttachment[]>
   addFile: (key: string, file: FileAttachment) => void
@@ -25,10 +23,13 @@ interface ComposerState {
   detachReviews: (threadIds: readonly string[]) => void
   setDraft: (key: string, text: string) => void
   setChoice: (key: string, choice: ModelChoice) => void
-  /** Turns plan mode on or off for a chat, leaving what new chats start with. */
-  setPlanMode: (key: string, planMode: boolean) => void
-  /** Moves a key's choice to the session its first message created; the draft was sent. */
-  promote: (from: string, sessionId: string) => void
+  /** Forgets a key's choice: it starts again from what new chats start with. */
+  clearChoice: (key: string) => void
+  /**
+   * A message went from `from` to a session (which it may have created): the chat keeps the
+   * choice made for it, or else what the message was sent with.
+   */
+  promote: (from: string, sessionId: string, sent?: ModelChoice) => void
 }
 
 export const useComposerState = create<ComposerState>()(
@@ -36,7 +37,6 @@ export const useComposerState = create<ComposerState>()(
     (set) => ({
       drafts: {},
       choices: {},
-      lastChoice: {},
       files: {},
       addFile: (key, file) =>
         set((state) => ({
@@ -72,32 +72,41 @@ export const useComposerState = create<ComposerState>()(
           else delete drafts[key]
           return { drafts }
         }),
-      // New chats start with the last model and effort, but never in plan mode.
       setChoice: (key, choice) =>
-        set((state) => ({
-          choices: { ...state.choices, [key]: choice },
-          lastChoice: { model: choice.model, effort: choice.effort },
-        })),
-      setPlanMode: (key, planMode) =>
-        set((state) => ({
-          choices: { ...state.choices, [key]: { ...state.choices[key], planMode } },
-        })),
-      promote: (from, sessionId) =>
+        set((state) => ({ choices: { ...state.choices, [key]: choice } })),
+      clearChoice: (key) =>
         set((state) => {
-          if (from === sessionId) return state
-          const { [from]: choice, ...choices } = state.choices
+          const { [key]: _, ...choices } = state.choices
+          return { choices }
+        }),
+      promote: (from, sessionId, sent) =>
+        set((state) => {
+          const { [from]: chosen, ...choices } = state.choices
+          const kept = chosen ?? state.choices[sessionId] ?? sent
+          const mine = kept ? { ...choices, [sessionId]: kept } : choices
+          if (from === sessionId) return { choices: mine }
           const { [from]: _draft, ...drafts } = state.drafts
           const { [from]: waiting, ...reviews } = state.reviews
           const { [from]: attached, ...files } = state.files
           return {
             files: attached ? { ...files, [sessionId]: attached } : files,
-            choices: choice ? { ...choices, [sessionId]: choice } : choices,
+            choices: mine,
             drafts,
             reviews: waiting ? { ...reviews, [sessionId]: waiting } : reviews,
           }
         }),
     }),
-    { name: 'batonstand.composer', version: 1 },
+    {
+      name: 'batonstand.composer',
+      version: 2,
+      // Version 1 carried the last pick into new chats, and the New workspace dialog kept its
+      // own: both now start from Settings.
+      migrate: (stored) => {
+        const { lastChoice: _, ...state } = stored as ComposerState & { lastChoice?: unknown }
+        const { 'new-workspace': _dialog, ...choices } = state.choices ?? {}
+        return { ...state, choices }
+      },
+    },
   ),
 )
 

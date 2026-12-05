@@ -15,15 +15,15 @@ import { FileChip } from './AttachmentChips.tsx'
 import { useMentionTemplates } from './artifacts.ts'
 import { useAttach, useAttachRequest } from './attachments.ts'
 import { CreateFromPicker, type PickedSource } from './CreateFromPicker.tsx'
+import { composerKey } from './chats.ts'
 import { useComposerState } from './composer-state.ts'
 import { useMentionSearch } from './extensions.ts'
 import { useSelection } from './selection.ts'
-import { useDefaultModel } from './settings.ts'
+import { useDefaultModel, useNewChatChoice } from './settings.ts'
 import { openMcpSettings, useSlashCommands } from './slash-commands.ts'
 
 /** The composer draft and model choice of the New workspace dialog. */
 const DRAFT_KEY = 'new-workspace'
-const NO_CHOICE: ModelChoice = {}
 const NO_FILES: FileAttachment[] = []
 /** What's sent when files go on their own. */
 const LOOK_AT_FILES = 'Please look at the attached files.'
@@ -100,10 +100,10 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
 
   const defaultModel = useDefaultModel()
   const slashCommands = useSlashCommands()
-  const choice = useComposerState(
-    (state) => state.choices[DRAFT_KEY] ?? state.lastChoice ?? NO_CHOICE,
-  )
-  const { setDraft, setChoice, removeFiles } = useComposerState.getState()
+  const forNew = useNewChatChoice()
+  const picked = useComposerState((state) => state.choices[DRAFT_KEY])
+  const choice: ModelChoice = picked ?? forNew
+  const { setDraft, setChoice, clearChoice, removeFiles } = useComposerState.getState()
   const files = useComposerState((state) => state.files[DRAFT_KEY]) ?? NO_FILES
   const attach = useAttach(null, DRAFT_KEY)
   // ⌘U, from the menu.
@@ -293,9 +293,9 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
               targetBranch,
               message,
             })
-            // The new chat carries on with what was chosen here; the dialog forgets plan mode.
-            if (sessionId) setChoice(sessionId, choice)
-            setChoice(DRAFT_KEY, { ...choice, planMode: false })
+            // The new chat carries on with what was chosen here; the next one starts afresh.
+            setChoice(sessionId ?? composerKey(workspace.id, undefined), choice)
+            clearChoice(DRAFT_KEY)
             if (targetBranch) memory.remember(repoId, targetBranch)
             setDraft(DRAFT_KEY, '')
             setFrom(undefined)

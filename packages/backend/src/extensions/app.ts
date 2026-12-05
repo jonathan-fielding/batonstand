@@ -167,9 +167,11 @@ export function createExtensionApp({
         title: firstSession.title,
       })
       // Sent once the workspace is set up, like the New workspace dialog's first message.
+      const opening = sessions.openingChoice(session.id)
       await sessions.queue(session.id, {
         message: firstSession.message,
-        model: firstSession.model,
+        ...opening,
+        model: firstSession.model ?? opening.model,
         planMode: planning(),
         senderExtension: sender,
       })
@@ -197,7 +199,7 @@ export function createExtensionApp({
       if (input.message !== undefined) {
         await sessions.send(session.id, {
           message: input.message,
-          model: input.model,
+          ...sessions.openingChoice(session.id),
           planMode: planning(),
           senderExtension: sender,
         })
@@ -211,6 +213,7 @@ export function createExtensionApp({
       mayTouch(sender, session.workspaceId)
       const planMode = planning()
       await sessions.send(sessionId, {
+        ...sessions.openingChoice(sessionId),
         message,
         // Steered, it would join a turn that may not be planning: it waits for its own.
         mode: planMode ? 'queue' : mode,

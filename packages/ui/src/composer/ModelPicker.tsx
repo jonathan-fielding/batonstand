@@ -18,7 +18,7 @@ export interface ModelChoice {
 }
 
 /** Effort levels as they're said. */
-const EFFORT_LABELS: Record<EffortLevel, string> = {
+export const EFFORT_LABELS: Record<EffortLevel, string> = {
   low: 'Low',
   medium: 'Medium',
   high: 'High',
