@@ -32,6 +32,7 @@ import { FOLLOW_UP_MODES } from './queue.ts'
 import { reviewCommands } from './review.ts'
 import { MAX_ACTIONS, RunAction, RunMode, Script } from './scripts.ts'
 import { Session, SessionStreamItem } from './session-events.ts'
+import { slashCommands } from './slash-commands.ts'
 import { SpotlightStatus, spotlightCommands } from './spotlight.ts'
 import { TerminalOutput, TerminalSize, TerminalTab } from './terminals.ts'
 import { themeCommands } from './themes.ts'
@@ -645,6 +646,8 @@ export const commands = {
   'attachments.prune': defineCommand(attachmentCommands.prune),
   /** A workspace's files and folders, for `@` mentions: tracked and untracked, not ignored. */
   'files.search': defineCommand(attachmentCommands.search),
+  /** The `/` commands the agent harness has there, asked of it each time. */
+  'agent.commands': defineCommand(slashCommands.list),
   'files.grep': defineCommand(fileCommands.grep),
   'artifacts.list': defineCommand(artifactCommands.list),
   'artifacts.get': defineCommand(artifactCommands.get),

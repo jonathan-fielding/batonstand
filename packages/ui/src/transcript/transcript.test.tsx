@@ -52,6 +52,45 @@ describe('buildTranscript', () => {
     expect(running?.kind === 'tool' && running.call.result).toBeUndefined()
   })
 
+  it('marks a /clear, and puts away what came before it', () => {
+    const before = fixture('conversation').events
+    const at = before.length + 100
+    const events = [
+      ...before,
+      {
+        type: 'userMessage',
+        eventId: 'clear',
+        id: 'clear',
+        message: '/clear',
+        state: 'sent',
+        turnId: 'clearing',
+        sessionIndex: at,
+        receivedAt: 0,
+        revertedAt: null,
+      },
+      {
+        type: 'agent',
+        eventId: 'cleared',
+        turnId: 'clearing',
+        rawPayload: { type: 'result', subtype: 'success', is_error: false, result: '' },
+        sessionIndex: at + 1,
+        receivedAt: 0,
+        revertedAt: null,
+      },
+    ] as StoredSessionEvent[]
+    expect(buildTranscript(events).map((i) => i.kind)).toEqual([
+      'user',
+      'thinking',
+      'tool',
+      'text',
+      'turnEnd',
+      'cleared',
+    ])
+    const markup = renderToStaticMarkup(<Transcript events={events} />)
+    expect(markup).toContain('Show earlier messages')
+    expect(markup).not.toContain('data-testid="user-message"')
+  })
+
   it('skips reverted events, sub-agent messages and queued messages until they’re sent', () => {
     const events = fixture('conversation').events.map((e, n) =>
       n === 1 ? { ...e, revertedAt: 1 } : e,

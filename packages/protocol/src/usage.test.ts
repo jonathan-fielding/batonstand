@@ -71,6 +71,20 @@ describe('sessionUsage', () => {
     expect(usage.context).toEqual({ tokens: 2150, window: 1_000_000 })
   })
 
+  it('doesn’t know the context after a /clear until the next answer', () => {
+    const cleared = {
+      type: 'userMessage',
+      state: 'sent',
+      message: '/clear',
+      sessionIndex: 2,
+      revertedAt: null,
+    } as StoredSessionEvent
+    const before = [answer(0, 1000), result(1, 0.5), cleared]
+    expect(sessionUsage(before).context).toBeUndefined()
+    expect(sessionUsage(before).costUsd).toBe(0.5)
+    expect(sessionUsage([...before, answer(3, 200)]).context?.tokens).toBe(350)
+  })
+
   it('doesn’t know the context after compaction until the next answer', () => {
     const compacted = agent(2, { type: 'system', subtype: 'compact_boundary' })
     expect(sessionUsage([answer(0, 1000), result(1, 0.1), compacted]).context).toBeUndefined()

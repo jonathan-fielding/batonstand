@@ -4,11 +4,14 @@ import { describe, expect, it } from 'vitest'
 import { fixtureDir } from '../git/test-repos.ts'
 import {
   type EnrichIo,
-  enrichMessage,
+  enrichMessage as enrich,
   fileIo,
   formatSize,
   type WorkspaceContext,
 } from './enrich.ts'
+
+/** The text alone: none of these messages runs a command. */
+const enrichMessage = async (...args: Parameters<typeof enrich>) => (await enrich(...args)).prompt
 
 const workspace: WorkspaceContext = {
   directory: '/work/demo/oak',
@@ -176,5 +179,35 @@ Use British spelling.
     expect(formatSize(1536)).toBe('1.5 KB')
     expect(formatSize(5 * 1024 ** 3)).toBe('5.0 GB')
     expect(formatSize(undefined)).toBe('unknown size')
+  })
+})
+
+describe('a message that runs a command', () => {
+  it('starts with the command, with what it’s told kept apart', async () => {
+    const { io } = fakeIo()
+    const { prompt, context } = await enrich(
+      {
+        message: '/review-notes @⟦app.ts⟧(src/app.ts)',
+        first: true,
+        workspace,
+        preferences: 'Be brief.',
+      },
+      io,
+    )
+    expect(prompt).toBe('/review-notes src/app.ts')
+    expect(context).toContain('Your workspace is /work/demo/oak')
+    expect(context).toContain('- src/app.ts')
+    expect(context).toMatch(/<user-preferences>\nBe brief\.\n<\/user-preferences>$/)
+  })
+
+  it('has nothing else when there’s nothing to tell it', async () => {
+    expect(await enrich({ message: '/compact', first: false, workspace })).toEqual({
+      prompt: '/compact',
+    })
+  })
+
+  it('isn’t a path', async () => {
+    const message = '/usr/bin is missing'
+    expect(await enrich({ message, first: false, workspace })).toEqual({ prompt: message })
   })
 })

@@ -11,6 +11,7 @@ import {
   type RecordedTurn,
   type RemoteMcpServer,
   recordedQuery,
+  slashCommands,
   toolServer,
 } from '@batonstand/agent-claude'
 import type { Logger } from '@batonstand/logger'
@@ -21,6 +22,7 @@ import {
   SESSION_TOOLS_SERVER,
 } from '@batonstand/protocol'
 import { type ArtifactToolHandlers, artifactServerTools } from '../artifacts/tools.ts'
+import type { Database } from '../db/index.ts'
 import type { OfferedTools } from '../extensions/manager.ts'
 import type { GitHubProcessEnv } from '../github/process-env.ts'
 import { type Browser, browserServerTools } from '../preview/tools.ts'
@@ -36,6 +38,9 @@ import {
 import type { GenerateText } from './naming.ts'
 import type { RunnerFactory } from './service.ts'
 import { type SessionToolHandlers, sessionServerTools } from './session-tools.ts'
+
+type WorkspaceRow = NonNullable<ReturnType<Database['reads']['getWorkspace']>>
+type RepoRow = NonNullable<ReturnType<Database['reads']['getRepo']>>
 
 /**
  * The Claude Code to run: the path chosen in Settings → Advanced, when there is one, else the
@@ -174,6 +179,49 @@ export function claudeDefaultModel({
     }
     if (!executablePath) return undefined
     return defaultModel({ cwd: homedir(), env, executablePath })
+  }
+}
+
+/**
+ * Asks Claude Code, started as a chat there would be, for its `/` commands. A repository
+ * without a workspace is asked about in its own checkout; a project, which has none, in the
+ * home folder.
+ */
+export function claudeCommandLister({
+  agentLog,
+  secrets,
+  query,
+  testRecording,
+  claudeExecutable,
+  environment,
+  userMcpServers,
+}: RunnerFactoryOptions) {
+  return async ({ repo, workspace }: { repo: RepoRow; workspace?: WorkspaceRow }) => {
+    const env: Record<string, string> = {
+      ...(await loginShellEnv()),
+      ...environment?.(repo.id),
+      ...(workspace && workspaceEnv(repo, workspace)),
+    }
+    await addApiKey(env, secrets, agentLog)
+    const fake = query ?? (testRecording && recordedQuery([], { loop: true }).fake)
+    const executablePath = fake ? undefined : locateClaude(env, claudeExecutable?.())
+    if (!fake && !executablePath) {
+      throw new ProtocolError('agent_unavailable', CLAUDE_NOT_INSTALLED)
+    }
+    // A workspace still being set up has no folder to ask in yet.
+    const cwd =
+      workspace?.state === 'ready'
+        ? workspace.directoryPath
+        : repo.kind === 'project'
+          ? homedir()
+          : repo.rootPath
+    return slashCommands({
+      cwd,
+      env,
+      executablePath,
+      servers: await userMcpServers?.(repo.id),
+      query: fake,
+    })
   }
 }
 

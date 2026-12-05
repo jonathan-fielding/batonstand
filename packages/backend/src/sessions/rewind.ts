@@ -1,4 +1,4 @@
-import { fileRevert, type StoredSessionEvent } from '@batonstand/protocol'
+import { fileRevert, type StoredSessionEvent, sinceCleared } from '@batonstand/protocol'
 
 /** Where the agent's own conversation carries on from; empty to start a new one. */
 export interface ResumePoint {
@@ -51,8 +51,10 @@ export function rewoundResume(events: readonly StoredSessionEvent[]): ResumePoin
     return Array.isArray(errors) && errors.some((x) => String(x).includes(NOT_FOUND))
   })
   if (lost) return {}
-  const last = events
-    .filter((e) => e.revertedAt === null && e.sessionIndex < reverted.sessionIndex)
+  // Nothing from before a `/clear` is carried on from.
+  const last = sinceCleared(
+    events.filter((e) => e.revertedAt === null && e.sessionIndex < reverted.sessionIndex),
+  )
     .map(conversationEntry)
     .findLast((entry) => entry !== undefined)
   return last ? { sessionId: last.sessionId, at: last.uuid } : {}

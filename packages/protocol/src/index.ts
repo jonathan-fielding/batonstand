@@ -312,6 +312,13 @@ export {
   shortcutFromKeys,
   shortcutProblem,
 } from './shortcuts.ts'
+export {
+  clearsConversation,
+  leadingCommand,
+  SlashCommand,
+  sinceCleared,
+  slashCommands,
+} from './slash-commands.ts'
 export { SpotlightLine, SpotlightStatus, spotlightCommands } from './spotlight.ts'
 export { type BodyPart, bodyParts } from './suggestions.ts'
 export { MAX_TERMINALS, TerminalOutput, TerminalSize, TerminalTab } from './terminals.ts'

@@ -1,6 +1,6 @@
 import { type FileAttachment, messageParts, type StoredSessionEvent } from '@batonstand/protocol'
 import { AppWindow, Brain, ChevronDown, ChevronRight, GitFork, History } from 'lucide-react'
-import { Component, memo, type ReactNode, useMemo, useRef } from 'react'
+import { Component, memo, type ReactNode, useCallback, useMemo, useRef, useState } from 'react'
 import { ChangedFiles } from './ChangedFiles.tsx'
 import { useCardOpen } from './expanded.ts'
 import { Markdown } from './Markdown.tsx'
@@ -221,7 +221,9 @@ function Item({
   renderImage,
   renderArtifact,
   onOpenArtifact,
-}: { item: TranscriptItem; formatTime: (ms: number) => string } & TranscriptActions) {
+  earlierShown,
+  onToggleEarlier,
+}: RowProps) {
   switch (item.kind) {
     case 'user':
       return (
@@ -301,6 +303,24 @@ function Item({
           <span className="h-px flex-1 bg-border" />
         </div>
       )
+    case 'cleared':
+      return (
+        <div data-testid="cleared" className="flex items-center gap-2 text-xs text-fg-muted">
+          <span className="h-px flex-1 bg-border" />
+          Chat cleared
+          {onToggleEarlier && (
+            <button
+              type="button"
+              aria-expanded={earlierShown}
+              onClick={() => onToggleEarlier(item.key)}
+              className="rounded border border-border px-1.5 hover:text-fg"
+            >
+              {earlierShown ? 'Hide earlier messages' : 'Show earlier messages'}
+            </button>
+          )}
+          <span className="h-px flex-1 bg-border" />
+        </div>
+      )
     case 'changes':
       return (
         <ChangedFiles
@@ -357,7 +377,13 @@ function Item({
   }
 }
 
-type RowProps = { item: TranscriptItem; formatTime: (ms: number) => string } & TranscriptActions
+type RowProps = {
+  item: TranscriptItem
+  formatTime: (ms: number) => string
+  /** On a `/clear` with messages before it: whether they show, and the way to change that. */
+  earlierShown?: boolean
+  onToggleEarlier?: (key: string) => void
+} & TranscriptActions
 
 /**
  * One item in its place. Drawn again only when it says something else: a long chat gains a
@@ -427,10 +453,26 @@ const localTime = (ms: number) => defaultTime.format(ms)
 export function Transcript({ events, formatTime = localTime, ...actions }: TranscriptProps) {
   const items = useMemo(() => buildTranscript(events), [events])
   const stable = useStableActions(actions)
+  /** The last `/clear`: what's before it is put away until asked for. */
+  const cleared = items.findLastIndex((item) => item.kind === 'cleared')
+  const [earlier, setEarlier] = useState<string>()
+  const showEarlier = cleared !== -1 && earlier === items[cleared]?.key
+  const toggleEarlier = useCallback(
+    (key: string) => setEarlier((shown) => (shown === key ? undefined : key)),
+    [],
+  )
   return (
     <ol aria-label="Messages" className="flex flex-col gap-1">
-      {items.map((item) => (
-        <Row key={item.key} item={item} formatTime={formatTime} {...stable} />
+      {items.slice(showEarlier ? 0 : Math.max(cleared, 0)).map((item) => (
+        <Row
+          key={item.key}
+          item={item}
+          formatTime={formatTime}
+          {...stable}
+          // Offered at the last `/clear`, when something came before it.
+          {...(item === items[cleared] &&
+            cleared > 0 && { earlierShown: showEarlier, onToggleEarlier: toggleEarlier })}
+        />
       ))}
     </ol>
   )

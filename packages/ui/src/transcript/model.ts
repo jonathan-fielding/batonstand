@@ -1,5 +1,6 @@
 import {
   type CheckpointFileChange,
+  clearsConversation,
   fileRevert,
   type MessageAttachment,
   SESSION_TOOLS_SERVER,
@@ -48,6 +49,8 @@ export type TranscriptItem =
   | { kind: 'tool'; key: string; index: number; call: ToolCall }
   | { kind: 'error'; key: string; index: number; text: string }
   | { kind: 'compact'; key: string; index: number }
+  /** A `/clear`: the agent has nothing from before it. */
+  | { kind: 'cleared'; key: string; index: number }
   | { kind: 'stopped'; key: string; index: number }
   /** The files a turn changed, from its end checkpoint. */
   | {
@@ -231,6 +234,8 @@ export function buildTranscript(events: readonly StoredSessionEvent[]): Transcri
   /** Each turn's end line, which its changed files go above. */
   const turnEnds = new Map<string, TranscriptItem>()
   const turnChanges = new Map<string, Extract<TranscriptItem, { kind: 'changes' }>>()
+  /** The turns that only cleared the conversation: they have nothing to show of their own. */
+  const clearing = new Set<string>()
   for (const event of events) {
     if (event.revertedAt !== null) continue
     const index = event.sessionIndex
@@ -252,6 +257,11 @@ export function buildTranscript(events: readonly StoredSessionEvent[]): Transcri
       }
       stopped = false
       explained = false
+      if (clearsConversation(event.message)) {
+        if (event.turnId) clearing.add(event.turnId)
+        items.push({ kind: 'cleared', key: `x${index}`, index })
+        continue
+      }
       items.push({
         kind: 'user',
         key: `u${index}`,
@@ -352,6 +362,7 @@ export function buildTranscript(events: readonly StoredSessionEvent[]): Transcri
     } else if (payload.type === 'result') {
       if (payload.is_error && !stopped && !explained)
         items.push({ kind: 'error', key: `e${index}`, index, text: failureText(payload) })
+      if (event.turnId && clearing.has(event.turnId)) continue
       const end: TranscriptItem = {
         kind: 'turnEnd',
         key: `r${index}`,

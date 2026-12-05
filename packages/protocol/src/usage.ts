@@ -1,4 +1,5 @@
 import type { StoredSessionEvent } from './session-events.ts'
+import { clearsConversation } from './slash-commands.ts'
 
 /**
  * Tokens, context and cost, derived from the harness messages in the session log (Claude Agent
@@ -88,7 +89,16 @@ export function sessionUsage(events: readonly StoredSessionEvent[]): SessionUsag
   let runningCost = 0
   let costUsd: number | undefined
   for (const event of events) {
-    if (event.type !== 'agent' || event.revertedAt !== null) continue
+    if (event.revertedAt !== null) continue
+    // Cleared, the agent holds none of it; the new size is known with the next answer.
+    if (
+      event.type === 'userMessage' &&
+      event.state === 'sent' &&
+      clearsConversation(event.message)
+    ) {
+      held = undefined
+    }
+    if (event.type !== 'agent') continue
     const payload = event.rawPayload as Payload | null
     // A sub-agent has a context of its own, and its cost is in the turn's total.
     if (!payload || typeof payload !== 'object' || payload.parent_tool_use_id) continue

@@ -11,7 +11,7 @@ import { createFileLister } from '../files/tree.ts'
 import { inspectRepository } from '../git/repository.ts'
 import { fixtureDir, initRepo, runGit } from '../git/test-repos.ts'
 import { createReviewService } from '../reviews/service.ts'
-import { enrichMessage } from '../sessions/enrich.ts'
+import { enrichMessage as enrich } from '../sessions/enrich.ts'
 import { createSessionLog, type SessionLog } from '../sessions/log.ts'
 import { nameAfterFirstMessage } from '../sessions/naming.ts'
 import { createSessionService } from '../sessions/service.ts'
@@ -19,6 +19,9 @@ import { createArchiver } from './archive.ts'
 import { checkoutsOf } from './checkouts.ts'
 import { checkoutFolders, createWorkspace, type WorkspacePaths } from './create.ts'
 import { createProject, updateProject } from './projects.ts'
+
+/** The text alone: none of these messages runs a command. */
+const enrichMessage = async (...args: Parameters<typeof enrich>) => (await enrich(...args)).prompt
 
 /** One workspace with a checkout of each of a project's repositories. */
 const dir = fixtureDir()

@@ -1,9 +1,11 @@
 import {
   awaitsExtensionPlan,
+  clearsConversation,
   EFFORT_LEVELS,
   type FileAttachment,
   FOLLOW_UP_SETTING,
   type FollowUpMode,
+  leadingCommand,
   pendingMessages,
   unwrap,
   type Workspace,
@@ -19,6 +21,7 @@ import { Chip, FileChip, SentImage } from './AttachmentChips.tsx'
 import { useArtifactsEnabled, useMentionTemplates } from './artifacts.ts'
 import { useAttach, useAttachRequest } from './attachments.ts'
 import { ChatAnnouncer } from './ChatAnnouncer.tsx'
+import { ClearChatDialog, type ClearChoice } from './ClearChatDialog.tsx'
 import { composerKey, useChats } from './chats.ts'
 import { useCommands } from './commands.ts'
 import { useComposerRequests, useComposerState, useDraftReloads } from './composer-state.ts'
@@ -38,6 +41,7 @@ import {
 } from './sessions.ts'
 import { useDefaultModel, useSetting } from './settings.ts'
 import { useShortcuts } from './shortcuts.ts'
+import { openMcpSettings, useSlashCommands } from './slash-commands.ts'
 import { isInitializing } from './workspace-logs.ts'
 
 /** A stable empty choice (a fresh object would re-render forever). */
@@ -54,12 +58,14 @@ export function ChatView({
   workspace,
   hasSetup,
   onFork,
+  onNewChat,
 }: {
   workspace: Workspace
   /** Whether a setup script runs for the workspace, so has a log to show. */
   hasSetup: boolean
   /** Starts a new chat from this one, up to a turn's end. */
   onFork: (sessionId: string, turnId?: string) => void
+  onNewChat: () => void
 }) {
   const { active: session, open } = useChats(workspace.id)
   useSessionStream(session?.id)
@@ -108,6 +114,15 @@ export function ChatView({
   const draftVersion = useDraftReloads((state) => state.versions[draftKey] ?? 0)
   const requests = useComposerRequests()
   const [pickerOpen, setPickerOpen] = useState(false)
+  /** A `/clear` waiting to be told what to do. */
+  const [askingToClear, setAskingToClear] = useState<(choice: ClearChoice) => void>()
+  const askToClear = () =>
+    new Promise<ClearChoice>((resolve) => {
+      setAskingToClear(() => (choice: ClearChoice) => {
+        setAskingToClear(undefined)
+        resolve(choice)
+      })
+    })
   // ⌘/, from the menu: perhaps asked while another tab showed.
   useEffect(() => {
     if (!requests.picker) return
@@ -118,6 +133,7 @@ export function ChatView({
   const artifactsOn = useArtifactsEnabled()
   const mentionTemplates = useMentionTemplates()
   const searchMentions = useMentionSearch(workspace.repoId)
+  const slashCommands = useSlashCommands()
   const newest = useFollowNewest()
   const shortcut = useShortcuts()
   // ⇧⌘/: round the effort levels, and back to Claude Code's own.
@@ -205,7 +221,8 @@ export function ChatView({
             <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-sm text-fg-muted">
               <p className="text-base text-fg">What should Claude work on?</p>
               <p>
-                Type <kbd>@</kbd> to mention a file. <kbd>⇧Tab</kbd> has Claude plan first.
+                Type <kbd>/</kbd> for commands, <kbd>@</kbd> to mention a file. <kbd>⇧Tab</kbd> has
+                Claude plan first.
               </p>
             </div>
           )}
@@ -341,6 +358,7 @@ export function ChatView({
           }}
         />
       )}
+      {askingToClear && <ClearChatDialog running={running} onChoose={askingToClear} />}
       {session && undoing && (
         <UndoFileDialog sessionId={session.id} {...undoing} onClose={() => setUndoing(null)} />
       )}
@@ -380,6 +398,7 @@ export function ChatView({
                   ).files
               : undefined
           }
+          listCommands={takesFiles ? slashCommands({ workspaceId: workspace.id }) : undefined}
           templates={takesFiles ? mentionTemplates : undefined}
           searchMentions={takesFiles ? searchMentions : undefined}
           onAttach={takesFiles ? () => void attach.pick() : undefined}
@@ -410,6 +429,28 @@ export function ChatView({
             )
           }
           onSubmit={async (message, { alternate }) => {
+            const command = leadingCommand(message)
+            // Claude Code's own screen for these is a terminal's: Settings has them here.
+            if (command === 'mcp') {
+              setDraft(draftKey, '')
+              openMcpSettings()
+              return true
+            }
+            if (clearsConversation(message)) {
+              // With nothing said, there's nothing to clear.
+              const said = feed.events.some((e) => e.type === 'userMessage')
+              const choice = said ? await askToClear() : undefined
+              if (choice === 'cancel') return false
+              if (choice !== 'clear') {
+                setDraft(draftKey, '')
+                if (choice === 'new') onNewChat()
+                return true
+              }
+            }
+            // What's attached stays for the message after a `/clear`, which would forget it.
+            const clearing = clearsConversation(message)
+            const sent = clearing ? NO_FILES : files
+            const commented = clearing ? NO_REVIEWS : reviews
             // What's sent is to be seen, wherever the chat was scrolled to.
             newest.toEnd()
             // While a turn runs, ↵ follows the setting and ⌘↵ does the other.
@@ -421,20 +462,20 @@ export function ChatView({
             try {
               const { sessionId } = await send.mutateAsync({
                 session,
-                message: message || (files.length > 0 ? LOOK_AT_FILES : ADDRESS_COMMENTS),
+                message: message || (sent.length > 0 ? LOOK_AT_FILES : ADDRESS_COMMENTS),
                 mode,
                 ...choice,
-                ...(files.length > 0 && { files: files.map((file) => file.path) }),
-                ...(reviews.length > 0 && { reviewThreadIds: reviews }),
+                ...(sent.length > 0 && { files: sent.map((file) => file.path) }),
+                ...(commented.length > 0 && { reviewThreadIds: commented }),
               })
               setDraft(draftKey, '')
               removeFiles(
                 draftKey,
-                files.map((file) => file.path),
+                sent.map((file) => file.path),
               )
-              detachReviews(reviews)
+              detachReviews(commented)
               promote(draftKey, sessionId)
-              if (reviews.length > 0) {
+              if (commented.length > 0) {
                 void queryClient.invalidateQueries({ queryKey: ['reviews', workspace.id] })
               }
               return true
