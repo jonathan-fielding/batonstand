@@ -720,6 +720,11 @@ export const commands = {
     input: z.object({ workspaceId: z.string(), ...TerminalSize.shape }),
     output: z.object({ terminal: TerminalTab }),
   }),
+  /** Opens a new terminal in a workspace and signs in to Claude Code there. */
+  'terminals.signIn': defineCommand({
+    input: z.object({ workspaceId: z.string(), ...TerminalSize.shape }),
+    output: z.object({ terminal: TerminalTab }),
+  }),
   /** Ends a terminal's shell and removes it, with its history. */
   'terminals.close': defineCommand({
     input: z.object({ id: z.string() }),
@@ -777,6 +782,14 @@ export const commands = {
    * send as usual. If the limit hasn't lifted, the chat is held again.
    */
   'sessions.resumeAfterLimit': defineCommand({
+    input: z.object({ sessionId: z.string(), model: z.string().min(1).max(100).optional() }),
+    output: z.object({}),
+  }),
+  /**
+   * Tries the turn a sign-in failure stopped again: the same message, or, if Claude had
+   * started on it, one asking it to carry on.
+   */
+  'sessions.retryAfterSignIn': defineCommand({
     input: z.object({ sessionId: z.string(), model: z.string().min(1).max(100).optional() }),
     output: z.object({}),
   }),

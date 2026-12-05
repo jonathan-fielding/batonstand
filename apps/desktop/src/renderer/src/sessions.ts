@@ -52,6 +52,15 @@ export function useInterrupt() {
   })
 }
 
+/** Tries again the turn Claude Code couldn't sign in for. */
+export function useRetryAfterSignIn() {
+  return useMutation<void, ProtocolError, CommandInput<'sessions.retryAfterSignIn'>>({
+    mutationFn: async (input) => {
+      unwrap(await window.api.invoke('sessions.retryAfterSignIn', input))
+    },
+  })
+}
+
 /** Rewinds a chat; the session stream shows what it reverted. */
 export function useRewind() {
   return useMutation<

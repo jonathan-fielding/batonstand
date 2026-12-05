@@ -73,6 +73,8 @@ export interface StartBackendOptions {
   changes?: Changes
   /** Terminals and their shells. */
   terminals?: TerminalService
+  /** What to type in a terminal to sign in to Claude Code. */
+  signInCommand?: () => Promise<string>
   spotlight?: SpotlightService
   /** The user's MCP servers. */
   mcp?: McpService
@@ -231,6 +233,7 @@ export function startBackend(transport: Transport, options: StartBackendOptions)
       sessions: options.sessions,
       changes: options.changes,
       terminals: options.terminals,
+      signInCommand: options.signInCommand,
       spotlight: options.spotlight,
       mcp: options.mcp,
       archiver: options.archiver,

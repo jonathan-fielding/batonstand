@@ -28,6 +28,7 @@ import {
   type SessionStreamItem,
   type SlashCommand,
   type StoredSessionEvent,
+  signInFailureOf,
   type UsageLimit,
   usageLimitOf,
 } from '@batonstand/protocol'
@@ -394,6 +395,10 @@ export function createSessionService({
       {
         onOutput: ({ rawPayload, turnId, userMessageId }) => {
           if (dropped.has(created)) return
+          // A runner that couldn't sign in starts again, to read the new login.
+          if ((rawPayload as { error?: unknown } | null)?.error === 'authentication_failed') {
+            stale.add(session.id)
+          }
           const uuid = (rawPayload as { uuid?: unknown } | null)?.uuid
           void append(session.id, [
             {
@@ -696,6 +701,8 @@ export function createSessionService({
     if (!session || session.queuePaused || session.usageLimit || isBusy(session.status)) {
       return false
     }
+    // What's queued would only fail too: it waits for a turn that gets through.
+    if (endedTurnId !== undefined && signInFailureOf(log.read(sessionId))) return false
     // A closed chat's queue waits for it to be opened again.
     if (session.closedAt !== null) return false
     if (db.reads.getWorkspace(session.workspaceId)?.state !== 'ready') return false
@@ -1245,6 +1252,43 @@ export function createSessionService({
           undefined,
           { resume: true },
         )
+      } finally {
+        resuming.delete(sessionId)
+      }
+    },
+
+    /**
+     * Tries the turn a sign-in failure stopped again, as it was asked (with `model` if
+     * given). If Claude had started on it, it's asked to carry on instead.
+     */
+    async retryAfterSignIn(sessionId: string, { model }: { model?: string } = {}) {
+      const session = db.reads.getSession(sessionId)
+      if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
+      requireUnarchived(session.workspaceId)
+      if (isBusy(session.status) || resuming.has(sessionId)) {
+        throw new ProtocolError('invalid_input', 'The chat is already working.')
+      }
+      const events = log.read(sessionId)
+      const failure = signInFailureOf(events)
+      if (!failure) return
+      const asked = events
+        .filter((e) => e.type === 'userMessage')
+        .find((e) => e.state === 'sent' && !e.steered && e.turnId === failure.turnId)
+      if (!asked) return
+      const planMode = asked.planMode && !planApprovedIn(events, failure.turnId)
+      resuming.add(sessionId)
+      try {
+        await service.send(sessionId, {
+          message: failure.worked ? RESUME_MESSAGE : asked.message,
+          model: model ?? asked.model,
+          effort: asked.effort,
+          ...(planMode && { planMode }),
+          ...((planMode || !failure.worked) && {
+            senderExtension: asked.senderExtension,
+            senderSessionId: asked.senderSessionId,
+          }),
+          ...(!failure.worked && { attachments: asked.attachments }),
+        })
       } finally {
         resuming.delete(sessionId)
       }

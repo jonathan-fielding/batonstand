@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from 'playwright-core'
@@ -105,8 +105,29 @@ describe('Claude sign-in, end to end in the packaged app', () => {
     await openChat('unsigned')
     await sendAndWait('Say hi')
     const alerts = await transcript().getByRole('alert').allTextContents()
-    expect(alerts).toEqual([
-      'Claude Code couldn’t sign in (Not logged in · Please run /login). To fix it, run `claude` in Terminal and sign in with /login, or add an Anthropic API key in Settings.',
-    ])
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0]).toContain('Claude Code couldn’t sign in.')
+    expect(alerts[0]).toContain('Not logged in · Please run /login')
+
+    // A stand-in for Claude Code, so signing in opens no real browser.
+    const claude = join(fixtures, 'claude')
+    writeFileSync(claude, '#!/bin/sh\necho "stand-in: $*"\n', { mode: 0o755 })
+    await page.evaluate(
+      (value) => window.api.invoke('settings.set', { key: 'claude.executable', value }),
+      claude,
+    )
+    const banner = page.getByTestId('sign-in')
+    await banner.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect
+      .poll(() => page.getByTestId('terminal').textContent(), { timeout: 20_000 })
+      .toContain('stand-in: auth login')
+
+    const ended = await transcript().getByTestId('turn-meta').count()
+    await banner.getByRole('button', { name: 'Try again' }).click()
+    await expect
+      .poll(() => transcript().getByTestId('turn-meta').count(), { timeout: 20_000 })
+      .toBe(ended + 1)
+    await banner.getByRole('button', { name: 'Use an API key' }).click()
+    await page.getByTestId('sign-in-mode').waitFor()
   })
 })

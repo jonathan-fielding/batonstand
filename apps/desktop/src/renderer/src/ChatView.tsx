@@ -8,11 +8,18 @@ import {
   type FollowUpMode,
   leadingCommand,
   pendingMessages,
+  signInFailureOf,
   unwrap,
   type Workspace,
 } from '@batonstand/protocol'
 import { useShellLayout } from '@batonstand/ui'
-import { Composer, type ModelChoice, QueueList, UsageLimitBanner } from '@batonstand/ui/composer'
+import {
+  Composer,
+  type ModelChoice,
+  QueueList,
+  SignInBanner,
+  UsageLimitBanner,
+} from '@batonstand/ui/composer'
 import {
   ApprovalCard,
   FindBar,
@@ -30,6 +37,7 @@ import { useAttach, useAttachRequest } from './attachments.ts'
 import { ChatAnnouncer } from './ChatAnnouncer.tsx'
 import { ClearChatDialog, type ClearChoice } from './ClearChatDialog.tsx'
 import { composerKey, useChats } from './chats.ts'
+import { openClaudeSettings, useClaudeSignIn } from './claude-sign-in.ts'
 import { useCommands } from './commands.ts'
 import { useComposerRequests, useComposerState, useDraftReloads } from './composer-state.ts'
 import { useCenterTabs, useDiffTurn } from './diffs.ts'
@@ -43,6 +51,7 @@ import {
   useInterrupt,
   useQueueActions,
   useResolveApproval,
+  useRetryAfterSignIn,
   useSendMessage,
   useUsageLimitActions,
 } from './sessions.ts'
@@ -106,6 +115,9 @@ export function ChatView({
   const queue = useMemo(() => pendingMessages(feed.events), [feed.events])
   const queueActions = useQueueActions()
   const limitActions = useUsageLimitActions()
+  const signInFailure = useMemo(() => signInFailureOf(feed.events), [feed.events])
+  const signIn = useClaudeSignIn(workspace.id)
+  const retry = useRetryAfterSignIn()
   const limitError =
     limitActions.resume.error ?? limitActions.schedule.error ?? limitActions.dismiss.error
   const followUpSetting = useSetting(FOLLOW_UP_SETTING).data
@@ -348,6 +360,26 @@ export function ChatView({
           onDismiss={() => limitActions.dismiss.mutate({ sessionId: session.id })}
         />
       )}
+      {session && !archived && ready && signInFailure && !running && !feed.usageLimit && (
+        <SignInBanner
+          key={`${session.id}:${signInFailure.turnId}`}
+          problem={signInFailure.problem}
+          worked={signInFailure.worked}
+          held={queue.length}
+          busy={signIn.pending || retry.isPending}
+          onSignIn={signIn.start}
+          onOpenSettings={openClaudeSettings}
+          onRetry={() => {
+            newest.toEnd()
+            retry.mutate({ sessionId: session.id, ...(choice.model && { model: choice.model }) })
+          }}
+        />
+      )}
+      {signInFailure && (signIn.error ?? retry.error) && (
+        <p role="alert" className="text-sm text-danger">
+          {(signIn.error ?? retry.error)?.message}
+        </p>
+      )}
       {limitError && feed.usageLimit && (
         <p role="alert" className="text-sm text-danger">
           {limitError.message}
@@ -362,9 +394,11 @@ export function ChatView({
           waitingFor={
             !ready
               ? 'Queued: sends when the workspace is ready'
-              : feed.usageLimit
-                ? 'Held: sends once the chat carries on after the usage limit'
-                : undefined
+              : signInFailure && !running
+                ? 'Held: sends once Claude has signed in'
+                : feed.usageLimit
+                  ? 'Held: sends once the chat carries on after the usage limit'
+                  : undefined
           }
           onEdit={(id, message) => queueActions.edit.mutate({ sessionId: session.id, id, message })}
           onMove={(id, before) => queueActions.move.mutate({ sessionId: session.id, id, before })}

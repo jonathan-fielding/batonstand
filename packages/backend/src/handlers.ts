@@ -99,6 +99,8 @@ export interface HandlerContext {
   changes?: Changes
   /** Terminals; without it, terminal commands fail (some tests). */
   terminals?: TerminalService
+  /** What to type in a terminal to sign in to Claude Code. */
+  signInCommand?: () => Promise<string>
   spotlight?: SpotlightService
   mcp?: McpService
   archiver?: Archiver
@@ -145,6 +147,11 @@ function requireGitHub(github: GitHubAuth | undefined): GitHubAuth {
 function requirePullRequests(service: PullRequestService | undefined): PullRequestService {
   if (!service) throw new ProtocolError('internal', 'Pull requests aren’t available.')
   return service
+}
+
+function requireSignInCommand(command: (() => Promise<string>) | undefined) {
+  if (!command) throw new ProtocolError('invalid_input', 'Signing in isn’t available.')
+  return command
 }
 
 function requireTerminals(terminals: TerminalService | undefined): TerminalService {
@@ -332,6 +339,7 @@ export function createCommandHandlers({
   paths,
   sessions,
   terminals,
+  signInCommand,
   spotlight,
   mcp,
   archiver,
@@ -1213,6 +1221,14 @@ export function createCommandHandlers({
     'terminals.create': async ({ workspaceId, cols, rows }) => ({
       terminal: await requireTerminals(terminals).create(workspaceId, { cols, rows }),
     }),
+    'terminals.signIn': async ({ workspaceId, cols, rows }) => {
+      const command = await requireSignInCommand(signInCommand)()
+      const service = requireTerminals(terminals)
+      const terminal = await service.create(workspaceId, { cols, rows })
+      // Typed ahead: the shell reads it once it has started.
+      service.write(terminal.id, `${command}\r`)
+      return { terminal }
+    },
     'terminals.ports': async ({ workspaceId }) => ({
       ports: await requireTerminals(terminals).ports(workspaceId),
     }),
@@ -1254,6 +1270,10 @@ export function createCommandHandlers({
     },
     'sessions.resumeAfterLimit': async ({ sessionId, model }) => {
       await requireSessions(sessions).resumeAfterLimit(sessionId, { model })
+      return {}
+    },
+    'sessions.retryAfterSignIn': async ({ sessionId, model }) => {
+      await requireSessions(sessions).retryAfterSignIn(sessionId, { model })
       return {}
     },
     'sessions.scheduleLimitResume': async ({ sessionId, scheduled }) => {

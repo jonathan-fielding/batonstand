@@ -123,8 +123,25 @@ function Card({
   )
 }
 
-function ErrorBlock({ id, text }: { id: string; text: string }) {
+function ErrorBlock({ id, text, detail }: { id: string; text: string; detail?: string }) {
   const cut = text.length > MAX_OUTPUT ? `${text.slice(0, MAX_OUTPUT)}…` : text
+  // A failure we have our own words for: those, with the harness's folded away.
+  if (detail) {
+    return (
+      <div
+        role="alert"
+        className="mt-1 rounded-md bg-danger/10 px-3 py-2 text-sm text-danger select-text"
+      >
+        <p data-find={id}>{cut}</p>
+        <details className="mt-1 text-xs text-fg-muted">
+          <summary className="cursor-pointer">What Claude Code said</summary>
+          <p className="mt-1 font-mono whitespace-pre-wrap break-words">
+            {detail.slice(0, MAX_OUTPUT)}
+          </p>
+        </details>
+      </div>
+    )
+  }
   return (
     <div
       role="alert"
@@ -508,7 +525,7 @@ function Item({ item, ...props }: { item: TranscriptItem } & ItemProps) {
         <ToolCard call={item.call} onOpenArtifact={onOpenArtifact} />
       )
     case 'error':
-      return <ErrorBlock id={item.key} text={item.text} />
+      return <ErrorBlock id={item.key} text={item.text} detail={item.detail} />
     case 'stopped':
       return (
         <p data-testid="stopped" className="text-xs text-fg-muted">

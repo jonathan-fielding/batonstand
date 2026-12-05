@@ -121,6 +121,18 @@ async function addApiKey(
 }
 
 /**
+ * What to type in a terminal to sign in to Claude Code: the one chats use, by its path when
+ * it's known.
+ */
+export function claudeSignInCommand({ claudeExecutable }: RunnerFactoryOptions) {
+  return async () => {
+    const path = locateClaude(await loginShellEnv(), claudeExecutable?.())
+    const claude = path ? `'${path.replaceAll("'", `'\\''`)}'` : 'claude'
+    return `${claude} auth login`
+  }
+}
+
+/**
  * Short one-off answers from Claude (branch names, titles), signed in the same way as runners.
  * With a test recording there is no Claude Code: names come from the message's first words.
  */
