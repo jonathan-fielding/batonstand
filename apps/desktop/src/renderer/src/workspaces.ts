@@ -46,6 +46,17 @@ export function useCreateWorkspace() {
   })
 }
 
+/** Gives a workspace a name of the user's; null goes back to the usual one. */
+export function useRenameWorkspace() {
+  const queryClient = useQueryClient()
+  return useMutation<void, ProtocolError, { id: string; name: string | null }>({
+    mutationFn: async (input) => {
+      unwrap(await window.api.invoke('workspaces.rename', input))
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: workspacesKey }),
+  })
+}
+
 /** The end of a workspace log, polled while it may still grow. */
 export function useWorkspaceLog(workspace: Workspace, log: 'initialization' | 'setup' | 'archive') {
   return useQuery({

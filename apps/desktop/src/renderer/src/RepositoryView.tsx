@@ -15,9 +15,10 @@ import { useMcpServers } from './mcp.ts'
 import { ProjectMembers } from './ProjectViews.tsx'
 import { useInstalledPlugins } from './plugins.ts'
 import { projectMembers } from './projects.ts'
+import { removeLabel, useRemoveRequest } from './RemoveRepository.tsx'
 import { useUpdateRepository } from './repositories.ts'
 import { useShortcuts } from './shortcuts.ts'
-import { PAGE_TITLE, PRIMARY, Switch } from './ui.tsx'
+import { BUTTON, PAGE_TITLE, PRIMARY, Switch } from './ui.tsx'
 
 const VARIABLES = [
   'BATONSTAND_WORKSPACE_NAME',
@@ -463,6 +464,25 @@ export function RepositoryView({ repo, repos }: { repo: Repo; repos: Repo[] }) {
           )}
         </div>
       </form>
+      <section
+        aria-label={removeLabel(repo)}
+        className="flex items-start justify-between gap-4 pb-6"
+      >
+        <div className="flex flex-col gap-1">
+          <h2 className="text-sm font-medium">{removeLabel(repo)}</h2>
+          <p className="text-xs text-fg-muted">
+            Takes it and its workspaces out of Batonstand.{' '}
+            {project ? 'Its repositories stay.' : 'Its folder and branches are kept.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          className={`${BUTTON} shrink-0 text-danger`}
+          onClick={() => useRemoveRequest.getState().ask(repo.id)}
+        >
+          Remove…
+        </button>
+      </section>
     </section>
   )
 }

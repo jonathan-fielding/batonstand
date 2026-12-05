@@ -1,3 +1,4 @@
+import { repoEnvironmentSetting } from '@batonstand/protocol'
 import { and, eq, inArray, isNull, lte, max, ne, or, sql } from 'drizzle-orm'
 import type { Db } from './connection.ts'
 import {
@@ -325,6 +326,7 @@ export const writeOps = {
     }: { id: string } & Partial<
       Pick<
         typeof workspaces.$inferInsert,
+        | 'title'
         | 'branch'
         | 'targetBranch'
         | 'state'
@@ -445,6 +447,19 @@ export const writeOps = {
     { id, ...values }: { id: string; groupId?: string | null; groupSortOrder?: number },
   ) {
     db.update(repos).set(values).where(eq(repos.id, id)).run()
+    return {}
+  },
+
+  /**
+   * Forgets a repository or project, with its workspaces, their chats and everything else the
+   * database holds about them. Nothing on disk is touched.
+   */
+  removeRepo(db: Db, { id }: { id: string }) {
+    db.delete(settings)
+      .where(eq(settings.key, repoEnvironmentSetting(id)))
+      .run()
+    // The rest goes with its rows (`onDelete: 'cascade'`).
+    db.delete(repos).where(eq(repos.id, id)).run()
     return {}
   },
 

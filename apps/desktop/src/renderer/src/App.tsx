@@ -21,6 +21,7 @@ import { PreviewHost } from './PreviewHost.tsx'
 import { NewProjectDialog } from './ProjectViews.tsx'
 import { usePreviewEvents } from './preview.ts'
 import { useAgentActionRequests } from './pull-requests.ts'
+import { RemoveRepositoryDialog } from './RemoveRepository.tsx'
 import { RepositoryView } from './RepositoryView.tsx'
 import { useAddRepository, useRepos } from './repositories.ts'
 import { useReviewNavigation } from './reviews.ts'
@@ -402,6 +403,10 @@ export function App() {
               repos={repos.data ?? []}
             />
             <ArchiveFlows />
+            <RemoveRepositoryDialog
+              repos={repos.data ?? []}
+              workspaces={[...(workspaces.data ?? []), ...(archived.data ?? [])]}
+            />
             <ExtensionDialogs />
             {/* Bottom right: the backend's notices, then the app's update. */}
             <div className="fixed right-4 bottom-4 z-50 flex w-96 flex-col gap-2">

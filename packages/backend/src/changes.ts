@@ -11,6 +11,7 @@ export interface Changes {
 export const SIDEBAR_WRITES = new Set([
   'addRepo',
   'updateRepo',
+  'removeRepo',
   'createRepo',
   'createWorkspace',
   'insertWorkspace',

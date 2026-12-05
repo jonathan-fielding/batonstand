@@ -8,6 +8,7 @@ const workspace = (name: string, values: Partial<Workspace> = {}): Workspace => 
   id: name,
   repoId: 'loom',
   name,
+  renamed: false,
   branch: `me/${name}`,
   targetBranch: 'main',
   directoryPath: `/w/${name}`,
