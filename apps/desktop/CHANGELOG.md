@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.11.0
+
+### Minor Changes
+
+- [#59](https://github.com/jonathan-fielding/batonstand/pull/59) [`7faebd9`](https://github.com/jonathan-fielding/batonstand/commit/7faebd98df798826d3221c0a57c265e1bc650d18) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Chats now show how much of Claude's context window is in use and what the chat has cost, and each turn shows its tokens and cost as well as how long it took.
+
+  When a Claude usage limit stops a turn, the chat holds your messages. Carry on when you like, or have it carry on by itself once the limit resets.
+
+- [#64](https://github.com/jonathan-fielding/batonstand/pull/64) [`0ef5aab`](https://github.com/jonathan-fielding/batonstand/commit/0ef5aabdd709cc8f7032b29d547487099a71f29d) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Make chats easier to read. A finished turn folds its work behind one line, leaving your message,
+  anything that needs you and Claude's answer; runs of tool calls are grouped. Sub-agents get a
+  card of their own with what they were asked, what they did and their report, and task tools get
+  proper cards. Find in chat (⌘F) searches everything, including what's folded, and opens it. ⌃O
+  now stays as you left it, and is also in Settings → Chat.
+
+- [#62](https://github.com/jonathan-fielding/batonstand/pull/62) [`29430fb`](https://github.com/jonathan-fielding/batonstand/commit/29430fb58a158246440f4d445d83697fc5084128) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Type `/` at the start of a message to choose from Claude Code's commands: its own, and the skills and commands of your setup, the repository, plugins and MCP servers.
+
+  `/clear` asks whether to clear the chat or start a new one, and `/mcp` opens the MCP server settings.
+
+- [#61](https://github.com/jonathan-fielding/batonstand/pull/61) [`f10a996`](https://github.com/jonathan-fielding/batonstand/commit/f10a996f13e76239376fcf98505eea069c568c6c) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Remove a repository or project, and rename a workspace. Right-click either in the sidebar, in both layouts; removing is also on its settings page. Removing archives its workspaces first and keeps their branches and the repository's folder, but its chats are deleted. A new name changes only what the app shows, not the folder or branch, and Reset name goes back.
+
+### Patch Changes
+
+- [#63](https://github.com/jonathan-fielding/batonstand/pull/63) [`5790c9a`](https://github.com/jonathan-fielding/batonstand/commit/5790c9a853f24a6370d4ae08c750fda512aa8a31) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Long-running chats and terminals no longer lose their GitHub sign-in. Renewing the GitHub App's token ends the one before it, so git and `gh` now get the current token as they run instead of keeping the one they started with.
+
+- [#58](https://github.com/jonathan-fielding/batonstand/pull/58) [`d8fb6a1`](https://github.com/jonathan-fielding/batonstand/commit/d8fb6a1f06f68ae21e1b9102dd657b81b5bfd1f2) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Better with a keyboard and a screen reader: ⇧F10 opens a workspace's menu, the arrow keys move along tabs, the transcript can be scrolled from the keyboard, and the screen reader is told when Claude starts, finishes or waits for you. Headings and button names are clearer, and the main buttons in the Batonstand Dark and Gruvbox Dark themes now have dark text, which is easier to read.
+
+- [#58](https://github.com/jonathan-fielding/batonstand/pull/58) [`d8fb6a1`](https://github.com/jonathan-fielding/batonstand/commit/d8fb6a1f06f68ae21e1b9102dd657b81b5bfd1f2) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Long chats open and scroll quickly: a chat of 2,000 messages that took about twelve seconds to open now opens in under half a second.
+
 ## 0.10.0
 
 ### Minor Changes
