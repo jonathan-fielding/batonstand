@@ -21,6 +21,7 @@ import {
   DELETE_BRANCH_SETTING,
   DIFF_COMMENTS_TOOL_SETTING,
   ENVIRONMENT_SETTING,
+  EXPAND_TOOL_CALLS_SETTING,
   FOLLOW_UP_SETTING,
   GENERAL_PROMPT_SETTING,
   GITHUB_APP_SLUG_SETTING,
@@ -87,7 +88,7 @@ const GROUPS = [
         icon: MessageSquare,
         title: 'Chat',
         description: 'How messages reach the agent.',
-        keywords: 'follow-up behavior queue steer send',
+        keywords: 'follow-up behavior queue steer send expand collapse tool calls',
       },
       {
         id: 'notifications',
@@ -1002,25 +1003,39 @@ function UpdatesPage() {
   )
 }
 
-/** General → Chat: what a message sent while the agent works does. */
+/** General → Chat: what a message sent while the agent works does, and how chats read. */
 function ChatPage() {
   const value = useSetting(FOLLOW_UP_SETTING).data
   const set = useSetSetting(FOLLOW_UP_SETTING)
+  const expand = useSetting(EXPAND_TOOL_CALLS_SETTING).data === true
+  const setExpand = useSetSetting(EXPAND_TOOL_CALLS_SETTING)
   return (
-    <Row
-      title="Follow-up behavior"
-      description="What a message you send while Claude is working does. ⌘↵ does the other for one message, and a queued message can be steered in later."
-    >
-      <select
-        aria-label="Follow-up behavior"
-        value={value === 'steer' ? 'steer' : 'queue'}
-        onChange={(event) => set.mutate(event.target.value)}
-        className="rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm"
+    <>
+      <Row
+        title="Follow-up behavior"
+        description="What a message you send while Claude is working does. ⌘↵ does the other for one message, and a queued message can be steered in later."
       >
-        <option value="queue">Queue it until Claude finishes</option>
-        <option value="steer">Steer: add it to the running turn</option>
-      </select>
-    </Row>
+        <select
+          aria-label="Follow-up behavior"
+          value={value === 'steer' ? 'steer' : 'queue'}
+          onChange={(event) => set.mutate(event.target.value)}
+          className="rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm"
+        >
+          <option value="queue">Queue it until Claude finishes</option>
+          <option value="steer">Steer: add it to the running turn</option>
+        </select>
+      </Row>
+      <Row
+        title="Expand tool calls"
+        description="Show every tool call and the work of finished turns opened out, instead of folded. ⌃O switches this in a chat."
+      >
+        <Switch
+          label="Expand tool calls"
+          checked={expand}
+          onChange={(on) => setExpand.mutate(on)}
+        />
+      </Row>
+    </>
   )
 }
 

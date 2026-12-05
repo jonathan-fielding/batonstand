@@ -1,6 +1,7 @@
 export { ApprovalCard, type ApprovalCardProps } from './ApprovalCard.tsx'
 export { CodeBlock, tokenStyle } from './CodeBlock.tsx'
 export { useExpanded } from './expanded.ts'
+export { FindBar } from './FindBar.tsx'
 export {
   type CodeTheme,
   GITHUB_CODE_THEMES,

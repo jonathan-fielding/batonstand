@@ -26,13 +26,13 @@ function Gallery() {
   const [appearance, setAppearance] = useState<Appearance>(
     params.get('appearance') === 'dark' ? 'dark' : 'light',
   )
-  const { expandAll, toggleExpandAll } = useExpanded()
+  const { expandAll, setExpandAll } = useExpanded()
   useEffect(() => {
     applyTheme(document.documentElement, appearance)
     setCodeTheme(appearance, GITHUB_CODE_THEMES[appearance])
   }, [appearance])
   useEffect(() => {
-    if (params.get('expand') === '1') useExpanded.setState({ expandAll: true })
+    if (params.get('expand') === '1') useExpanded.getState().setExpandAll(true)
   }, [])
 
   return (
@@ -48,7 +48,7 @@ function Gallery() {
           Dark
         </label>
         <label className="flex items-center gap-1 text-sm">
-          <input type="checkbox" checked={expandAll} onChange={toggleExpandAll} />
+          <input type="checkbox" checked={expandAll} onChange={() => setExpandAll(!expandAll)} />
           Expand all
         </label>
       </header>

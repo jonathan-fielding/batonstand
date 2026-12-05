@@ -326,6 +326,8 @@ export class ClaudeRunner implements AgentRunner {
       canUseTool: this.canUseTool,
       maxTurns: 1000,
       includePartialMessages: true,
+      // A sub-agent's words too, for its card in the chat; its tool calls come either way.
+      forwardSubagentText: true,
       resume: this.harnessSessionId,
       resumeSessionAt: this.harnessSessionId ? this.resumeAt : undefined,
       pathToClaudeCodeExecutable: executablePath,

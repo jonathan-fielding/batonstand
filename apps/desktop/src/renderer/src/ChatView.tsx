@@ -2,6 +2,7 @@ import {
   awaitsExtensionPlan,
   clearsConversation,
   EFFORT_LEVELS,
+  EXPAND_TOOL_CALLS_SETTING,
   type FileAttachment,
   FOLLOW_UP_SETTING,
   type FollowUpMode,
@@ -12,7 +13,13 @@ import {
 } from '@batonstand/protocol'
 import { useShellLayout } from '@batonstand/ui'
 import { Composer, type ModelChoice, QueueList, UsageLimitBanner } from '@batonstand/ui/composer'
-import { ApprovalCard, Transcript, UsageMeter, useExpanded } from '@batonstand/ui/transcript'
+import {
+  ApprovalCard,
+  FindBar,
+  Transcript,
+  UsageMeter,
+  useExpanded,
+} from '@batonstand/ui/transcript'
 import { useQueryClient } from '@tanstack/react-query'
 import { MessageSquare } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -39,7 +46,7 @@ import {
   useSendMessage,
   useUsageLimitActions,
 } from './sessions.ts'
-import { useDefaultModel, useSetting } from './settings.ts'
+import { useDefaultModel, useSetSetting, useSetting } from './settings.ts'
 import { useShortcuts } from './shortcuts.ts'
 import { openMcpSettings, useSlashCommands } from './slash-commands.ts'
 import { isInitializing } from './workspace-logs.ts'
@@ -108,7 +115,13 @@ export function ChatView({
   // Messages sent while it's set up wait for setup (once there's a chat to queue them in).
   const settingUp = workspace.state === 'initializing' || workspace.state === 'setting_up'
   const canQueue = settingUp && session !== undefined
-  const toggleExpandAll = useExpanded((state) => state.toggleExpandAll)
+  const expandSetting = useSetting(EXPAND_TOOL_CALLS_SETTING).data
+  const { mutate: setExpandSetting } = useSetSetting(EXPAND_TOOL_CALLS_SETTING)
+  useEffect(() => {
+    if (expandSetting !== undefined) useExpanded.getState().setExpandAll(expandSetting === true)
+  }, [expandSetting])
+  /** Find in chat: which chat it's open on, and how often it's been asked for. */
+  const [finding, setFinding] = useState<{ chat: string; asked: number }>()
   const [rewindTo, setRewindTo] = useState<string | null>(null)
   const [undoing, setUndoing] = useState<{ turnId: string; path: string } | null>(null)
   const draftVersion = useDraftReloads((state) => state.versions[draftKey] ?? 0)
@@ -135,6 +148,27 @@ export function ChatView({
   const searchMentions = useMentionSearch(workspace.repoId)
   const slashCommands = useSlashCommands()
   const newest = useFollowNewest()
+  const transcript = useRef<HTMLElement>(null)
+  const followNewest = newest.ref
+  const transcriptRef = useCallback(
+    (element: HTMLElement | null) => {
+      transcript.current = element
+      return followNewest(element)
+    },
+    [followNewest],
+  )
+  // ⌘F, from the menu: perhaps asked while another tab showed.
+  const sessionId = session?.id
+  useEffect(() => {
+    if (!requests.find) return
+    requests.done('find')
+    if (sessionId) {
+      setFinding((was) => ({ chat: sessionId, asked: (was?.asked ?? 0) + 1 }))
+    }
+  }, [requests.find, requests.done, sessionId])
+  useEffect(() => {
+    setFinding((was) => (was && was.chat !== sessionId ? undefined : was))
+  }, [sessionId])
   const shortcut = useShortcuts()
   // ⇧⌘/: round the effort levels, and back to Claude Code's own.
   useCommands((command) => {
@@ -172,17 +206,17 @@ export function ChatView({
     if (takesFiles) void pickFiles.current()
   }, [attachRequested, takesFiles, dialogOpen])
 
-  // ⌃O: "Don't collapse tool calls".
+  // ⌃O: expand every tool call, or fold them again.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'o') {
         event.preventDefault()
-        toggleExpandAll()
+        setExpandSetting(!useExpanded.getState().expandAll)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [toggleExpandAll])
+  }, [setExpandSetting])
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a place to drop files; ⌘U does the same
@@ -200,10 +234,23 @@ export function ChatView({
     >
       {/* Above the transcript, so its log growing doesn't scroll it away. */}
       {isInitializing(workspace) && <InitializingCard workspace={workspace} hasSetup={hasSetup} />}
+      {session && finding?.chat === session.id && (
+        <FindBar
+          key={`find:${session.id}`}
+          events={feed.events}
+          container={() => transcript.current}
+          focus={finding.asked}
+          onJump={newest.release}
+          onClose={() => {
+            setFinding(undefined)
+            useComposerRequests.getState().ask('focus')
+          }}
+        />
+      )}
       <section
         // Each chat scrolls on its own, opening at its newest message.
         key={session?.id}
-        ref={newest.ref}
+        ref={transcriptRef}
         aria-label="Transcript"
         data-testid="transcript"
         data-status={feed.status}

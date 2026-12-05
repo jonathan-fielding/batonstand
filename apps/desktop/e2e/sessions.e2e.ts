@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { StoredSessionEvent } from '@batonstand/protocol'
+import { layoutTranscript } from '@batonstand/ui/transcript/grouping'
 import { buildTranscript } from '@batonstand/ui/transcript/model'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -97,7 +98,7 @@ function stored() {
   return {
     count: events.length,
     last: events.at(-1)?.sessionIndex ?? -1,
-    items: buildTranscript(events).map((item) => item.key),
+    items: layoutTranscript(buildTranscript(events)).map((node) => node.key),
   }
 }
 

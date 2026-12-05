@@ -5,6 +5,9 @@ import type { SessionEvent, UserMessageEvent } from './session-events.ts'
  * wait in the queue, or steer the running turn. The composer's ⌘↵ does the other.
  */
 export const FOLLOW_UP_SETTING = 'chat.followUpBehavior'
+
+/** Chats open with every tool call and folded turn expanded (⌃O). Off when unset. */
+export const EXPAND_TOOL_CALLS_SETTING = 'chat.expandToolCalls'
 export const FOLLOW_UP_MODES = ['queue', 'steer'] as const
 export type FollowUpMode = (typeof FOLLOW_UP_MODES)[number]
 

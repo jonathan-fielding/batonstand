@@ -113,7 +113,15 @@ describe('a 2,000-message transcript', () => {
     expect(took).toBeLessThan(6_000)
   }, 150_000)
 
-  it('scrolls smoothly from the end to the start', async () => {
+  it('scrolls smoothly from the end to the start, all of it expanded', async () => {
+    // Its one turn is folded away until asked for.
+    await page.keyboard.press('Control+o')
+    await expect
+      .poll(() => transcript().evaluate((el) => el.scrollHeight / el.clientHeight))
+      .toBeGreaterThan(50)
+    await transcript().evaluate((el) => {
+      el.scrollTop = el.scrollHeight
+    })
     const frames = await transcript().evaluate(async (el) => {
       const times: number[] = []
       let last = performance.now()

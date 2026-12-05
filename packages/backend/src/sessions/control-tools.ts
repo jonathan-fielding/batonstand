@@ -180,10 +180,13 @@ export function messageItems(events: readonly StoredSessionEvent[]): MessageItem
     if (event.type !== 'agent') continue
     const payload = event.rawPayload as {
       type?: string
+      parent_tool_use_id?: string | null
       is_error?: boolean
       result?: string
       message?: { content?: unknown }
     }
+    // A sub-agent's messages are summed up by its report, in the call that started it.
+    if (payload.parent_tool_use_id) continue
     if (payload.type === 'result' && payload.is_error) {
       items.push({
         index,

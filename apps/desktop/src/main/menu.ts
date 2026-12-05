@@ -167,6 +167,7 @@ function menus(
       label: 'Chat',
       submenu: [
         item('focus-chat', 'Focus Message Box'),
+        item('find-in-chat', 'Find in Chat…'),
         item('add-attachment', 'Add Attachment…'),
         item('model-picker', 'Model and Effort…'),
         item('cycle-effort', 'Next Effort Level'),

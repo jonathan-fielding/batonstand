@@ -58,84 +58,87 @@
         - heading "You said" [level=2]
         - text: Add a comment to sub, write some notes and check the tests.
       - listitem:
-        - button "Todo list created" [expanded]
+        - button "14 tool calls" [expanded]
         - list:
           - listitem:
-            - img "in progress"
-            - text: Find the functions
+            - button "Todo list created" [expanded]
+            - list:
+              - listitem:
+                - img "in progress"
+                - text: Find the functions
+              - listitem:
+                - img "pending"
+                - text: Edit sub
+              - listitem:
+                - img "pending"
+                - text: Write notes
           - listitem:
-            - img "pending"
-            - text: Edit sub
+            - 'button "Search for ''function'' in src (include: *.ts)" [expanded]'
+            - text: "src/math.ts:1:export function add(a: number, b: number) { src/math.ts:5:export function sub(a: number, b: number) {"
           - listitem:
-            - img "pending"
-            - text: Write notes
-      - listitem:
-        - 'button "Search for ''function'' in src (include: *.ts)" [expanded]'
-        - text: "src/math.ts:1:export function add(a: number, b: number) { src/math.ts:5:export function sub(a: number, b: number) {"
-      - listitem:
-        - button "Glob" [expanded]
-        - text: /workspace/src/math.test.ts
-      - listitem:
-        - button "Read 3 lines math.ts" [expanded]
-        - code: "5 export function sub(a: number, b: number) { 6 return a - b 7 }"
-      - listitem:
-        - button "Todo completed" [expanded]
-        - list:
+            - button "Glob" [expanded]
+            - text: /workspace/src/math.test.ts
           - listitem:
-            - img "completed"
-            - text: Find the functions
+            - button "Read 3 lines math.ts" [expanded]
+            - code: "5 export function sub(a: number, b: number) { 6 return a - b 7 }"
           - listitem:
-            - img "in progress"
-            - text: Edit sub
+            - button "Todo completed" [expanded]
+            - list:
+              - listitem:
+                - img "completed"
+                - text: Find the functions
+              - listitem:
+                - img "in progress"
+                - text: Edit sub
+              - listitem:
+                - img "pending"
+                - text: Write notes
           - listitem:
-            - img "pending"
-            - text: Write notes
-      - listitem:
-        - button "Edit" [expanded]
-        - text: "3 3 } 4 4 5 5 export function sub(a: number, b: number) { 6 + // Subtracts b from a. 6 7 return a - b 7 8 }"
-      - listitem:
-        - button "Edit" [expanded]
-        - text: 1 − A tiny maths library. 1 + A tiny maths library, with tests.
-      - listitem:
-        - button "Write 4 lines" [expanded]
-        - text: "1 + # Notes 2 + 3 + - sub has a comment now 4 + - tests live in src/math.test.ts"
-      - listitem:
-        - button "Write 122 lines" [expanded]
-        - text: "1 + # Changelog 2 + 3 + - Change number 1 to the library 4 + - Change number 2 to the library 5 + - Change number 3 to the library 6 + - Change number 4 to the library 7 + - Change number 5 to the library 8 + - Change number 6 to the library 9 + - Change number 7 to the library 10 + - Change number 8 to the library 11 + - Change number 9 to the library 12 + - Change number 10 to the library 13 + - Change number 11 to the library 14 + - Change number 12 to the library 15 + - Change number 13 to the library 16 + - Change number 14 to the library 17 + - Change number 15 to the library 18 + - Change number 16 to the library 19 + - Change number 17 to the library 20 + - Change number 18 to the library 21 + - Change number 19 to the library 22 + - Change number 20 to the library 23 + - Change number 21 to the library 24 + - Change number 22 to the library 25 + - Change number 23 to the library 26 + - Change number 24 to the library 27 + - Change number 25 to the library 28 + - Change number 26 to the library 29 + - Change number 27 to the library 30 + - Change number 28 to the library 31 + - Change number 29 to the library 32 + - Change number 30 to the library 33 + - Change number 31 to the library 34 + - Change number 32 to the library 35 + - Change number 33 to the library 36 + - Change number 34 to the library 37 + - Change number 35 to the library 38 + - Change number 36 to the library 39 + - Change number 37 to the library 40 + - Change number 38 to the library 41 + - Change number 39 to the library 42 + - Change number 40 to the library 43 + - Change number 41 to the library 44 + - Change number 42 to the library 45 + - Change number 43 to the library 46 + - Change number 44 to the library 47 + - Change number 45 to the library 48 + - Change number 46 to the library 49 + - Change number 47 to the library 50 + - Change number 48 to the library 51 + - Change number 49 to the library 52 + - Change number 50 to the library 53 + - Change number 51 to the library 54 + - Change number 52 to the library 55 + - Change number 53 to the library 56 + - Change number 54 to the library 57 + - Change number 55 to the library 58 + - Change number 56 to the library 59 + - Change number 57 to the library 60 + - Change number 58 to the library 61 + - Change number 59 to th"
-        - button "Show more"
-      - listitem:
-        - button "Run the tests" [expanded]
-        - code: "> pnpm test"
-        - text: "> ✓ src/math.test.ts (2 tests) 3ms > > Test Files 1 passed (1) > Tests 2 passed (2)"
-      - listitem:
-        - button "Bash" [expanded]
-        - code: "> cat missing.txt"
-        - alert: "Exit code 1 cat: missing.txt: No such file or directory"
-      - listitem:
-        - button "Todo list completed" [expanded]
-        - list:
+            - button "Edit" [expanded]
+            - text: "3 3 } 4 4 5 5 export function sub(a: number, b: number) { 6 + // Subtracts b from a. 6 7 return a - b 7 8 }"
           - listitem:
-            - img "completed"
-            - text: Find the functions
+            - button "Edit" [expanded]
+            - text: 1 − A tiny maths library. 1 + A tiny maths library, with tests.
           - listitem:
-            - img "completed"
-            - text: Edit sub
+            - button "Write 4 lines" [expanded]
+            - text: "1 + # Notes 2 + 3 + - sub has a comment now 4 + - tests live in src/math.test.ts"
           - listitem:
-            - img "completed"
-            - text: Write notes
-      - listitem:
-        - button "websearch" [expanded]
-        - paragraph: "Input:"
-        - text: "{ \"query\": \"vitest coverage thresholds\" }"
-        - paragraph: "Output:"
-        - text: Coverage thresholds are set in vitest.config.ts under test.coverage.thresholds.
-      - listitem:
-        - button "List issues" [expanded]
-        - paragraph: "Tool: mcp__github__list_issues"
-        - paragraph: "Input:"
-        - text: "{ \"owner\": \"example\", \"repo\": \"demo\", \"state\": \"open\" }"
-        - paragraph: "Output:"
-        - text: "[]"
+            - button "Write 122 lines" [expanded]
+            - text: "1 + # Changelog 2 + 3 + - Change number 1 to the library 4 + - Change number 2 to the library 5 + - Change number 3 to the library 6 + - Change number 4 to the library 7 + - Change number 5 to the library 8 + - Change number 6 to the library 9 + - Change number 7 to the library 10 + - Change number 8 to the library 11 + - Change number 9 to the library 12 + - Change number 10 to the library 13 + - Change number 11 to the library 14 + - Change number 12 to the library 15 + - Change number 13 to the library 16 + - Change number 14 to the library 17 + - Change number 15 to the library 18 + - Change number 16 to the library 19 + - Change number 17 to the library 20 + - Change number 18 to the library 21 + - Change number 19 to the library 22 + - Change number 20 to the library 23 + - Change number 21 to the library 24 + - Change number 22 to the library 25 + - Change number 23 to the library 26 + - Change number 24 to the library 27 + - Change number 25 to the library 28 + - Change number 26 to the library 29 + - Change number 27 to the library 30 + - Change number 28 to the library 31 + - Change number 29 to the library 32 + - Change number 30 to the library 33 + - Change number 31 to the library 34 + - Change number 32 to the library 35 + - Change number 33 to the library 36 + - Change number 34 to the library 37 + - Change number 35 to the library 38 + - Change number 36 to the library 39 + - Change number 37 to the library 40 + - Change number 38 to the library 41 + - Change number 39 to the library 42 + - Change number 40 to the library 43 + - Change number 41 to the library 44 + - Change number 42 to the library 45 + - Change number 43 to the library 46 + - Change number 44 to the library 47 + - Change number 45 to the library 48 + - Change number 46 to the library 49 + - Change number 47 to the library 50 + - Change number 48 to the library 51 + - Change number 49 to the library 52 + - Change number 50 to the library 53 + - Change number 51 to the library 54 + - Change number 52 to the library 55 + - Change number 53 to the library 56 + - Change number 54 to the library 57 + - Change number 55 to the library 58 + - Change number 56 to the library 59 + - Change number 57 to the library 60 + - Change number 58 to the library 61 + - Change number 59 to th"
+            - button "Show more"
+          - listitem:
+            - button "Run the tests" [expanded]
+            - code: "> pnpm test"
+            - text: "> ✓ src/math.test.ts (2 tests) 3ms > > Test Files 1 passed (1) > Tests 2 passed (2)"
+          - listitem:
+            - button "Bash" [expanded]
+            - code: "> cat missing.txt"
+            - alert: "Exit code 1 cat: missing.txt: No such file or directory"
+          - listitem:
+            - button "Todo list completed" [expanded]
+            - list:
+              - listitem:
+                - img "completed"
+                - text: Find the functions
+              - listitem:
+                - img "completed"
+                - text: Edit sub
+              - listitem:
+                - img "completed"
+                - text: Write notes
+          - listitem:
+            - button "websearch" [expanded]
+            - paragraph: "Input:"
+            - text: "{ \"query\": \"vitest coverage thresholds\" }"
+            - paragraph: "Output:"
+            - text: Coverage thresholds are set in vitest.config.ts under test.coverage.thresholds.
+          - listitem:
+            - button "List issues" [expanded]
+            - paragraph: "Tool: mcp__github__list_issues"
+            - paragraph: "Input:"
+            - text: "{ \"owner\": \"example\", \"repo\": \"demo\", \"state\": \"open\" }"
+            - paragraph: "Output:"
+            - text: "[]"
       - listitem:
         - text: "Claude:"
         - paragraph:
@@ -153,12 +156,15 @@
         - heading "You said" [level=2]
         - text: Read the config.
       - listitem:
-        - text: Read config.json
-        - alert: File does not exist.
-      - listitem: Read image logo.png
-      - listitem:
-        - button "Wait for the server" [expanded]
-        - code: "> sleep 600"
+        - button "3 tool calls" [expanded]
+        - list:
+          - listitem:
+            - text: Read config.json
+            - alert: File does not exist.
+          - listitem: Read image logo.png
+          - listitem:
+            - button "Wait for the server" [expanded]
+            - code: "> sleep 600"
       - listitem: Conversation compacted
       - listitem:
         - alert: The turn was interrupted because the backend restarted.
@@ -252,3 +258,110 @@
         - list:
           - listitem: Add a test for the greeting.
       - listitem: User input Awaiting response
+  - region "Sub-agents, tasks and a running turn":
+    - heading "Sub-agents, tasks and a running turn" [level=2]
+    - list "Messages":
+      - listitem:
+        - heading "You said" [level=2]
+        - text: How long are the notes? Keep track as you go.
+      - listitem:
+        - button "5 tool calls, 1 subagent" [expanded]
+        - list:
+          - listitem:
+            - button "Task created" [expanded]
+            - term: Subject
+            - definition: Count the lines
+            - term: Description
+            - definition: Have an agent read notes.txt.
+            - term: Task ID
+            - definition: "1"
+          - listitem:
+            - button "Task created" [expanded]
+            - term: Subject
+            - definition: Report back
+            - term: Description
+            - definition: Say how long they are.
+            - term: Task ID
+            - definition: "2"
+          - listitem:
+            - button "Task started" [expanded]
+            - term: Task ID
+            - definition: "1"
+            - term: Subject
+            - definition: Count the lines
+            - term: Status
+            - definition: in progress
+          - listitem:
+            - button "Agent • Haiku 5.5 Done 1 tool call · 2.2s Count lines" [expanded]:
+              - text: Agent • Haiku 5.5
+              - img "Done"
+              - text: 1 tool call · 2.2s Count lines
+            - paragraph: Prompt
+            - paragraph: Read notes.txt and reply with the number of lines.
+            - list:
+              - listitem:
+                - text: "Claude:"
+                - paragraph: Reading notes.txt now.
+              - listitem:
+                - button "Read 2 lines notes.txt" [expanded]
+                - code: 1 alpha 2 beta
+            - paragraph: Report
+            - button "Raw"
+            - button "Copy"
+            - paragraph:
+              - text: notes.txt has
+              - strong: 2 lines
+              - text: .
+          - listitem:
+            - button "Task completed" [expanded]
+            - term: Task ID
+            - definition: "1"
+            - term: Subject
+            - definition: Count the lines
+            - term: Status
+            - definition: completed
+          - listitem:
+            - button "Task list" [expanded]
+            - paragraph: 1 pending, 0 in progress, 1 completed
+            - list:
+              - listitem:
+                - img "completed"
+                - text: Count the lines
+              - listitem:
+                - img "pending"
+                - text: Report back
+      - listitem:
+        - text: "Claude:"
+        - paragraph: The notes are two lines long.
+      - listitem:
+        - paragraph:
+          - text: 9.4s ·
+          - time: 09:30
+      - listitem:
+        - heading "You said" [level=2]
+        - text: Look over the tests as well.
+      - listitem:
+        - button "reviewer Working 1 tool call Review the tests" [expanded]:
+          - text: reviewer
+          - img "Working"
+          - text: 1 tool call Review the tests
+        - list:
+          - listitem:
+            - button "Bash" [expanded]
+            - code: "> ls test"
+            - text: "> math.test.ts"
+        - paragraph: Working in the background…
+      - listitem:
+        - button "2 tool calls" [expanded]
+        - list:
+          - listitem:
+            - button "Bash" [expanded]
+            - code: "> git status"
+            - text: "> clean"
+          - listitem:
+            - button "Bash" [expanded]
+            - code: "> git log -1"
+            - text: "> f10a996"
+      - listitem:
+        - button "Bash" [expanded]
+        - code: "> pnpm test"

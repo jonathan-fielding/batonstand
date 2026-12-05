@@ -1,10 +1,30 @@
 import { type FileAttachment, messageParts, type StoredSessionEvent } from '@batonstand/protocol'
-import { AppWindow, Brain, ChevronDown, ChevronRight, GitFork, History } from 'lucide-react'
+import {
+  AppWindow,
+  Brain,
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  CircleCheck,
+  GitFork,
+  History,
+  LoaderCircle,
+} from 'lucide-react'
 import { Component, memo, type ReactNode, useCallback, useMemo, useRef, useState } from 'react'
+import { AgentBody } from './AgentBody.tsx'
 import { ChangedFiles } from './ChangedFiles.tsx'
-import { useCardOpen } from './expanded.ts'
+import { useCardOpen, useExpanded } from './expanded.ts'
+import {
+  agentNodes,
+  lastCleared,
+  layoutTranscript,
+  summarize,
+  summaryLabel,
+  type TranscriptNode,
+} from './grouping.ts'
 import { Markdown } from './Markdown.tsx'
 import {
+  type AgentRun,
   buildTranscript,
   publishedArtifact,
   sameValue,
@@ -70,10 +90,15 @@ function Card({
             />
           ))}
       </span>
-      <span className="min-w-0 truncate text-sm">{view.label}</span>
+      <span data-find={`${id}:head`} className="min-w-0 truncate text-sm">
+        {view.label}
+      </span>
       {(!open || keepStatus) && status}
       {view.detail && (!open || view.detailAlways) && (
-        <span className="ml-auto max-w-[400px] min-w-0 truncate text-right font-mono text-xs text-fg-muted">
+        <span
+          data-find={`${id}:head`}
+          className="ml-auto max-w-[400px] min-w-0 truncate text-right font-mono text-xs text-fg-muted"
+        >
           {view.detail}
         </span>
       )}
@@ -98,11 +123,12 @@ function Card({
   )
 }
 
-function ErrorBlock({ text }: { text: string }) {
+function ErrorBlock({ id, text }: { id: string; text: string }) {
   const cut = text.length > MAX_OUTPUT ? `${text.slice(0, MAX_OUTPUT)}…` : text
   return (
     <div
       role="alert"
+      data-find={id}
       className="mt-1 rounded-md bg-danger/10 p-2 font-mono text-xs whitespace-pre-wrap break-all text-danger select-text"
     >
       {cut}
@@ -140,12 +166,14 @@ function ToolCard({
       >
         {view.body &&
           (() => (
-            <div className={BODY}>
+            <div data-find={`${call.id}:body`} className={BODY}>
               <Fallback fallback={fallback}>{view.body?.()}</Fallback>
             </div>
           ))}
       </Card>
-      {failed && !view.ownsError && <ErrorBlock text={call.result?.text || 'The tool failed.'} />}
+      {failed && !view.ownsError && (
+        <ErrorBlock id={`${call.id}:error`} text={call.result?.text || 'The tool failed.'} />
+      )}
       {published && onOpenArtifact && (
         <button
           type="button"
@@ -174,8 +202,187 @@ function ThinkingRow({ id, text }: { id: string; text: string }) {
         detail: <span className="font-sans">{preview}</span>,
       }}
     >
-      {() => <Markdown text={text} className="mt-1 pl-7 text-fg-muted" />}
+      {() => (
+        <div data-find={`${id}:body`}>
+          <Markdown text={text} className="mt-1 pl-7 text-fg-muted" />
+        </div>
+      )}
     </Card>
+  )
+}
+
+const AGENT_STATUS = {
+  working: { icon: LoaderCircle, label: 'Working', colour: 'animate-spin text-accent' },
+  completed: { icon: CircleCheck, label: 'Done', colour: 'text-success' },
+  failed: { icon: CircleAlert, label: 'Failed', colour: 'text-danger' },
+  stopped: { icon: CircleAlert, label: 'Stopped', colour: 'text-fg-muted' },
+}
+
+/** How a sub-agent is getting on: an icon, and how much it did once it's done. */
+function AgentStatus({ run }: { run: AgentRun }) {
+  const { icon: Icon, label, colour } = AGENT_STATUS[run.status]
+  const calls = run.toolUses ?? run.items.filter((item) => item.kind === 'tool').length
+  const done = [
+    calls > 0 && `${calls} tool call${calls === 1 ? '' : 's'}`,
+    run.durationMs !== undefined && formatDuration(run.durationMs),
+  ].filter(Boolean)
+  return (
+    <span className="flex shrink-0 items-center gap-1 text-xs text-fg-muted">
+      <Icon aria-label={label} role="img" className={`size-3.5 ${colour}`} />
+      {done.join(' · ')}
+    </span>
+  )
+}
+
+/** The last thing a working sub-agent did, in a line. */
+function latestStep(run: AgentRun): string | undefined {
+  const last = run.items.at(-1)
+  if (last?.kind === 'tool') {
+    const view = toolView(last.call)
+    return [view.label, view.detailText].filter(Boolean).join(' · ')
+  }
+  if (last?.kind === 'text') return last.text.trim().split('\n')[0]
+  return undefined
+}
+
+function AgentCard({ call, run, ...props }: { call: ToolCall; run: AgentRun } & ItemProps) {
+  const view = toolView(call)
+  const [open] = useCardOpen(call.id)
+  const step = run.status === 'working' && !open ? latestStep(run) : undefined
+  const prompt = typeof call.input.prompt === 'string' ? call.input.prompt : ''
+  return (
+    <div data-tool={call.name} data-agent={run.status}>
+      <Card
+        id={call.id}
+        view={view}
+        testId="agent-card"
+        keepStatus
+        status={<AgentStatus run={run} />}
+      >
+        {() => (
+          <AgentBody id={call.id} prompt={prompt} run={run}>
+            <Nodes {...props} nodes={agentNodes(run)} />
+          </AgentBody>
+        )}
+      </Card>
+      {step && (
+        <p data-testid="agent-step" className="truncate pl-7 text-xs text-fg-muted">
+          {step}
+        </p>
+      )}
+      {run.status === 'failed' && (
+        <ErrorBlock id={`${call.id}:error`} text={call.result?.text || 'The sub-agent failed.'} />
+      )}
+    </div>
+  )
+}
+
+/** The icons of what's folded away: thinking first, then each tool once. */
+function FoldIcons({ thought, tools }: { thought: boolean; tools: readonly string[] }) {
+  const icons = new Set([
+    ...(thought ? [Brain] : []),
+    ...tools.map((name) => toolView({ id: '', name, input: {} }).icon),
+  ])
+  return (
+    <span aria-hidden className="flex shrink-0 items-center gap-1 text-fg-muted">
+      {[...icons].slice(0, 6).map((Icon, n) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: icons have no identity but their place
+        <Icon key={n} className="size-3.5" />
+      ))}
+    </span>
+  )
+}
+
+/** One line standing for several items, which opens to show them. */
+function Fold({
+  node,
+  ...props
+}: { node: Extract<TranscriptNode, { kind: 'group' | 'summary' }> } & ItemProps) {
+  // A turn that ends folds what was being read: stay open if any of it was opened.
+  const [wasOpened] = useState(() => {
+    if (node.kind !== 'summary') return false
+    const { overrides } = useExpanded.getState()
+    return node.items.some(
+      (item) => overrides[item.kind === 'tool' ? item.call.id : item.key] === true,
+    )
+  })
+  const [open, setOpen] = useCardOpen(node.key, wasOpened)
+  const summary = summarize(node.items)
+  const Chevron = open ? ChevronDown : ChevronRight
+  return (
+    <div
+      data-testid={node.kind === 'group' ? 'tool-group' : 'turn-summary'}
+      data-open={String(open)}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-left text-sm text-fg-muted hover:bg-fg/5 hover:text-fg"
+      >
+        <Chevron className="size-4 shrink-0" aria-hidden />
+        {summary.server && node.kind === 'group' ? (
+          <span className="flex min-w-0 items-center gap-2 overflow-hidden">
+            <span className="truncate">{summary.server.name}</span>
+            {summary.server.calls.map(([tool, count]) => (
+              <span
+                key={tool}
+                className="shrink-0 rounded border border-border px-1.5 font-mono text-xs"
+              >
+                {tool} ×{count}
+              </span>
+            ))}
+          </span>
+        ) : (
+          <>
+            <span className="min-w-0 truncate">{summaryLabel(summary)}</span>
+            <FoldIcons thought={summary.thought} tools={summary.tools} />
+          </>
+        )}
+        {!open && summary.failed > 0 && (
+          <span className="shrink-0 text-xs text-danger">
+            {summary.failed} tool call{summary.failed === 1 ? '' : 's'} failed
+          </span>
+        )}
+      </button>
+      {open && (
+        <div className="ml-3 border-l border-border pl-2">
+          <Nodes
+            {...props}
+            nodes={
+              node.kind === 'summary'
+                ? node.nodes
+                : node.items.map((item) => ({ kind: 'item' as const, key: item.key, item }))
+            }
+          />
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Node({ node, ...props }: { node: TranscriptNode } & ItemProps) {
+  return node.kind === 'item' ? (
+    <Item {...props} item={node.item} />
+  ) : (
+    <Fold {...props} node={node} />
+  )
+}
+
+/** A list item the browser neither lays out nor paints while it's off screen. */
+const SKIPPED = '-mx-1 p-1 [contain-intrinsic-size:auto_3rem] [content-visibility:auto]'
+
+/** A list of items and folds inside another: a fold's, or a sub-agent's transcript. */
+function Nodes({ nodes, ...props }: { nodes: readonly TranscriptNode[] } & ItemProps) {
+  return (
+    <ol className="flex flex-col py-1">
+      {nodes.map((node) => (
+        // Skipped while off screen, as rows are: an opened turn can be most of a chat.
+        <li key={node.key} className={SKIPPED}>
+          <Node {...props} node={node} />
+        </li>
+      ))}
+    </ol>
   )
 }
 
@@ -210,20 +417,28 @@ export interface TranscriptActions {
   renderImage?: (file: FileAttachment) => ReactNode
 }
 
-function Item({
-  item,
-  formatTime,
-  onRewind,
-  onUndoFile,
-  onShowTurn,
-  onFork,
-  forkShortcut,
-  renderImage,
-  renderArtifact,
-  onOpenArtifact,
-  earlierShown,
-  onToggleEarlier,
-}: RowProps) {
+/** What every item needs, however deep in folds and sub-agents it is. */
+type ItemProps = {
+  formatTime: (ms: number) => string
+  /** On a `/clear` with messages before it: whether they show, and the way to change that. */
+  earlierShown?: boolean
+  onToggleEarlier?: (key: string) => void
+} & TranscriptActions
+
+function Item({ item, ...props }: { item: TranscriptItem } & ItemProps) {
+  const {
+    formatTime,
+    onRewind,
+    onUndoFile,
+    onShowTurn,
+    onFork,
+    forkShortcut,
+    renderImage,
+    renderArtifact,
+    onOpenArtifact,
+    earlierShown,
+    onToggleEarlier,
+  } = props
   switch (item.kind) {
     case 'user':
       return (
@@ -243,6 +458,7 @@ function Item({
           )}
           <div
             data-testid="user-message"
+            data-find={item.key}
             data-steered={item.steered ? 'true' : undefined}
             className="rounded-lg border border-border bg-bg-elevated px-3 py-2 text-sm whitespace-pre-wrap select-text"
           >
@@ -266,7 +482,7 @@ function Item({
       return (
         <>
           <span className="sr-only">Claude:</span>
-          <div data-testid="assistant-message" className="select-text">
+          <div data-testid="assistant-message" data-find={item.key} className="select-text">
             {renderArtifact ? (
               messageParts(item.text).map((part, n) =>
                 part.kind === 'text' ? (
@@ -286,9 +502,13 @@ function Item({
     case 'thinking':
       return <ThinkingRow id={item.key} text={item.text} />
     case 'tool':
-      return <ToolCard call={item.call} onOpenArtifact={onOpenArtifact} />
+      return item.call.agent ? (
+        <AgentCard {...props} call={item.call} run={item.call.agent} />
+      ) : (
+        <ToolCard call={item.call} onOpenArtifact={onOpenArtifact} />
+      )
     case 'error':
-      return <ErrorBlock text={item.text} />
+      return <ErrorBlock id={item.key} text={item.text} />
     case 'stopped':
       return (
         <p data-testid="stopped" className="text-xs text-fg-muted">
@@ -377,35 +597,30 @@ function Item({
   }
 }
 
-type RowProps = {
-  item: TranscriptItem
-  formatTime: (ms: number) => string
-  /** On a `/clear` with messages before it: whether they show, and the way to change that. */
-  earlierShown?: boolean
-  onToggleEarlier?: (key: string) => void
-} & TranscriptActions
+type RowProps = { node: TranscriptNode } & ItemProps
 
 /**
- * One item in its place. Drawn again only when it says something else: a long chat gains a
- * message without the rest being redrawn. Off screen, the browser neither lays it out nor
- * paints it, though it stays in the page for find and screen readers. (That clips at the edges,
- * so each row has room around it for focus rings.)
+ * One item or fold in its place. Drawn again only when it says something else: a long chat
+ * gains a message without the rest being redrawn. Off screen, the browser neither lays it out
+ * nor paints it, though it stays in the page for find and screen readers. (That clips at the
+ * edges, so each row has room around it for focus rings.)
  */
 const Row = memo(
   function Row(props: RowProps) {
-    const { item } = props
+    const { node } = props
+    const item = node.kind === 'item' ? node.item : node.items[0]
     return (
       <li
-        data-key={item.key}
-        data-index={item.index}
-        data-kind={item.kind}
-        className="-mx-1 p-1 [contain-intrinsic-size:auto_3rem] [content-visibility:auto]"
+        data-key={node.key}
+        data-index={item?.index}
+        data-kind={node.kind === 'item' ? node.item.kind : node.kind}
+        className={SKIPPED}
       >
-        <Item {...props} />
+        <Node {...props} />
       </li>
     )
   },
-  ({ item: before, ...was }, { item: now, ...is }) =>
+  ({ node: before, ...was }, { node: now, ...is }) =>
     sameValue(before, now) &&
     Object.keys({ ...was, ...is }).every(
       (key) => was[key as keyof typeof was] === is[key as keyof typeof is],
@@ -451,26 +666,32 @@ const localTime = (ms: number) => defaultTime.format(ms)
 
 /** A session's transcript: messages, thinking, tool cards and errors, in order. */
 export function Transcript({ events, formatTime = localTime, ...actions }: TranscriptProps) {
-  const items = useMemo(() => buildTranscript(events), [events])
+  const nodes = useMemo(() => layoutTranscript(buildTranscript(events)), [events])
   const stable = useStableActions(actions)
   /** The last `/clear`: what's before it is put away until asked for. */
-  const cleared = items.findLastIndex((item) => item.kind === 'cleared')
+  const cleared = lastCleared(nodes)
+  const clearKey = nodes[cleared]?.key
   const [earlier, setEarlier] = useState<string>()
-  const showEarlier = cleared !== -1 && earlier === items[cleared]?.key
+  /** Find in chat is on something from before it. */
+  const found = useExpanded((state) => clearKey !== undefined && state.revealed.has(clearKey))
+  const showEarlier = clearKey !== undefined && (earlier === clearKey || found)
   const toggleEarlier = useCallback(
-    (key: string) => setEarlier((shown) => (shown === key ? undefined : key)),
-    [],
+    (key: string) => {
+      setEarlier(showEarlier ? undefined : key)
+      if (showEarlier) useExpanded.getState().setExpanded(key, false)
+    },
+    [showEarlier],
   )
   return (
     <ol aria-label="Messages" className="flex flex-col gap-1">
-      {items.slice(showEarlier ? 0 : Math.max(cleared, 0)).map((item) => (
+      {nodes.slice(showEarlier ? 0 : Math.max(cleared, 0)).map((node) => (
         <Row
-          key={item.key}
-          item={item}
+          key={node.key}
+          node={node}
           formatTime={formatTime}
           {...stable}
           // Offered at the last `/clear`, when something came before it.
-          {...(item === items[cleared] &&
+          {...(node === nodes[cleared] &&
             cleared > 0 && { earlierShown: showEarlier, onToggleEarlier: toggleEarlier })}
         />
       ))}
