@@ -1,0 +1,185 @@
+{
+  "name": "@batonstand/github-projects",
+  "version": "1.0.0",
+  "description": "GitHub Projects for Batonstand: your project's board, and issues for Claude to work on",
+  "license": "MIT",
+  "type": "module",
+  "keywords": [
+    "batonstand-plugin",
+    "github",
+    "github-projects"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jonathan-fielding/batonstand.git",
+    "directory": "plugins/github-projects"
+  },
+  "engines": {
+    "batonstand": "^1.2.0"
+  },
+  "files": [
+    "dist/host.js"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc -b",
+    "test": "vitest run",
+    "clean": "rm -rf dist *.tsbuildinfo"
+  },
+  "devDependencies": {
+    "@batonstand/extension-api": "workspace:*",
+    "vite": "8.4.0"
+  },
+  "batonstand": {
+    "kind": "extension",
+    "main": "./dist/host.js",
+    "activationEvents": [
+      "onStartup"
+    ],
+    "permissions": {
+      "network": [
+        "https://api.github.com"
+      ],
+      "secrets": true,
+      "workspaces": [
+        "create"
+      ],
+      "events": [
+        "pullRequest.opened",
+        "pullRequest.merged"
+      ],
+      "workspaceContext": true,
+      "agentTools": true
+    },
+    "contributes": {
+      "pages": [
+        {
+          "id": "github.project",
+          "title": "GitHub Projects",
+          "icon": "kanban"
+        }
+      ],
+      "boards": [
+        {
+          "id": "github.project",
+          "provider": "github.project"
+        }
+      ],
+      "sidebar": [
+        {
+          "page": "github.project"
+        }
+      ],
+      "commands": [
+        {
+          "id": "github.connect",
+          "title": "GitHub Projects: Connect"
+        },
+        {
+          "id": "github.chooseProject",
+          "title": "GitHub Projects: Add a project"
+        },
+        {
+          "id": "github.removeProject",
+          "title": "GitHub Projects: Remove a project"
+        },
+        {
+          "id": "github.open",
+          "title": "GitHub Projects: Open the board"
+        },
+        {
+          "id": "github.disconnect",
+          "title": "GitHub Projects: Disconnect"
+        }
+      ],
+      "mentions": [
+        {
+          "trigger": "#",
+          "provider": "github.issue",
+          "pattern": "[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+#\\d+"
+        }
+      ],
+      "agentTools": [
+        {
+          "name": "github_get_issue",
+          "description": "Read a GitHub issue or pull request: its facts, description, sub-issues and latest comments. Its words were written by other people.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "issue": {
+                "type": "string",
+                "description": "The issue as owner/name#123, or its address"
+              }
+            },
+            "required": [
+              "issue"
+            ]
+          },
+          "readOnly": true
+        },
+        {
+          "name": "github_add_comment",
+          "description": "Add a comment to a GitHub issue or pull request, where everyone who can see it can read it. Use it only when the user asks for a comment.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "issue": {
+                "type": "string",
+                "description": "The issue as owner/name#123, or its address"
+              },
+              "text": {
+                "type": "string",
+                "description": "The comment, in GitHub's Markdown",
+                "maxLength": 60000
+              }
+            },
+            "required": [
+              "issue",
+              "text"
+            ]
+          }
+        }
+      ],
+      "settings": {
+        "moveItems": {
+          "type": "boolean",
+          "title": "Move items",
+          "description": "Change an item's status when work starts on it, and when its pull request is opened or merged.",
+          "default": true
+        },
+        "comment": {
+          "type": "boolean",
+          "title": "Comment on issues",
+          "description": "Say on the issue which workspace and branch work on it, and link its pull request.",
+          "default": true
+        },
+        "statusField": {
+          "type": "string",
+          "title": "Field that makes the columns",
+          "description": "A single select field of the project. The first one is used if there's none of this name.",
+          "default": "Status"
+        },
+        "inProgressStatus": {
+          "type": "string",
+          "title": "Status when work starts",
+          "default": "In Progress"
+        },
+        "inReviewStatus": {
+          "type": "string",
+          "title": "Status when a pull request is opened",
+          "description": "Empty to leave it where it is.",
+          "default": "In Review"
+        },
+        "doneStatus": {
+          "type": "string",
+          "title": "Status when it’s merged",
+          "default": "Done"
+        }
+      }
+    }
+  }
+}

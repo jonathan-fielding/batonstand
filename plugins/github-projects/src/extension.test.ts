@@ -1,0 +1,596 @@
+import type {
+  BoardProvider,
+  Dialog,
+  ExtensionContext,
+  Json,
+  MentionProvider,
+  NewWorkspace,
+  SettingValue,
+} from '@batonstand/extension-api'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import packageJson from '../package.json' with { type: 'json' }
+import { REFRESH_MS } from './board.ts'
+import { parseReference } from './github.ts'
+import { activate, deactivate } from './index.ts'
+import { createFakeGitHub, TOKEN } from './testing/fake-github.ts'
+import { remoteName } from './work.ts'
+
+let github: ReturnType<typeof createFakeGitHub>
+let kv: Map<string, Json>
+let secrets: Map<string, string>
+let settings: Map<string, SettingValue>
+/** What the user answers each dialog with, in turn; null cancels. */
+let answers: (Record<string, string> | null)[]
+let dialogs: Dialog[]
+let toasts: string[]
+let created: NewWorkspace[]
+let opened: string[]
+let reread: number
+let board: BoardProvider
+let mentions: MentionProvider
+let commands: Map<string, () => unknown>
+let events: Map<string, (event: never) => unknown>
+let tools: Map<string, (input: Record<string, Json>) => string | Promise<string>>
+
+/** The app as the extension sees it, with only what it asks for. */
+function context(): ExtensionContext {
+  const app = {
+    settings: { get: (key: string) => settings.get(key) },
+    secrets: {
+      get: async (key: string) => secrets.get(key),
+      set: async (key: string, value: string) => void secrets.set(key, value),
+      delete: async (key: string) => void secrets.delete(key),
+    },
+    storage: {
+      kv: {
+        get: async (key: string) => kv.get(key),
+        set: async (key: string, value: Json) => void kv.set(key, value),
+        delete: async (key: string) => void kv.delete(key),
+        keys: async () => [...kv.keys()],
+      },
+    },
+    http: { fetch: (url: string, init?: RequestInit) => github.handle(new Request(url, init)) },
+    ui: {
+      toast: async (words: string) => void toasts.push(words),
+      openPage: async (page: string) => void opened.push(page),
+      showDialog: async (dialog: Dialog) => {
+        dialogs.push(dialog)
+        const answer = answers.shift()
+        if (answer === undefined) throw new Error(`Nobody answers “${dialog.title}”.`)
+        return answer ?? undefined
+      },
+    },
+    repositories: {
+      list: async () => [
+        { id: 'r0', name: 'other', kind: 'repository', remoteUrl: null },
+        {
+          id: 'r1',
+          name: 'atlas',
+          kind: 'repository',
+          remoteUrl: 'git@github.com:Acme/atlas.git',
+        },
+        { id: 'p1', name: 'notes', kind: 'project', remoteUrl: null },
+      ],
+    },
+    workspaces: {
+      create: async (workspace: NewWorkspace) => {
+        created.push(workspace)
+        const id = `w${created.length}`
+        return {
+          workspace: { id, name: workspace.name, branch: workspace.branch ?? null },
+          sessionId: 's1',
+        }
+      },
+    },
+    workspaceContext: { directory: '.context/ext/github' },
+    boards: {
+      registerProvider: (_id: string, provider: BoardProvider) => {
+        board = provider
+        provider.onDidChange?.(() => {
+          reread += 1
+        })
+      },
+    },
+    mentions: {
+      registerProvider: (_id: string, provider: MentionProvider) => {
+        mentions = provider
+      },
+    },
+    agentTools: {
+      register: (name: string, handler: (input: Record<string, Json>) => Promise<string>) =>
+        tools.set(name, handler),
+    },
+    commands: { register: (id: string, run: () => unknown) => commands.set(id, run) },
+    events: {
+      on: (name: string, handler: (event: never) => unknown) => events.set(name, handler),
+    },
+  }
+  return app as unknown as ExtensionContext
+}
+
+beforeEach(() => {
+  github = createFakeGitHub()
+  kv = new Map()
+  secrets = new Map()
+  settings = new Map<string, SettingValue>([
+    ['moveItems', true],
+    ['comment', true],
+    ['statusField', 'Status'],
+    ['inProgressStatus', 'In Progress'],
+    ['inReviewStatus', 'in review'],
+    ['doneStatus', 'Done'],
+  ])
+  answers = []
+  dialogs = []
+  toasts = []
+  created = []
+  opened = []
+  reread = 0
+  commands = new Map()
+  events = new Map()
+  tools = new Map()
+  activate(context())
+})
+afterEach(() => {
+  deactivate?.()
+  vi.useRealTimers()
+})
+
+const run = (command: string) => commands.get(command)?.()
+const connect = async () => {
+  answers.push({ token: TOKEN }, { project: 'PVT_roadmap' })
+  await run('github.connect')
+}
+const hear = (name: string, workspaceId: string) =>
+  events.get(name)?.({
+    workspaceId,
+    repository: 'acme/atlas',
+    number: 7,
+    url: 'https://github.com/acme/atlas/pull/7',
+    title: 'Fix it',
+  } as never)
+const cardsOf = async () => {
+  await board.getColumns()
+  return board.getCards()
+}
+const startIssue = async () => {
+  await connect()
+  await board.getColumns()
+  answers.push({ repository: 'r1', base: ' release ', message: 'Do it' })
+  await board.runAction?.('assign', 'PVTI_1')
+}
+
+describe('the GitHub Projects extension', () => {
+  it('asks GitHub nothing until it’s used', async () => {
+    expect(await mentions.search('sign')).toEqual([])
+    expect(await mentions.resolve('acme/atlas#1')).toBeUndefined()
+    await hear('pullRequest.opened', 'w1')
+    expect(github.requests).toEqual([])
+  })
+
+  it('connects, asking again until GitHub accepts the token, and shows the board', async () => {
+    answers.push(
+      { token: ' ' },
+      { token: 'wrong' },
+      { token: ` ${TOKEN} ` },
+      {
+        project: 'PVT_roadmap',
+      },
+    )
+    await run('github.connect')
+    expect(dialogs.map((dialog) => dialog.message)).toEqual([
+      expect.stringContaining('scopes project, repo, read:org'),
+      'Enter the token.',
+      expect.stringContaining('didn’t accept the token'),
+      expect.stringContaining('Projects you add'),
+    ])
+    expect(dialogs[0]?.fields?.[0]?.type).toBe('password')
+    expect(secrets.get('token')).toBe(TOKEN)
+    expect(kv.get('login')).toBe('sam')
+    expect(JSON.stringify([...kv])).not.toContain(TOKEN)
+    // Closed projects aren't offered; another can be found by its address.
+    expect(dialogs[3]?.fields?.[0]?.options).toEqual([
+      { value: 'PVT_personal', label: 'Personal (sam)' },
+      { value: 'PVT_roadmap', label: 'Roadmap (acme)' },
+      { value: 'address', label: 'Another, by its address…' },
+    ])
+
+    expect(await board.getColumns()).toEqual([
+      { id: 'none', title: 'No Status' },
+      { id: 'todo', title: 'Todo' },
+      { id: 'doing', title: 'In Progress' },
+      { id: 'review', title: 'In Review' },
+      { id: 'done', title: 'Done' },
+    ])
+    github.settings.pageSize = 2
+    const cards = await board.getCards()
+    // The archived item isn't shown.
+    expect(cards.map((card) => [card.id, card.columnId])).toEqual([
+      ['PVTI_1', 'todo'],
+      ['PVTI_2', 'none'],
+      ['PVTI_3', 'review'],
+      ['PVTI_4', 'todo'],
+    ])
+    expect(cards[0]).toEqual({
+      id: 'PVTI_1',
+      columnId: 'todo',
+      title: 'Fix the sign-in form',
+      subtitle: 'acme/atlas#1',
+      badges: ['Issue', 'bug'],
+      assignee: 'Sam Lee',
+      url: 'https://github.com/acme/atlas/issues/1',
+      linkedWorkspaceId: undefined,
+    })
+    expect(cards[1]?.badges).toEqual(['Issue', 'Closed'])
+    expect(cards[2]?.badges).toEqual(['Pull request'])
+    expect(cards[3]).toMatchObject({ title: 'Plan the launch', subtitle: 'Draft issue' })
+    expect(cards[3]?.url).toBeUndefined()
+  })
+
+  it('says when the token is refused later', async () => {
+    await connect()
+    secrets.set('token', 'expired')
+    await expect(cardsOf()).rejects.toThrow('run “GitHub Projects: Connect”')
+  })
+
+  it('asks to connect when the board is first opened, and only once', async () => {
+    answers.push(null)
+    await expect(board.getColumns()).rejects.toThrow('No GitHub project yet')
+    await expect(board.getColumns()).rejects.toThrow('No GitHub project yet')
+    expect(dialogs).toHaveLength(1)
+  })
+
+  it('adds a project by its address, switches between them, and removes one', async () => {
+    await connect()
+    answers.push(
+      { project: 'address' },
+      { address: 'github.com/acme/atlas' },
+      { address: 'https://github.com/orgs/beacon/projects/8' },
+      { address: 'https://github.com/orgs/beacon/projects/9/views/1' },
+    )
+    await run('github.chooseProject')
+    expect(dialogs.slice(-3).map((dialog) => dialog.message)).toEqual([
+      'Give the project’s address, as your browser shows it.',
+      expect.stringContaining('That isn’t a project’s address'),
+      expect.stringContaining('no such project'),
+    ])
+    // What was typed stays.
+    expect(dialogs.at(-1)?.fields?.[0]?.value).toBe('https://github.com/orgs/beacon/projects/8')
+    expect(kv.get('project')).toMatchObject({
+      id: 'PVT_public',
+      title: 'Open source',
+      owner: 'beacon',
+    })
+    expect(reread).toBeGreaterThan(0)
+
+    const options = await board.getOptions?.()
+    expect(options?.[0]).toEqual({
+      id: 'project',
+      title: 'Project',
+      value: 'PVT_public',
+      choices: [
+        { value: 'PVT_roadmap', label: 'Roadmap (acme)' },
+        { value: 'PVT_public', label: 'Open source (beacon)' },
+        { value: 'add', label: 'Add a project…' },
+      ],
+    })
+    await board.setOption?.('project', 'PVT_roadmap')
+    expect(kv.get('project')).toMatchObject({ id: 'PVT_roadmap' })
+
+    answers.push({ project: 'PVT_roadmap' })
+    await run('github.removeProject')
+    expect(kv.get('projects')).toEqual([expect.objectContaining({ id: 'PVT_public' })])
+    expect(kv.get('project')).toMatchObject({ id: 'PVT_public' })
+  })
+
+  it('moves a card by setting its status, or clearing it', async () => {
+    await connect()
+    await cardsOf()
+    await board.moveCard?.('PVTI_1', 'doing')
+    expect(github.statusOf('PVTI_1')).toBe('In Progress')
+    await board.moveCard?.('PVTI_1', 'none')
+    expect(github.statusOf('PVTI_1')).toBeUndefined()
+    await expect(board.moveCard?.('PVTI_1', 'gone')).rejects.toThrow('The project has changed')
+  })
+
+  it('makes columns of another single select field when the settings name one', async () => {
+    settings.set('statusField', 'priority')
+    await connect()
+    expect((await board.getColumns()).map((column) => column.title)).toEqual([
+      'No Priority',
+      'High',
+      'Low',
+    ])
+    const cards = await board.getCards()
+    expect(cards.map((card) => [card.id, card.columnId])).toEqual([
+      ['PVTI_1', 'high'],
+      ['PVTI_2', 'none'],
+      ['PVTI_3', 'low'],
+      ['PVTI_4', 'none'],
+    ])
+  })
+
+  it('groups cards into swimlanes, and each project remembers how', async () => {
+    await connect()
+    await cardsOf()
+    const options = await board.getOptions?.()
+    expect(options?.find((one) => one.id === 'swimlanes')?.choices).toEqual([
+      { value: 'assignee', label: 'Assignees' },
+      { value: 'repository', label: 'Repositories' },
+      { value: 'milestone', label: 'Milestones' },
+      { value: 'field:F_priority', label: 'Priority' },
+      { value: 'field:F_sprint', label: 'Sprint' },
+      { value: 'none', label: 'No swimlanes' },
+    ])
+    const asked = github.requests.length
+    await board.setOption?.('swimlanes', 'field:F_priority')
+    let cards = await board.getCards()
+    // Only the lanes changed: GitHub isn't asked again.
+    expect(github.requests.length).toBe(asked)
+    expect(await board.getLanes?.()).toEqual([
+      { id: 'field:F_priority:high', title: 'High' },
+      { id: 'field:F_priority:low', title: 'Low' },
+      { id: 'field:F_priority:', title: 'No Priority' },
+    ])
+    expect(cards.map((card) => [card.id, card.laneId])).toEqual([
+      ['PVTI_1', 'field:F_priority:high'],
+      ['PVTI_2', 'field:F_priority:'],
+      ['PVTI_3', 'field:F_priority:low'],
+      ['PVTI_4', 'field:F_priority:'],
+    ])
+
+    await board.setOption?.('swimlanes', 'field:F_sprint')
+    await board.getCards()
+    expect((await board.getLanes?.())?.map((lane) => lane.title)).toEqual(['Sprint 1', 'No Sprint'])
+
+    await board.setOption?.('swimlanes', 'repository')
+    await board.getCards()
+    expect((await board.getLanes?.())?.map((lane) => lane.title)).toEqual([
+      'acme/atlas',
+      'acme/beacon',
+      'Drafts',
+    ])
+
+    await board.setOption?.('swimlanes', 'assignee')
+    cards = await board.getCards()
+    expect((await board.getLanes?.())?.map((lane) => lane.title)).toEqual([
+      'Alex Kim',
+      'Sam Lee',
+      'Unassigned',
+    ])
+    expect(kv.get('swimlanes:PVT_roadmap')).toBe('assignee')
+    await expect(board.setOption?.('swimlanes', 'field:F_status')).rejects.toThrow('no such choice')
+  })
+
+  it('filters cards by assignee, kind and when they were closed', async () => {
+    await connect()
+    await cardsOf()
+    const ids = async () => (await board.getCards()).map((card) => card.id)
+    const options = await board.getOptions?.()
+    expect(options?.find((one) => one.id === 'assignee')?.choices).toEqual([
+      { value: '', label: 'Anyone' },
+      { value: 'me', label: 'Me' },
+      { value: 'none', label: 'Unassigned' },
+      { value: 'alex', label: 'Alex Kim' },
+      { value: 'sam', label: 'Sam Lee' },
+    ])
+    await board.setOption?.('assignee', 'me')
+    expect(await ids()).toEqual(['PVTI_1'])
+    await board.setOption?.('assignee', 'none')
+    expect(await ids()).toEqual(['PVTI_3', 'PVTI_4'])
+    await board.setOption?.('assignee', '')
+
+    await board.setOption?.('kind', 'DraftIssue')
+    expect(await ids()).toEqual(['PVTI_4'])
+    await board.setOption?.('kind', '')
+
+    // Closed 10 days ago.
+    await board.setOption?.('closed', '14')
+    expect(await ids()).toContain('PVTI_2')
+    await board.setOption?.('closed', '7')
+    expect(await ids()).not.toContain('PVTI_2')
+    await board.setOption?.('closed', '0')
+    expect(await ids()).toEqual(['PVTI_1', 'PVTI_3', 'PVTI_4'])
+    expect(kv.get('filters:PVT_roadmap')).toEqual({ closed: 0 })
+    await expect(board.setOption?.('kind', 'Epic')).rejects.toThrow('no such choice')
+  })
+
+  it('assigns an issue to Claude, and moves it along as its pull request goes', async () => {
+    await startIssue()
+    const [dialog] = dialogs.slice(-1)
+    expect(dialog?.title).toBe('Assign acme/atlas#1 to Claude')
+    // The repository the issue is in, found by its remote.
+    expect(dialog?.fields?.[0]?.value).toBe('r1')
+    expect(dialog?.fields?.[2]?.value).toBe(
+      'Read .context/ext/github/atlas-1.md, the GitHub issue acme/atlas#1, and implement it. When you open its pull request, write “Closes acme/atlas#1” in the description.',
+    )
+    expect(created).toHaveLength(1)
+    const [workspace] = created
+    expect(workspace).toMatchObject({
+      repositoryId: 'r1',
+      name: 'issue-1',
+      branch: 'issue/1-fix-the-sign-in-form',
+      baseBranch: 'release',
+      firstSession: { message: 'Do it', title: 'acme/atlas#1' },
+    })
+    const file = workspace?.files?.[0]
+    expect(file?.path).toBe('atlas-1.md')
+    expect(file?.contents).toContain('# acme/atlas#1: Fix the sign-in form')
+    expect(file?.contents).toContain('- Labels: bug')
+    expect(file?.contents).toContain('- Milestone: v1')
+    expect(file?.contents).toContain('- [ ] Signing in works.')
+    expect(file?.contents).toMatch(/### alex, 2026-11-02\n\nFirst\.[\s\S]*### sam, 2026-11-03/)
+
+    expect(github.statusOf('PVTI_1')).toBe('In Progress')
+    expect(github.comments).toEqual([
+      {
+        subject: 'I_1',
+        body: 'Work started in Batonstand, in the workspace issue-1 on the branch `issue/1-fix-the-sign-in-form`.',
+      },
+    ])
+    expect(toasts).toEqual([])
+    expect((await board.getCards()).find((card) => card.id === 'PVTI_1')?.linkedWorkspaceId).toBe(
+      'w1',
+    )
+
+    await hear('pullRequest.opened', 'w1')
+    await hear('pullRequest.opened', 'w1')
+    expect(github.statusOf('PVTI_1')).toBe('In Review')
+    expect(github.comments.slice(1)).toEqual([
+      { subject: 'I_1', body: 'Pull request opened: https://github.com/acme/atlas/pull/7' },
+    ])
+    await hear('pullRequest.merged', 'w1')
+    expect(github.statusOf('PVTI_1')).toBe('Done')
+    expect(github.comments).toHaveLength(2)
+    // Another workspace's pull request isn't this item's.
+    await hear('pullRequest.opened', 'w9')
+    expect(github.statusOf('PVTI_1')).toBe('Done')
+  })
+
+  it('leaves items and issues alone when the settings say so', async () => {
+    settings.set('moveItems', false)
+    settings.set('comment', false)
+    await startIssue()
+    await hear('pullRequest.opened', 'w1')
+    expect(github.statusOf('PVTI_1')).toBe('Todo')
+    expect(github.comments).toEqual([])
+  })
+
+  it('warns when the project has no status of the name the settings give', async () => {
+    settings.set('inReviewStatus', 'Waiting')
+    await startIssue()
+    await hear('pullRequest.opened', 'w1')
+    expect(toasts).toEqual([expect.stringContaining('Roadmap has no status “Waiting”')])
+    expect(github.comments).toHaveLength(2)
+    // It's tried again the next time it's heard.
+    settings.set('inReviewStatus', '')
+    await hear('pullRequest.opened', 'w1')
+    expect(toasts).toHaveLength(1)
+    expect(github.comments).toHaveLength(3)
+  })
+
+  it('assigns a draft, which has no issue to comment on', async () => {
+    await connect()
+    await board.getColumns()
+    answers.push({ repository: 'p1', base: 'ignored', message: 'Go' })
+    await board.runAction?.('assign', 'PVTI_4')
+    expect(dialogs.at(-1)?.title).toBe('Assign a draft to Claude')
+    expect(created[0]).toEqual({
+      repositoryId: 'p1',
+      name: 'draft-plan-the-launch',
+      firstSession: { message: 'Go', title: 'Plan the launch' },
+      files: [
+        {
+          path: 'draft-plan-the-launch.md',
+          contents: expect.stringContaining('A draft issue in the GitHub project Roadmap'),
+        },
+      ],
+    })
+    expect(created[0]?.files?.[0]?.contents).toContain('Dates and who.')
+    expect(github.statusOf('PVTI_4')).toBe('In Progress')
+    expect(github.comments).toEqual([])
+  })
+
+  it('doesn’t assign a pull request', async () => {
+    await connect()
+    await board.getColumns()
+    await expect(board.runAction?.('assign', 'PVTI_3')).rejects.toThrow('That’s a pull request')
+    expect(created).toEqual([])
+  })
+
+  it('finds issues after #, among the projects’ owners, and reads one named', async () => {
+    await connect()
+    expect(await mentions.search('sign')).toEqual([
+      { id: 'acme/atlas#1', label: 'acme/atlas#1', detail: 'Fix the sign-in form' },
+    ])
+    expect(github.requests.at(-1)?.variables.query).toBe('sign user:acme sort:updated-desc')
+    expect(await mentions.resolve('acme/atlas#1')).toEqual({
+      filename: 'atlas-1.md',
+      contents: expect.stringContaining('The button does nothing.'),
+    })
+    // Text that only looked like an issue.
+    expect(await mentions.resolve('acme/atlas#99')).toBeUndefined()
+    expect(await mentions.resolve('nobody/nothing#1')).toBeUndefined()
+  })
+
+  it('gives agents tools to read an issue and comment on it', async () => {
+    await expect(tools.get('github_get_issue')?.({ issue: 'acme/atlas#1' })).rejects.toThrow(
+      'isn’t connected',
+    )
+    await connect()
+    expect(
+      await tools.get('github_get_issue')?.({ issue: 'https://github.com/acme/beacon/pull/3' }),
+    ).toContain('- Kind: Pull request')
+    await expect(tools.get('github_get_issue')?.({ issue: 'atlas#1' })).rejects.toThrow(
+      'owner/name#123',
+    )
+    expect(
+      await tools.get('github_add_comment')?.({ issue: 'acme/atlas#1', text: ' Looks good. ' }),
+    ).toBe('Commented on https://github.com/acme/atlas/issues/1.')
+    expect(github.comments).toEqual([{ subject: 'I_1', body: 'Looks good.' }])
+    await expect(
+      tools.get('github_add_comment')?.({ issue: 'acme/atlas#1', text: ' ' }),
+    ).rejects.toThrow('empty')
+  })
+
+  it('reads the board again while it’s open', async () => {
+    vi.useFakeTimers()
+    deactivate?.()
+    activate(context())
+    await connect()
+    const before = reread
+    await cardsOf()
+    vi.advanceTimersByTime(REFRESH_MS)
+    expect(reread).toBe(before + 1)
+    vi.advanceTimersByTime(REFRESH_MS * 2)
+    // Not read since: it's been closed.
+    expect(reread).toBe(before + 1)
+  })
+
+  it('opens the board from the command palette', async () => {
+    answers.push({ token: TOKEN }, { project: 'PVT_roadmap' })
+    await run('github.open')
+    expect(opened).toEqual(['github.project'])
+  })
+
+  it('forgets the token and projects when disconnected', async () => {
+    await connect()
+    await board.setOption?.('kind', 'Issue')
+    await run('github.disconnect')
+    expect(secrets.size).toBe(0)
+    expect([...kv.keys()]).toEqual([])
+  })
+
+  it('declares what it uses', () => {
+    const { contributes, permissions } = packageJson.batonstand
+    expect(contributes.agentTools.map((tool) => tool.name).sort()).toEqual([...tools.keys()].sort())
+    expect(contributes.commands.map((command) => command.id).sort()).toEqual(
+      [...commands.keys()].sort(),
+    )
+    expect(permissions.events.sort()).toEqual([...events.keys()].sort())
+    const pattern = new RegExp(`^(?:${contributes.mentions[0]?.pattern})$`)
+    expect(pattern.test('acme/atlas#12')).toBe(true)
+    expect(pattern.test('atlas#12')).toBe(false)
+  })
+})
+
+describe('references', () => {
+  it('reads owner/name#number and addresses', () => {
+    expect(parseReference('acme/atlas#12')).toEqual({ owner: 'acme', name: 'atlas', number: 12 })
+    expect(parseReference('https://github.com/acme/at.las/pull/3/files')).toBeUndefined()
+    expect(parseReference('https://github.com/acme/at.las/pull/3')).toEqual({
+      owner: 'acme',
+      name: 'at.las',
+      number: 3,
+    })
+    expect(parseReference('https://evil.example/acme/atlas/issues/1')).toBeUndefined()
+    expect(parseReference('#12')).toBeUndefined()
+  })
+
+  it('knows a repository from its remote', () => {
+    expect(remoteName('git@github.com:Acme/Atlas.git')).toBe('acme/atlas')
+    expect(remoteName('https://github.com/acme/atlas')).toBe('acme/atlas')
+    expect(remoteName('https://gitlab.com/acme/atlas.git')).toBeUndefined()
+    expect(remoteName(null)).toBeUndefined()
+  })
+})

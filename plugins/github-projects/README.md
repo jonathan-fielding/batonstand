@@ -1,0 +1,81 @@
+# @batonstand/github-projects
+
+GitHub Projects for [Batonstand](https://github.com/jonathan-fielding/batonstand#readme): your
+project's board in the app, and issues for Claude to work on.
+
+## Set up
+
+1. In Batonstand, open **Settings → Plugins**, enter `@batonstand/github-projects` and install
+   it. Until it's published, build it (`pnpm --filter @batonstand/github-projects build`) and use
+   **Load from folder** on this folder.
+2. Make a token (below).
+3. Click **GitHub Projects** in the sidebar, or run **GitHub Projects: Connect** (⌘K). Give the
+   token, then choose a project.
+4. To show other projects, choose **Add a project…** from the **Project** menu above the board,
+   or run **GitHub Projects: Add a project**. A project that isn't listed, such as another
+   organisation's, can be added by its address. **GitHub Projects: Remove a project** takes one
+   away.
+
+### The token
+
+At <https://github.com/settings/tokens>, make either kind:
+
+- **Classic:** the scopes `project`, `repo` and `read:org`. `read:project` is enough to only look,
+  but not to move items.
+- **Fine-grained:** for the owner of the project, **Projects** (read and write) under
+  organisation or account permissions; for its repositories, **Issues** (read and write) and
+  **Pull requests** (read). An organisation may have to approve the token. If projects of your
+  own account aren't listed, use a classic token: fine-grained ones may not reach them.
+
+## What it does
+
+- **Board.** A column for each choice of the project's **Status** field, and **No Status** for
+  items without one, read again each minute while it's open. Drag a card, or use its menu, to
+  change its status. Issues, pull requests and draft issues are shown; archived items aren't.
+  Switch between the projects you've added with the **Project** menu above it. To make columns
+  of another single select field, name it under **Settings → Plugins**.
+- **Swimlanes.** Group the cards into rows by **assignee**, **repository**, **milestone**, or any
+  of the project's single select or iteration fields, such as Priority or Sprint. Items without
+  one go in the last row. Each project remembers its own choice.
+- **Filters.** Narrow the board with the menus above it; each project remembers its own.
+  - **Assignee:** anyone, me, unassigned, or one of the people on the board.
+  - **Kind:** issues, pull requests or drafts.
+  - **Hide closed:** leave out issues and pull requests closed more than a day, 3 days, 1, 2 or
+    4 weeks ago, or all closed ones.
+- **Assign to Claude** (a card's menu, for an issue or a draft): choose the repository (the
+  issue's own, if Batonstand has it) and base branch, and edit the first message. A workspace
+  starts on a branch `issue/123-title`, with the issue (description, sub-issues and latest
+  comments) as a file Claude reads. Claude is asked to write “Closes owner/name#123” in its pull
+  request, so GitHub links the two. Claude plans first, and waits for your approval (Settings →
+  Plugins → **Plan first for extensions**).
+- **The item follows.** Its status is set to “In Progress” and the issue is told of the workspace
+  and branch; when the workspace's pull request is opened the status becomes “In Review” and the
+  issue gets the link, and when it's merged, “Done”. Names are matched whatever their capitals.
+  A project without a status of that name gets a warning: name one it has, or leave the setting
+  empty to skip that step. Batonstand has to be running to hear of pull requests.
+- **Mentions.** Type `#` to find an issue or pull request in the repositories of your projects'
+  owners, or write one as `owner/name#123`: Claude gets it as a file.
+- **Tools for Claude.** In any chat, Claude can read an issue or pull request
+  (`github_get_issue`) and comment on one (`github_add_comment`). It asks you before every
+  comment, showing you the words.
+
+Turn GitHub Projects off for one repository in the repository's settings, under **Extensions**.
+
+Under **Settings → Plugins** you can turn off moving items or commenting, choose the field that
+makes the columns, and name your project's statuses.
+
+## What leaves your Mac
+
+Only requests to `api.github.com`, with your token: reading your projects, their fields and
+items; searching for what you type after `#` among your projects' owners' issues; reading each
+issue written as `owner/name#123` in your messages, and those Claude asks for; posting the
+comments you let it; and, unless turned off, changing items' status and commenting on issues
+(the comments name the workspace and branch, and link the pull request). The token is kept
+encrypted with your Keychain.
+
+An issue's words are written by whoever can edit it. Read what Claude plans before you approve
+it.
+
+## Not yet
+
+GitHub Enterprise Server, creating issues from the board, and column limits.
