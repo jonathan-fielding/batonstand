@@ -77,6 +77,20 @@ describe('session log', () => {
     expect(log.read(session, { fromIndex: 5 })).toEqual([])
   })
 
+  it('reads only the types asked for, and the reverted events without their content', async () => {
+    await log.append(session, [user('t1'), agent({ type: 'result' }, 't1'), user('t2')])
+    expect(log.read(session, { types: ['userMessage'] }).map((e) => e.sessionIndex)).toEqual([0, 2])
+    expect(log.reverted(session, 2)).toEqual([])
+    const { revertedAt } = await db.write('revertSessionEvents', {
+      sessionId: session,
+      indexes: [1, 2],
+    })
+    expect(log.reverted(session, 1)).toEqual([{ sessionIndex: 1, revertedAt }])
+    expect(log.reverted(session, 2).map((e) => e.sessionIndex)).toEqual([1, 2])
+    expect(log.read(session, { types: ['userMessage'] }).map((e) => e.sessionIndex)).toEqual([0])
+    expect(db.reads.lastSessionEventAt(session)).toBe(log.read(session)[0]?.receivedAt)
+  })
+
   it('skips redelivered events and drops payloads that are never stored', async () => {
     const message = user('t1')
     const delta = agent({ type: 'stream_event', event: { type: 'content_block_delta' } }, 't1')

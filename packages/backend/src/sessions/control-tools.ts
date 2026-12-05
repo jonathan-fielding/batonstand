@@ -287,7 +287,6 @@ export function createControlTools({
   }
 
   function sessionItem(session: Session): SessionItem {
-    const last = db.reads.listSessionEvents(session.id).at(-1)
     return {
       id: session.id,
       workspaceId: session.workspaceId,
@@ -297,7 +296,7 @@ export function createControlTools({
       state: STATES.has(session.status) ? (session.status as SessionItem['state']) : 'idle',
       archived: session.closedAt !== null,
       createdAt: session.createdAt,
-      lastMessageAt: last?.receivedAt ?? null,
+      lastMessageAt: db.reads.lastSessionEventAt(session.id),
     }
   }
 

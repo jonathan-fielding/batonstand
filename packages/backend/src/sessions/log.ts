@@ -27,11 +27,20 @@ export interface SessionLog {
     events: readonly unknown[],
     options?: { receivedAt?: number },
   ): Promise<AppendResult & { dropped: string[] }>
-  /** Events from `fromIndex` on, in order; reverted ones are left out unless asked for. */
+  /**
+   * Events from `fromIndex` on, in order; reverted ones are left out unless asked for. With
+   * `types`, only those: much quicker when the agent's events aren't needed.
+   */
   read(
     sessionId: string,
-    options?: { fromIndex?: number; includeReverted?: boolean },
+    options?: {
+      fromIndex?: number
+      includeReverted?: boolean
+      types?: readonly StoredSessionEvent['type'][]
+    },
   ): StoredSessionEvent[]
+  /** The events reverted up to `toIndex`, and when: read without their content. */
+  reverted(sessionId: string, toIndex: number): { sessionIndex: number; revertedAt: number }[]
   turns(sessionId: string): Turn[]
   setStatus(sessionId: string, status: SessionStatus): Promise<void>
 }
@@ -75,6 +84,10 @@ export function createSessionLog(db: Database): SessionLog {
             revertedAt: row.revertedAt,
           }) as StoredSessionEvent,
       )
+    },
+
+    reverted(sessionId, toIndex) {
+      return db.reads.revertedSessionEvents(sessionId, toIndex)
     },
 
     turns(sessionId) {

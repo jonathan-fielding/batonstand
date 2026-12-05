@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm'
 import type { Db } from './connection.ts'
 import {
   artifacts,
@@ -10,6 +10,7 @@ import {
   pullRequests,
   repos,
   reviewComments,
+  type SESSION_EVENT_TYPES,
   sessionEvents,
   sessions,
   settings,
@@ -21,6 +22,8 @@ import {
   workspaceCheckouts,
   workspaces,
 } from './schema.ts'
+
+type SessionEventType = (typeof SESSION_EVENT_TYPES)[number]
 
 /** Queries for the backend thread's read-only connection. */
 export function createReads(db: Db) {
@@ -299,8 +302,23 @@ export function createReads(db: Db) {
       return db.select().from(sessions).where(eq(sessions.id, id)).get()
     },
 
-    /** A session's events in index order. Reverted events are left out unless asked for. */
-    listSessionEvents(sessionId: string, { fromIndex = 0, includeReverted = false } = {}) {
+    /**
+     * A session's events in index order. Reverted events are left out unless asked for; with
+     * `types`, only events of those types (agent payloads are most of a log, and the slowest
+     * to parse).
+     */
+    listSessionEvents(
+      sessionId: string,
+      {
+        fromIndex = 0,
+        includeReverted = false,
+        types,
+      }: {
+        fromIndex?: number
+        includeReverted?: boolean
+        types?: readonly SessionEventType[]
+      } = {},
+    ) {
       return db
         .select()
         .from(sessionEvents)
@@ -309,10 +327,42 @@ export function createReads(db: Db) {
             eq(sessionEvents.sessionId, sessionId),
             gte(sessionEvents.sessionIndex, fromIndex),
             includeReverted ? undefined : isNull(sessionEvents.revertedAt),
+            types ? inArray(sessionEvents.eventType, [...types]) : undefined,
           ),
         )
         .orderBy(asc(sessionEvents.sessionIndex))
         .all()
+    },
+
+    /** The reverted events of a session up to `toIndex`: their indexes only, nothing parsed. */
+    revertedSessionEvents(sessionId: string, toIndex: number) {
+      return db
+        .select({ sessionIndex: sessionEvents.sessionIndex, revertedAt: sessionEvents.revertedAt })
+        .from(sessionEvents)
+        .where(
+          and(
+            eq(sessionEvents.sessionId, sessionId),
+            lte(sessionEvents.sessionIndex, toIndex),
+            isNotNull(sessionEvents.revertedAt),
+          ),
+        )
+        .orderBy(asc(sessionEvents.sessionIndex))
+        .all()
+        .flatMap(({ sessionIndex, revertedAt }) =>
+          revertedAt === null ? [] : [{ sessionIndex, revertedAt }],
+        )
+    },
+
+    /** When a session's latest event that wasn't reverted came; null for none. */
+    lastSessionEventAt(sessionId: string): number | null {
+      const row = db
+        .select({ receivedAt: sessionEvents.receivedAt })
+        .from(sessionEvents)
+        .where(and(eq(sessionEvents.sessionId, sessionId), isNull(sessionEvents.revertedAt)))
+        .orderBy(desc(sessionEvents.sessionIndex))
+        .limit(1)
+        .get()
+      return row?.receivedAt ?? null
     },
   }
 }
