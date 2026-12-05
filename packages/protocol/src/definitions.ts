@@ -414,6 +414,7 @@ export const commands = {
     input: z.object({ id: z.string(), name: z.string().trim().min(1).max(100).nullable() }),
     output: z.object({}),
   }),
+  /** Marks a workspace's chat as seen now, clearing its unread mark. */
   'workspaces.markViewed': defineCommand({
     input: z.object({ id: z.string() }),
     output: z.object({}),
