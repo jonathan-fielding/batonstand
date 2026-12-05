@@ -119,7 +119,17 @@ describe('Claude sign-in, end to end in the packaged app', () => {
     const banner = page.getByTestId('sign-in')
     await banner.getByRole('button', { name: 'Sign in', exact: true }).click()
     await expect
-      .poll(() => page.getByTestId('terminal').textContent(), { timeout: 20_000 })
+      .poll(
+        () =>
+          page
+            .getByTestId('terminal')
+            // The screen is drawn on a canvas: the element offers its text.
+            .evaluate(
+              (element) =>
+                (element as Element & { terminalText?: () => string }).terminalText?.() ?? '',
+            ),
+        { timeout: 20_000 },
+      )
       .toContain('stand-in: auth login')
 
     const ended = await transcript().getByTestId('turn-meta').count()
