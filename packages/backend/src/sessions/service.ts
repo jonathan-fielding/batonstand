@@ -8,6 +8,7 @@ import {
   CLAUDE_DEFAULT_MODEL_SETTING,
   chatChoice,
   clearsConversation,
+  deriveTurns,
   displayMessage,
   type EffortLevel,
   EXTENSION_SERVER_PREFIX,
@@ -375,11 +376,6 @@ export function createSessionService({
    */
   async function endTurn(session: SessionRow, turnId: string | undefined, stoppedByUser = false) {
     await writes.get(session.id)
-    // Before the chat is idle, so nothing is sent into a limit meanwhile.
-    if (turnId !== undefined && !stoppedByUser) {
-      const limit = usageLimitOf(log.read(session.id), turnId)
-      if (limit) await setUsageLimit(session.id, { ...limit, autoResume: false })
-    }
     const workspace = db.reads.getWorkspace(session.workspaceId)
     const started = turnId === undefined ? undefined : startCheckpoints.get(turnId)
     if (turnId !== undefined && started && workspace) {
@@ -387,9 +383,17 @@ export function createSessionService({
       await started
       await takeCheckpoint(session.id, workspace, turnId, 'end')
     }
+    // The log is read once, with the end checkpoint in it: a long chat's log is slow to read.
+    const events = turnId === undefined ? [] : log.read(session.id)
+    const turn = deriveTurns(events).find((t) => t.turnId === turnId)
+    // Before the chat is idle, so nothing is sent into a limit meanwhile.
+    if (turnId !== undefined && !stoppedByUser) {
+      const limit = usageLimitOf(events, turnId)
+      if (limit) await setUsageLimit(session.id, { ...limit, autoResume: false })
+    }
     await setStatus(session.id, 'idle')
     if (turnId !== undefined) {
-      const failed = log.turns(session.id).find((t) => t.turnId === turnId)?.outcome === 'failed'
+      const failed = turn?.outcome === 'failed'
       const limited = db.reads.getSession(session.id)?.usageLimit?.turnId === turnId
       usage?.turnFinished(
         chatRef(session),
@@ -400,19 +404,16 @@ export function createSessionService({
     // A finished turn is news: unread until the user looks (the chat's tab, and the sidebar).
     await db.write('updateSession', { id: session.id, unread: true })
     await db.write('updateWorkspace', { id: session.workspaceId, lastActivityAt: Date.now() })
-    if (onTurnEnd && turnId !== undefined) {
-      const turn = log.turns(session.id).find((t) => t.turnId === turnId)
-      if (turn) {
-        const events = log.read(session.id, { fromIndex: turn.startIndex })
-        onTurnEnd({
-          workspaceId: session.workspaceId,
-          sessionId: session.id,
-          events:
-            turn.endIndex === null
-              ? events
-              : events.filter((event) => event.sessionIndex <= (turn.endIndex ?? 0)),
-        })
-      }
+    if (onTurnEnd && turn) {
+      const { startIndex, endIndex } = turn
+      onTurnEnd({
+        workspaceId: session.workspaceId,
+        sessionId: session.id,
+        events: events.filter(
+          ({ sessionIndex }) =>
+            sessionIndex >= startIndex && (endIndex === null || sessionIndex <= endIndex),
+        ),
+      })
     }
   }
 
@@ -440,8 +441,18 @@ export function createSessionService({
       throw new ProtocolError('not_found', 'That workspace no longer exists.')
     requireUnarchived(workspace.id)
     const resume = rewoundResume(log.read(session.id, { includeReverted: true }))
-    // Once an extension has put words here, by a message or a tool of its, they stay.
-    const askBeforeWeb = () => log.read(session.id).some(fromExtension)
+    // Once an extension has put words here, by a message or a tool of its, they stay. Only what
+    // was stored since the last look is read; a rewind, which takes events back, starts a new
+    // runner and so a new look.
+    let extensionSpoke = false
+    let lookedTo = -1
+    const askBeforeWeb = () => {
+      if (extensionSpoke) return true
+      const since = log.read(session.id, { fromIndex: lookedTo + 1 })
+      extensionSpoke = since.some(fromExtension)
+      lookedTo = since.at(-1)?.sessionIndex ?? lookedTo
+      return extensionSpoke
+    }
     const created: Promise<AgentRunner> = createRunner(
       { session, workspace, repo, askBeforeWeb, ...(resume && { resume }) },
       {
@@ -770,12 +781,13 @@ export function createSessionService({
     if (!session || session.queuePaused || session.usageLimit || isBusy(session.status)) {
       return false
     }
-    // What's queued would only fail too: it waits for a turn that gets through.
-    if (endedTurnId !== undefined && signInFailureOf(log.read(sessionId))) return false
     // A closed chat's queue waits for it to be opened again.
     if (session.closedAt !== null) return false
     if (db.reads.getWorkspace(session.workspaceId)?.state !== 'ready') return false
-    for (const next of pendingMessages(log.read(sessionId))) {
+    const events = log.read(sessionId)
+    // What's queued would only fail too: it waits for a turn that gets through.
+    if (endedTurnId !== undefined && signInFailureOf(events)) return false
+    for (const next of pendingMessages(events)) {
       if (held.has(next.id)) continue
       try {
         await service.send(
@@ -872,7 +884,7 @@ export function createSessionService({
      * request action, an agent or an extension. Empty once something has been said.
      */
     openingChoice(sessionId: string): ChatChoice {
-      const events = log.read(sessionId)
+      const events = log.read(sessionId, { types: ['userMessage'] })
       if (events.some((e) => e.type === 'userMessage')) return {}
       const forNew = newChatChoice(
         db.reads.getSetting(NEW_CHAT_MODEL_SETTING)?.value,
@@ -980,9 +992,10 @@ export function createSessionService({
         const repo = db.reads.getRepo(workspace.repoId)
         if (!repo) throw new ProtocolError('not_found', 'That repository no longer exists.')
         // The agent sees the message with its context; the log keeps it as typed.
-        const lastSent = log
-          .read(sessionId)
-          .findLast((event) => event.type === 'userMessage' && event.state === 'sent')
+        const events = log.read(sessionId)
+        const lastSent = events.findLast(
+          (event) => event.type === 'userMessage' && event.state === 'sent',
+        )
         const first = !lastSent
         // The agent knows nothing of the workspace at the start, or once it has cleared.
         const unaware =
@@ -994,7 +1007,7 @@ export function createSessionService({
           workspace: await workspaceContext(db, workspace, repo),
           preferences: typeof preferences === 'string' ? preferences : undefined,
           attachments,
-          revertedFiles: revertedSinceLastMessage(log.read(sessionId)),
+          revertedFiles: revertedSinceLastMessage(events),
           template: artifactTemplate,
           ...(!senderSessionId && !senderExtension && mentionsIn(workspace.id)),
         })
@@ -1168,7 +1181,7 @@ export function createSessionService({
       requireUnarchived(session.workspaceId)
       // Checked before anything is stopped.
       if (resetFiles) await requireWorkspaceGitIdle(session.workspaceId, 'resetting its files')
-      const events = log.read(sessionId)
+      const events = log.read(sessionId, { types: ['userMessage', 'checkpointCreated'] })
       const target = events.find(
         (e) => e.type === 'userMessage' && e.state === 'sent' && e.id === userMessageId,
       )
@@ -1213,16 +1226,17 @@ export function createSessionService({
           )
         }
         // The message, everything after it, and the messages that were queued among those.
-        const all = log.read(sessionId)
-        const after = all.filter((e) => e.sessionIndex >= target.sessionIndex)
+        const after = log.read(sessionId, { fromIndex: target.sessionIndex })
         const messages = new Set(after.flatMap((e) => (e.type === 'userMessage' ? [e.id] : [])))
-        const indexes = all
+        const queuedBefore = log
+          .read(sessionId, { types: ['userMessage'] })
           .filter(
             (e) =>
-              e.sessionIndex >= target.sessionIndex ||
-              (e.type === 'userMessage' && messages.has(e.id)),
+              e.type === 'userMessage' &&
+              e.sessionIndex < target.sessionIndex &&
+              messages.has(e.id),
           )
-          .map((e) => e.sessionIndex)
+        const indexes = [...queuedBefore, ...after].map((e) => e.sessionIndex)
         const { revertedAt } = await db.write('revertSessionEvents', { sessionId, indexes })
         publish(sessionId, {
           kind: 'reverted',
@@ -1252,7 +1266,7 @@ export function createSessionService({
       const session = db.reads.getSession(sessionId)
       if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
       const checkpoints = log
-        .read(sessionId)
+        .read(sessionId, { types: ['checkpointCreated'] })
         .flatMap((e) => (e.type === 'checkpointCreated' && e.turnId === turnId ? [e] : []))
       const start = checkpoints.find((e) => e.checkpointType === 'start')?.checkpointId
       const change = checkpoints
@@ -1561,11 +1575,7 @@ export function createSessionService({
       listener({ kind: 'queue', paused: session.queuePaused })
       listener({ kind: 'usageLimit', limit: session.usageLimit })
       // What the subscriber already holds may have been reverted since.
-      const reverted = log
-        .read(sessionId, { includeReverted: true })
-        .flatMap(({ sessionIndex, revertedAt }) =>
-          revertedAt !== null && sessionIndex <= afterIndex ? [{ sessionIndex, revertedAt }] : [],
-        )
+      const reverted = log.reverted(sessionId, afterIndex)
       if (reverted.length > 0) listener({ kind: 'reverted', events: reverted })
       for (const event of log.read(sessionId, {
         fromIndex: afterIndex + 1,
@@ -1612,7 +1622,7 @@ export function createSessionService({
      */
     attachmentPaths(sessionId: string): string[] {
       const latest = new Map<string, readonly MessageAttachment[]>()
-      for (const event of log.read(sessionId, { includeReverted: true })) {
+      for (const event of log.read(sessionId, { includeReverted: true, types: ['userMessage'] })) {
         if (event.type !== 'userMessage') continue
         latest.set(event.id, event.state === 'cancelled' ? [] : (event.attachments ?? []))
       }

@@ -46,6 +46,7 @@ import {
 } from './sessions/runners.ts'
 import { createSessionService } from './sessions/service.ts'
 import { createSessionTools, type SessionToolHandlers } from './sessions/session-tools.ts'
+import { logUnhandledRejections, shutDown } from './shutdown.ts'
 import { createSpotlightService } from './spotlight/service.ts'
 import { createTerminalService } from './terminals/service.ts'
 import { type MessagePortLike, transportFromPort } from './transport.ts'
@@ -64,6 +65,8 @@ const parentPort = (process as NodeJS.Process & { parentPort?: ParentPortLike })
 if (!parentPort) {
   throw new Error('The backend must run in an Electron utilityProcess')
 }
+// A failure while starting (a top-level await, such as migrations) still ends the process.
+logUnhandledRejections(process)
 
 const argument = (name: string): string => {
   const value = process.argv.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3)
@@ -300,13 +303,13 @@ const backend = startBackend(transportFromPort(connected), {
   // A fake GitHub has no quota to spare, and tests shouldn't sit waiting for it to be asked.
   pullRequestPollMs: testGitHubUrl ? 1000 : undefined,
   onDisconnect: () => {
-    void archiver
-      .close()
-      .then(() => spotlight.close())
-      .then(() => terminals.closeAll())
-      .then(() => sessions.closeAll())
-      .then(() => db.close())
-      .finally(() => process.exit(0))
+    void shutDown([
+      ['archives', () => archiver.close()],
+      ['Spotlight', () => spotlight.close()],
+      ['terminals', () => terminals.closeAll()],
+      ['agents', () => sessions.closeAll()],
+      ['the database', () => db.close()],
+    ]).finally(() => process.exit(0))
   },
 })
 secrets = backend.secrets
