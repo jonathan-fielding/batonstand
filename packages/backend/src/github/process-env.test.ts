@@ -1,6 +1,10 @@
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { promisify } from 'node:util'
 import type { GitHubStatus } from '@batonstand/protocol'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GitHubAuth } from './auth.ts'
 import {
   createGitHubProcessEnv,
@@ -97,5 +101,78 @@ describe('createGitHubProcessEnv', () => {
     auth.publish({ source: 'app', state: 'signed_out' })
     expect(processEnv.forProcessNow(base()).GH_TOKEN).toBeUndefined()
     processEnv.close()
+  })
+})
+
+describe('a process that is already running', () => {
+  const run = promisify(execFile)
+  let auth: { current: string | undefined }
+  let processEnv: ReturnType<typeof createGitHubProcessEnv>
+
+  beforeEach(() => {
+    const state = { current: 'ghu_one' as string | undefined }
+    auth = state
+    processEnv = createGitHubProcessEnv()
+    processEnv.attach({
+      token: async () => state.current,
+      watch: () => () => {},
+    } as unknown as GitHubAuth)
+  })
+
+  afterEach(() => processEnv.close())
+
+  /** Not the synchronous kind: the token is served from this process. */
+  async function shell(program: string, script: string, env: Record<string, string>) {
+    return (await run(program, ['-c', script], { env })).stdout.trim()
+  }
+
+  const fill =
+    "printf 'protocol=https\\nhost=github.com\\n\\n' | GIT_TERMINAL_PROMPT=0 git credential fill"
+
+  it('gets the new token from git’s helper', async () => {
+    const env = await processEnv.forProcess(base())
+    auth.current = 'ghu_two'
+    expect(await shell('/bin/sh', fill, env)).toContain('password=ghu_two')
+  })
+
+  it('keeps the token it started with when the new one can’t be had', async () => {
+    const env = await processEnv.forProcess(base())
+    auth.current = undefined
+    expect(await shell('/bin/sh', fill, env)).toContain('password=ghu_one')
+    processEnv.close()
+    expect(await shell('/bin/sh', fill, env)).toContain('password=ghu_one')
+  })
+
+  it.each(['/bin/sh', '/bin/zsh'])('brings GH_TOKEN up to date in %s', async (program) => {
+    const env = await processEnv.forProcess(base())
+    auth.current = 'ghu_two'
+    const script = 'set -eu; f() { . "$CLAUDE_ENV_FILE"; }; f; sh -c \'echo "$GH_TOKEN"\''
+    expect(await shell(program, script, env)).toBe('ghu_two')
+  })
+
+  it('leaves a GH_TOKEN the user set', async () => {
+    const env = { ...(await processEnv.forProcess(base())), GH_TOKEN: 'ghu_mine' }
+    auth.current = 'ghu_two'
+    expect(await shell('/bin/sh', '. "$CLAUDE_ENV_FILE"; echo "$GH_TOKEN"', env)).toBe('ghu_mine')
+  })
+
+  it('still runs the user’s own CLAUDE_ENV_FILE', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'baton-test-'))
+    const theirs = join(folder, 'mine.sh')
+    writeFileSync(theirs, 'MINE=yes\n')
+    const env = await processEnv.forProcess({ ...base(), CLAUDE_ENV_FILE: theirs })
+    expect(await shell('/bin/sh', '. "$CLAUDE_ENV_FILE"; echo "$MINE"', env)).toBe('yes')
+    // Started from inside another Batonstand: still theirs, not that app's.
+    const nested = await processEnv.forProcess(env)
+    expect(nested.BATONSTAND_USER_CLAUDE_ENV_FILE).toBe(theirs)
+    rmSync(folder, { recursive: true })
+  })
+
+  it('removes its folder when closed', async () => {
+    const env = await processEnv.forProcess(base())
+    const folder = dirname(env.BATONSTAND_GITHUB_SOCKET ?? '')
+    expect(existsSync(folder)).toBe(true)
+    processEnv.close()
+    expect(existsSync(folder)).toBe(false)
   })
 })

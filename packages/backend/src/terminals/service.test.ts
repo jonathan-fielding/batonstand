@@ -4,6 +4,8 @@ import type { TerminalOutput, TerminalTab } from '@batonstand/protocol'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { type Database, openDatabase } from '../db/index.ts'
 import { fixtureDir } from '../git/test-repos.ts'
+import type { GitHubAuth } from '../github/auth.ts'
+import { createGitHubProcessEnv } from '../github/process-env.ts'
 import { createTerminalService, RESTORED_NOTE, type TerminalService } from './service.ts'
 import { parseShellMark, programName } from './shell-integration.ts'
 
@@ -112,6 +114,23 @@ describe('terminals', () => {
     run(id, 'true')
     await until(() => tab().lastExit === 0)
     expect(seen.some((t) => t.program === 'sleep')).toBe(true)
+  })
+
+  it('brings GH_TOKEN up to date before each command', async () => {
+    let token = 'ghu_one'
+    const githubEnv = createGitHubProcessEnv()
+    githubEnv.attach({ token: async () => token, watch: () => () => {} } as unknown as GitHubAuth)
+    await githubEnv.forProcess(env)
+    terminals = createTerminalService({ db, dataDir, env, githubEnv })
+    const { id } = await terminals.create(workspaceId, size)
+    const screen = watch(id)
+    await screen.shows('ready> ')
+    run(id, 'echo "token=$GH_TOKEN."')
+    await screen.shows('token=ghu_one.')
+    token = 'ghu_two'
+    run(id, `sh -c 'echo "token=$GH_TOKEN."'`)
+    await screen.shows('token=ghu_two.')
+    githubEnv.close()
   })
 
   it('ignores marks a program prints', async () => {
