@@ -227,3 +227,46 @@ describe('a usage limit', () => {
     expect(limit()).toBeNull()
   })
 })
+
+describe('a sign-in failure', () => {
+  /** A turn under way with one message queued behind it, then stopped for want of a login. */
+  async function failSignIn({ answered = false } = {}) {
+    await send('one')
+    await send('two')
+    const { turnId, userMessageId } = runner.turns.at(-1) as TurnRequest
+    const say = (error?: string) =>
+      runner.listeners.onOutput({
+        rawPayload: { type: 'assistant', ...(error && { error }) },
+        turnId,
+        userMessageId,
+      })
+    if (answered) say()
+    say('authentication_failed')
+    runner.result(true)
+    await until(idle)
+    await settled()
+  }
+
+  it('holds what’s queued', async () => {
+    await failSignIn()
+    expect(runner.turns).toHaveLength(1)
+    expect(queue()).toEqual(['two'])
+  })
+
+  it('sends the same message again with a new runner, then what was held', async () => {
+    await failSignIn()
+    const first = runner
+    await sessions.retryAfterSignIn(sessionId)
+    expect(runner).not.toBe(first)
+    expect(prompts().at(-1)).toContain('one')
+    runner.result()
+    await until(() => runner.turns.length === 2)
+    expect(prompts().at(-1)).toContain('two')
+  })
+
+  it('asks Claude to carry on if it had started', async () => {
+    await failSignIn({ answered: true })
+    await sessions.retryAfterSignIn(sessionId)
+    expect(prompts().at(-1)).toContain(RESUME_MESSAGE)
+  })
+})

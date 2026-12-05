@@ -4,8 +4,10 @@ import {
   fileRevert,
   type MessageAttachment,
   SESSION_TOOLS_SERVER,
+  type SignInProblem,
   type StoredSessionEvent,
   sessionUsage,
+  signInProblem,
   type TurnUsage,
 } from '@batonstand/protocol'
 
@@ -68,7 +70,14 @@ export type TranscriptItem =
   | { kind: 'text'; key: string; index: number; text: string }
   | { kind: 'thinking'; key: string; index: number; text: string }
   | { kind: 'tool'; key: string; index: number; call: ToolCall }
-  | { kind: 'error'; key: string; index: number; text: string }
+  | {
+      kind: 'error'
+      key: string
+      index: number
+      text: string
+      /** What the harness said, when `text` puts it in other words. */
+      detail?: string
+    }
   | { kind: 'compact'; key: string; index: number }
   /** A `/clear`: the agent has nothing from before it. */
   | { kind: 'cleared'; key: string; index: number }
@@ -173,24 +182,27 @@ function resultImages(content: unknown): string[] | undefined {
 const INTERRUPTED_NOTE = '[Request interrupted by user'
 const REJECTED_TOOL = "The user doesn't want to proceed with this tool use."
 
-/** How to fix Claude Code's sign-in failures. */
-export const SIGN_IN_HELP =
-  'To fix it, run `claude` in Terminal and sign in with /login, or add an Anthropic API key in Settings.'
+const SIGN_IN_FAILURES: Record<SignInProblem, string> = {
+  expired: 'Your Claude login has expired.',
+  apiKey: 'Claude didn’t accept the Anthropic API key.',
+  signedOut: 'Claude Code couldn’t sign in.',
+}
 
-/** An API error from the harness, with what to do about it where we know. */
-export function apiErrorText(code: string, said: string): string {
+/**
+ * An API error from the harness, in our words where we know it. For a sign-in failure the
+ * banner above the message box says what to do, and what Claude Code said is kept aside.
+ */
+export function apiError(code: string, said: string): { text: string; detail?: string } {
   const detail = said || code
   if (code === 'authentication_failed') {
-    // An API key was used and refused: from Settings, or the user's own environment.
-    if (/api key/i.test(detail)) {
-      return `Claude Code couldn’t sign in (${detail}). Check or remove the Anthropic API key in Settings (or the ANTHROPIC_API_KEY your shell sets), or run \`claude\` in Terminal and sign in with /login.`
-    }
-    return `Claude Code couldn’t sign in (${detail}). ${SIGN_IN_HELP}`
+    return { text: SIGN_IN_FAILURES[signInProblem(detail)], detail }
   }
   if (code === 'billing_error') {
-    return `Claude couldn’t run because of a billing problem (${detail}). Check your plan or API credit.`
+    return {
+      text: `Claude couldn’t run because of a billing problem (${detail}). Check your plan or API credit.`,
+    }
   }
-  return `Claude ran into an error (${detail}).`
+  return { text: `Claude ran into an error (${detail}).` }
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -393,7 +405,7 @@ export function buildTranscript(events: readonly StoredSessionEvent[]): Transcri
           kind: 'error',
           key: `e${index}`,
           index,
-          text: apiErrorText(payload.error, said),
+          ...apiError(payload.error, said),
         })
         if (!run) explained = true
         continue

@@ -195,7 +195,9 @@
         - heading "You said" [level=2]
         - text: Hello?
       - listitem:
-        - alert: "Claude Code couldn’t sign in (Not logged in · Please run /login). To fix it, run `claude` in Terminal and sign in with /login, or add an Anthropic API key in Settings."
+        - alert:
+          - paragraph: Claude Code couldn’t sign in.
+          - group: What Claude Code said
       - listitem:
         - paragraph:
           - text: 0.4s ·

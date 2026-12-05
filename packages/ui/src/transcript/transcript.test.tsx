@@ -295,18 +295,24 @@ it('explains a sign-in failure once, with how to fix it', () => {
   const items = buildTranscript(fixture('not-signed-in').events)
   expect(items.map((i) => i.kind)).toEqual(['user', 'error', 'turnEnd'])
   const error = items[1]
-  expect(error?.kind === 'error' && error.text).toBe(
-    'Claude Code couldn’t sign in (Not logged in · Please run /login). To fix it, run `claude` in Terminal and sign in with /login, or add an Anthropic API key in Settings.',
-  )
+  expect(error).toMatchObject({
+    text: 'Claude Code couldn’t sign in.',
+    detail: 'Not logged in · Please run /login',
+  })
 })
 
-it('points at the API key when that is what was refused', async () => {
-  const { apiErrorText } = await import('./model.ts')
-  expect(apiErrorText('authentication_failed', 'Invalid API key · Fix external API key')).toBe(
-    'Claude Code couldn’t sign in (Invalid API key · Fix external API key). Check or remove the Anthropic API key in Settings (or the ANTHROPIC_API_KEY your shell sets), or run `claude` in Terminal and sign in with /login.',
-  )
-  expect(apiErrorText('billing_error', '')).toContain('billing problem (billing_error)')
-  expect(apiErrorText('rate_limit', 'Slow down')).toBe('Claude ran into an error (Slow down).')
+it('words a sign-in failure by its cause, keeping what Claude Code said', async () => {
+  const { apiError } = await import('./model.ts')
+  expect(apiError('authentication_failed', 'Invalid API key · Fix external API key')).toEqual({
+    text: 'Claude didn’t accept the Anthropic API key.',
+    detail: 'Invalid API key · Fix external API key',
+  })
+  expect(
+    apiError('authentication_failed', 'this login reached its time limit and cannot be renewed')
+      .text,
+  ).toBe('Your Claude login has expired.')
+  expect(apiError('billing_error', '').text).toContain('billing problem (billing_error)')
+  expect(apiError('rate_limit', 'Slow down').text).toBe('Claude ran into an error (Slow down).')
 })
 
 describe('plan and question cards', () => {

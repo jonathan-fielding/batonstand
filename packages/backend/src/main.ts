@@ -41,6 +41,7 @@ import {
   claudeDefaultModel,
   claudeProbe,
   claudeRunnerFactory,
+  claudeSignInCommand,
   claudeTextGenerator,
 } from './sessions/runners.ts'
 import { createSessionService } from './sessions/service.ts'
@@ -264,6 +265,7 @@ const backend = startBackend(transportFromPort(connected), {
   sessions,
   changes,
   terminals,
+  signInCommand: claudeSignInCommand(agentOptions),
   spotlight,
   mcp,
   archiver,

@@ -319,6 +319,12 @@ export {
   shortcutProblem,
 } from './shortcuts.ts'
 export {
+  type SignInFailure,
+  type SignInProblem,
+  signInFailureOf,
+  signInProblem,
+} from './sign-in.ts'
+export {
   clearsConversation,
   leadingCommand,
   SlashCommand,
