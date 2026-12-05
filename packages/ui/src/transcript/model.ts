@@ -120,7 +120,6 @@ interface Payload {
   duration_ms?: number
   error?: unknown
   tool_use_id?: string
-  is_backgrounded?: boolean
   status?: string
   summary?: string
   usage?: unknown
@@ -460,6 +459,7 @@ export function buildTranscript(events: readonly StoredSessionEvent[]): Transcri
       const agent = payload.tool_use_id ? calls.get(payload.tool_use_id)?.agent : undefined
       if (agent) agentEnded(agent, payload)
     } else if (run) {
+      // Nothing else of a sub-agent's shows: its result ends its task, not the turn.
     } else if (payload.type === 'result') {
       // A turn can't end while it waits on a sub-agent: one with no result was cut off.
       for (const { agent, result } of calls.values()) {
