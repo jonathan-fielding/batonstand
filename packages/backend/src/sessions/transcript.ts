@@ -1,4 +1,4 @@
-import { displayMessage, type StoredSessionEvent } from '@batonstand/protocol'
+import { displayMessage, type StoredSessionEvent, sinceCleared } from '@batonstand/protocol'
 
 /** A tool call's input is cut to this: enough to say what was done. */
 const MAX_TOOL_INPUT = 300
@@ -16,7 +16,7 @@ export function chatTranscript(title: string, events: readonly StoredSessionEven
     speaker = who
     parts.push(text)
   }
-  for (const event of events) {
+  for (const event of sinceCleared(events)) {
     if (event.type === 'userMessage') {
       if (event.state !== 'sent') continue
       const files = event.attachments?.map((attachment) => `\`${attachment.path}\``)

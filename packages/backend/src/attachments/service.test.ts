@@ -14,13 +14,16 @@ import { formatMention } from '@batonstand/protocol'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { type Database, openDatabase } from '../db/index.ts'
 import { fixtureDir, initRepo, runGit } from '../git/test-repos.ts'
-import { enrichMessage } from '../sessions/enrich.ts'
+import { enrichMessage as enrich } from '../sessions/enrich.ts'
 import {
   type AttachmentService,
   createAttachmentService,
   KEEP_UNSENT_MS,
   storedName,
 } from './service.ts'
+
+/** The text alone: none of these messages runs a command. */
+const enrichMessage = async (...args: Parameters<typeof enrich>) => (await enrich(...args)).prompt
 
 /** Attached files, mentions and the block that tells the agent about them. */
 

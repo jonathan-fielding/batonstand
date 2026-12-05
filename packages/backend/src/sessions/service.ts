@@ -5,6 +5,7 @@ import {
   type ApprovalResponse,
   abandonedResponse,
   CLAUDE_DEFAULT_MODEL_SETTING,
+  clearsConversation,
   displayMessage,
   type EffortLevel,
   EXTENSION_SERVER_PREFIX,
@@ -14,6 +15,7 @@ import {
   FOLLOW_UP_SETTING,
   type FollowUpMode,
   GENERAL_PROMPT_SETTING,
+  leadingCommand,
   type MessageAttachment,
   ProtocolError,
   pendingMessages,
@@ -24,6 +26,7 @@ import {
   runningTurn,
   type Session,
   type SessionStreamItem,
+  type SlashCommand,
   type StoredSessionEvent,
   type UsageLimit,
   usageLimitOf,
@@ -154,6 +157,7 @@ export function createSessionService({
   onAttention,
   onTurnEnd,
   probeDefaultModel,
+  probeCommands,
 }: {
   db: Database
   log: SessionLog
@@ -187,7 +191,11 @@ export function createSessionService({
   }) => void
   /** Asks Claude Code which model it uses when none is chosen, without starting a chat. */
   probeDefaultModel?: () => Promise<string | undefined>
+  /** Asks the agent harness which `/` commands it has in a repository or one of its workspaces. */
+  probeCommands?: (context: { repo: RepoRow; workspace?: WorkspaceRow }) => Promise<SlashCommand[]>
 }) {
+  /** The lists being asked for, so one question serves everyone waiting on it. */
+  const listing = new Map<string, Promise<SlashCommand[]>>()
   const runners = new Map<string, Promise<AgentRunner>>()
   /** Sessions whose runner should be replaced before its next turn (sign-in changed). */
   const stale = new Set<string>()
@@ -609,7 +617,7 @@ export function createSessionService({
     const repo = workspace && db.reads.getRepo(workspace.repoId)
     if (!workspace || !repo) return message
     const context = await workspaceContext(db, workspace, repo)
-    return enrichMessage({
+    const { prompt } = await enrichMessage({
       message,
       first: false,
       workspace: context,
@@ -617,6 +625,7 @@ export function createSessionService({
       template: artifactTemplate,
       ...(fromUser && mentionsIn(workspace.id)),
     })
+    return prompt
   }
 
   /**
@@ -881,13 +890,17 @@ export function createSessionService({
         const repo = db.reads.getRepo(workspace.repoId)
         if (!repo) throw new ProtocolError('not_found', 'That repository no longer exists.')
         // The agent sees the message with its context; the log keeps it as typed.
-        const first = !log
+        const lastSent = log
           .read(sessionId)
-          .some((event) => event.type === 'userMessage' && event.state === 'sent')
+          .findLast((event) => event.type === 'userMessage' && event.state === 'sent')
+        const first = !lastSent
+        // The agent knows nothing of the workspace at the start, or once it has cleared.
+        const unaware =
+          first || (lastSent?.type === 'userMessage' && clearsConversation(lastSent.message))
         const preferences = db.reads.getSetting(GENERAL_PROMPT_SETTING)?.value
-        const prompt = await enrichMessage({
+        const enriched = await enrichMessage({
           message,
-          first,
+          first: unaware,
           workspace: await workspaceContext(db, workspace, repo),
           preferences: typeof preferences === 'string' ? preferences : undefined,
           attachments,
@@ -938,7 +951,7 @@ export function createSessionService({
           writesAllowed = takeCheckpoint(sessionId, workspace, turnId, 'start')
           startCheckpoints.set(turnId, writesAllowed)
         }
-        runner.send({ turnId, userMessageId, prompt, model, effort, planMode, writesAllowed })
+        runner.send({ turnId, userMessageId, ...enriched, model, effort, planMode, writesAllowed })
         if (first) {
           onFirstMessage?.({ session, workspace, repo, message: displayMessage(message) })
         }
@@ -969,6 +982,8 @@ export function createSessionService({
       },
       id: string = randomUUID(),
     ): Promise<{ userMessageId: string; turnId: string } | undefined> {
+      // Claude Code only runs a command at the start of a turn: it waits for one of its own.
+      if (leadingCommand(message)) return undefined
       const runner = await runners.get(sessionId)?.catch(() => undefined)
       const fromUser = !senderSessionId && !senderExtension
       // Files and mentions need naming; anything else goes in as typed.
@@ -1178,6 +1193,10 @@ export function createSessionService({
     /** Promotes a queued message: steers it into the running turn, or sends it now. */
     async steerQueued(sessionId: string, id: string): Promise<{ turnId: string }> {
       const { message } = queuedMessage(sessionId, id)
+      const status = db.reads.getSession(sessionId)?.status
+      if (status && isBusy(status) && leadingCommand(message.message)) {
+        throw new ProtocolError('invalid_input', 'A command can’t join a running turn.')
+      }
       const steered = await service.steer(sessionId, message, id)
       const turnId = steered?.turnId ?? (await service.send(sessionId, message, id)).turnId
       await unpauseEmptyQueue(sessionId)
@@ -1488,6 +1507,25 @@ export function createSessionService({
       await probing
       const stored = db.reads.getSetting(CLAUDE_DEFAULT_MODEL_SETTING)?.value
       return typeof stored === 'string' ? stored : null
+    },
+
+    /** The `/` commands of a workspace's chats, or of those a repository's new one would have. */
+    async commands(of: { workspaceId: string } | { repoId: string }): Promise<SlashCommand[]> {
+      const workspace = 'workspaceId' in of ? db.reads.getWorkspace(of.workspaceId) : undefined
+      const repoId = 'repoId' in of ? of.repoId : workspace?.repoId
+      const repo = repoId ? db.reads.getRepo(repoId) : undefined
+      if (('workspaceId' in of && !workspace) || !repo) {
+        throw new ProtocolError('not_found', 'That workspace or repository no longer exists.')
+      }
+      const key = workspace?.id ?? repo.id
+      let asked = listing.get(key)
+      if (!asked) {
+        asked = (probeCommands?.({ repo, workspace }) ?? Promise.resolve([])).finally(() =>
+          listing.delete(key),
+        )
+        listing.set(key, asked)
+      }
+      return asked
     },
 
     /** Ends every harness process (the backend is stopping). */

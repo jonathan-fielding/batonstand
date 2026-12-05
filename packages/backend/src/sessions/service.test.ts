@@ -223,6 +223,50 @@ describe('session service', () => {
     await db.write('setSetting', { key: GENERAL_PROMPT_SETTING, value: '' })
   })
 
+  it('gives a command at the start of its text, and tells a cleared agent where it is', async () => {
+    const replay = recordedQuery(turns, { loop: true, freshIds: true })
+    const sessions = service(
+      async (_, listeners) =>
+        new ClaudeRunner({ cwd: '/workspace', query: replay.fake }, listeners),
+    )
+    const session = await sessions.create(workspaceId)
+    for (const message of ['/context', 'hello', '/clear', 'again']) {
+      const live = watch(sessions, session.id)
+      const done = live.untilIdle()
+      await sessions.send(session.id, { message })
+      await done
+      live.stop()
+    }
+    const [first, second, third, fourth] =
+      replay.runs[0]?.prompts.map((p) => p.message.content) ?? []
+    const told = expect.stringContaining('You are working in Batonstand')
+    expect(first).toEqual([
+      { type: 'text', text: told },
+      { type: 'text', text: '/context' },
+    ])
+    expect(second).toBe('hello')
+    expect(third).toBe('/clear')
+    expect(fourth).toEqual(told)
+  })
+
+  it('queues a command sent to steer a running turn', async () => {
+    const sessions = service(
+      async (_, listeners) =>
+        new ClaudeRunner(
+          { cwd: '/workspace', query: recordedQuery(turns, { loop: true, delayMs: 20 }).fake },
+          listeners,
+        ),
+    )
+    const session = await sessions.create(workspaceId)
+    await sessions.send(session.id, { message: 'hello' })
+    const sent = await sessions.send(session.id, { message: '/context', mode: 'steer' })
+    expect(sent.state).toBe('queued')
+    await expect(sessions.steerQueued(session.id, sent.userMessageId)).rejects.toThrow(
+      'can’t join a running turn',
+    )
+    await sessions.closeAll()
+  })
+
   it('starts a fresh runner for the next turn after the sign-in changes', async () => {
     let created = 0
     const sessions = service(async (_, listeners) => {

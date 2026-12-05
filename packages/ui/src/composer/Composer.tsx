@@ -5,6 +5,8 @@ import { Placeholder, UndoRedo } from '@tiptap/extensions'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { ArrowUp, ClipboardList, Paperclip, Square } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { CommandMenu } from './CommandMenu.tsx'
+import type { ListCommands } from './commands.ts'
 import { MentionMenu } from './MentionMenu.tsx'
 import { Mention } from './MentionNode.ts'
 import { type ModelChoice, ModelPicker } from './ModelPicker.tsx'
@@ -15,6 +17,7 @@ import {
   type SearchMentions,
   textToDoc,
 } from './text.ts'
+import { useCommandMenu } from './useCommandMenu.ts'
 import { type SearchFiles, useMentions } from './useMentions.ts'
 
 export interface ComposerProps {
@@ -59,6 +62,8 @@ export interface ComposerProps {
   attachments?: ReactNode
   /** Sending with nothing typed is fine: there are attachments to send. */
   allowEmpty?: boolean
+  /** Enables the `/` menu: the agent's commands. */
+  listCommands?: ListCommands
   /** Enables `@` mentions of files: finds those matching what's typed. */
   searchFiles?: SearchFiles
   /** Artifact templates `@` can mention too. */
@@ -76,7 +81,7 @@ export interface ComposerProps {
 }
 
 /**
- * The chat composer: a Tiptap editor with `@` file mentions, ↵ to
+ * The chat composer: a Tiptap editor with the `/` command menu, `@` file mentions, ↵ to
  * send and ⇧↵ for a new line, attachments, the model and effort picker, and Send / Stop. While a turn runs, ↵ queues or steers
  * (`followUpMode`) and ⌘↵ does the other.
  */
@@ -90,6 +95,9 @@ export function Composer(props: ComposerProps) {
   const mentions = useMentions(props.searchFiles, props.templates, props.searchMentions)
   const mentionsRef = useRef(mentions)
   mentionsRef.current = mentions
+  const commands = useCommandMenu(props.listCommands)
+  const commandsRef = useRef(commands)
+  commandsRef.current = commands
 
   const submit = async (alternate = false) => {
     const { running, followUpMode, disabledReason, onSubmit } = latest.current
@@ -157,7 +165,11 @@ export function Composer(props: ComposerProps) {
       handleDrop: (_view, event) =>
         Boolean(latest.current.onFiles && event.dataTransfer?.files.length),
       handleKeyDown: (_view, event) => {
-        if (mentionsRef.current.onKeyDown(event)) return true
+        if (commandsRef.current.onKeyDown(event) || mentionsRef.current.onKeyDown(event)) {
+          // Esc that dismissed a menu goes no further: around it may be a dialog it closes.
+          if (event.key === 'Escape') event.stopPropagation()
+          return true
+        }
         // ⇧Tab: plan mode on or off.
         if (event.key === 'Tab' && event.shiftKey && !event.metaKey && !event.ctrlKey) {
           const { choice, onChoiceChange } = latest.current
@@ -187,8 +199,14 @@ export function Composer(props: ComposerProps) {
       latest.current.onDraftChange(text)
     },
     // Typing and moving the cursor both come through here.
-    onTransaction: ({ editor: current }) => mentionsRef.current.watch(current),
-    onBlur: () => mentionsRef.current.close(),
+    onTransaction: ({ editor: current }) => {
+      commandsRef.current.watch(current)
+      mentionsRef.current.watch(current)
+    },
+    onBlur: () => {
+      commandsRef.current.close()
+      mentionsRef.current.close()
+    },
   })
   const editorRef = useRef(editor)
   editorRef.current = editor
@@ -207,6 +225,7 @@ export function Composer(props: ComposerProps) {
       data-plan-mode={props.choice.planMode ? 'true' : undefined}
       className={`relative rounded-lg border focus-within:border-accent/60 ${props.choice.planMode ? 'border-accent/60 bg-accent/5' : 'border-border bg-bg-elevated'}`}
     >
+      {commands.menu && <CommandMenu {...commands.menu} />}
       {mentions.menu && <MentionMenu {...mentions.menu} />}
       {props.attachments}
       <EditorContent editor={editor} />

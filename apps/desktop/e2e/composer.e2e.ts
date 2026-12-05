@@ -151,6 +151,47 @@ describe('the composer, end to end in the packaged app', () => {
     await expect.poll(status).toBe('idle')
   })
 
+  it('lists the agent’s commands for a `/`, and completes the one chosen', async () => {
+    const menu = page.getByRole('listbox', { name: 'Commands' })
+    const options = () => menu.getByRole('option').allTextContents()
+    await editor().click()
+    await page.keyboard.type('/')
+    await expect.poll(async () => (await options()).length).toBe(3)
+    await page.keyboard.type('comp')
+    await expect.poll(async () => (await options()).length).toBe(1)
+    await page.keyboard.press('Enter')
+    expect(await editor().textContent()).toBe('/compact ')
+    await expect.poll(() => menu.count()).toBe(0)
+    await page.keyboard.press('Meta+a')
+    await page.keyboard.press('Backspace')
+    // A slash further on is only a slash.
+    await page.keyboard.type('and /')
+    expect(await menu.count()).toBe(0)
+    await page.keyboard.press('Meta+a')
+    await page.keyboard.press('Backspace')
+  })
+
+  it('asks what a /clear should do, and puts the chat away when told to clear it', async () => {
+    const dialog = page.getByRole('dialog', { name: 'Clear this chat?' })
+    const messages = () => transcript().getByTestId('user-message').count()
+    const before = await messages()
+    await editor().click()
+    await page.keyboard.type('/clear')
+    await page.keyboard.press('Enter')
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect.poll(() => editor().textContent()).toBe('/clear')
+    expect(await messages()).toBe(before)
+
+    await editor().click()
+    await page.keyboard.press('Enter')
+    await dialog.getByRole('button', { name: 'Clear this chat' }).click()
+    await transcript().getByTestId('cleared').waitFor()
+    await expect.poll(messages).toBe(0)
+    await page.getByRole('button', { name: 'Show earlier messages' }).click()
+    await expect.poll(messages).toBe(before)
+    await expect.poll(status, { timeout: 20_000 }).toBe('idle')
+  })
+
   it('keeps an unsent draft and the model choice across a restart', async () => {
     await editor().click()
     await page.keyboard.type('an idea for later')

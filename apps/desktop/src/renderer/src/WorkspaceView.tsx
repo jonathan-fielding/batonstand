@@ -428,7 +428,12 @@ export function WorkspaceView({ workspace, repos }: { workspace: Workspace; repo
       )}
       {tab === 'terminal' ? null : tab === 'chat' ? (
         <WorkspaceImages workspaceId={workspace.id}>
-          <ChatView workspace={workspace} hasSetup={hasSetup} onFork={actions.fork} />
+          <ChatView
+            workspace={workspace}
+            hasSetup={hasSetup}
+            onFork={actions.fork}
+            onNewChat={actions.newChat}
+          />
         </WorkspaceImages>
       ) : tab === 'diff' && file !== undefined ? (
         <DiffTab workspace={workspace} path={file} />

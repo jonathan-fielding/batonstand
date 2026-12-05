@@ -16,4 +16,5 @@ export {
 } from './mcp.ts'
 export { isReadOnlyCommand, planModeGate, plansDirectory } from './plan-mode.ts'
 export { type RecordedTurn, recordedQuery } from './recorded-query.ts'
+export { type SlashCommandOptions, slashCommands } from './slash-commands.ts'
 export { type ServerTool, type ToolAnswer, toolServer } from './tool-server.ts'

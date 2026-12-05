@@ -1004,6 +1004,7 @@ export function createCommandHandlers({
       // Without the chats, nothing says what's still needed.
       removed: sessions ? await attachments.prune(attachmentsHeld(), keep) : 0,
     }),
+    'agent.commands': async (of) => ({ commands: await requireSessions(sessions).commands(of) }),
     'files.search': async ({ workspaceId, query, filesOnly }) => ({
       files: await searchFiles(workspaceId, query, { filesOnly }),
     }),

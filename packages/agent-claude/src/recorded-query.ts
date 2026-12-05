@@ -33,6 +33,18 @@ export interface RecordedRun {
   modes: string[]
 }
 
+/** The `/` commands a replayed session says it has. */
+const RECORDED_COMMANDS = [
+  {
+    name: 'compact',
+    description: 'Free up context by summarizing the conversation so far',
+    argumentHint: '<instructions>',
+    builtin: true,
+  },
+  { name: 'context', description: 'Show current context usage', argumentHint: '', builtin: true },
+  { name: 'review-notes', description: 'Review the notes', argumentHint: '' },
+]
+
 /** A server of the session's that's reached over the network. */
 const remote = (config: unknown) =>
   config && typeof config === 'object' && 'url' in config ? (config as HttpServer) : undefined
@@ -356,6 +368,7 @@ export function recordedQuery(
       }
     }
     return Object.assign(messages(), {
+      supportedCommands: async () => RECORDED_COMMANDS,
       mcpServerStatus: async () => {
         const all = Object.entries(options?.mcpServers ?? {})
         return (await Promise.all(all.map(remoteStatus))).filter(Boolean)

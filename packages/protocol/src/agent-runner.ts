@@ -23,6 +23,11 @@ export interface TurnRequest extends TurnConfig {
   userMessageId: string
   /** The text given to the agent (after enrichment). */
   prompt: string
+  /**
+   * What the agent is told ahead of a `prompt` that runs a command: apart from it, as the
+   * harness only runs a command its own text starts with.
+   */
+  context?: string
   /** Plan mode (⇧Tab): the agent plans and asks for approval before changing anything. */
   planMode?: boolean
   /** Tools that can change files wait for this: the turn's start checkpoint being saved. */

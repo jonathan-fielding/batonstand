@@ -262,7 +262,16 @@ export class ClaudeRunner implements AgentRunner {
     this.setStatus('working')
     this.input?.push({
       type: 'user',
-      message: { role: 'user', content: turn.prompt },
+      message: {
+        role: 'user',
+        // Claude Code runs a command its last block starts with, and reads the others too.
+        content: turn.context
+          ? [
+              { type: 'text', text: turn.context },
+              { type: 'text', text: turn.prompt },
+            ]
+          : turn.prompt,
+      },
       parent_tool_use_id: null,
       origin: { kind: 'human' },
     })

@@ -1,5 +1,6 @@
 import {
   type FileAttachment,
+  leadingCommand,
   type ProtocolError,
   type Repo,
   unwrap,
@@ -18,6 +19,7 @@ import { useComposerState } from './composer-state.ts'
 import { useMentionSearch } from './extensions.ts'
 import { useSelection } from './selection.ts'
 import { useDefaultModel } from './settings.ts'
+import { openMcpSettings, useSlashCommands } from './slash-commands.ts'
 
 /** The composer draft and model choice of the New workspace dialog. */
 const DRAFT_KEY = 'new-workspace'
@@ -97,6 +99,7 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
       (remembered && available.includes(remembered) ? remembered : branches.data?.defaultBranch))
 
   const defaultModel = useDefaultModel()
+  const slashCommands = useSlashCommands()
   const choice = useComposerState(
     (state) => state.choices[DRAFT_KEY] ?? state.lastChoice ?? NO_CHOICE,
   )
@@ -254,6 +257,7 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
         tall
         autoFocus
         menuContainer={container}
+        listCommands={repoId ? slashCommands({ repoId }) : undefined}
         templates={mentionTemplates}
         searchMentions={searchMentions}
         onAttach={() => void attach.pick()}
@@ -276,6 +280,12 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
           )
         }
         onSubmit={async (message) => {
+          if (leadingCommand(message) === 'mcp') {
+            setDraft(DRAFT_KEY, '')
+            useNewWorkspaceDialog.getState().setOpen(false)
+            openMcpSettings()
+            return true
+          }
           if (!repoId) return false
           try {
             const { workspace, sessionId } = await create.mutateAsync({

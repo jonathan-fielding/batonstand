@@ -37,6 +37,7 @@ import { type ControlToolHandlers, createControlTools } from './sessions/control
 import { createSessionLog } from './sessions/log.ts'
 import { nameAfterFirstMessage } from './sessions/naming.ts'
 import {
+  claudeCommandLister,
   claudeDefaultModel,
   claudeProbe,
   claudeRunnerFactory,
@@ -200,6 +201,7 @@ const sessions = createSessionService({
   log: sessionLog,
   createRunner: claudeRunnerFactory(agentOptions),
   probeDefaultModel: claudeDefaultModel(agentOptions),
+  probeCommands: claudeCommandLister(agentOptions),
   artifactTemplate: (id) => artifacts.mentioned(id),
   extensionMention: async (workspaceId, mention, typed) => {
     if (!extensions) throw new Error('Extensions aren’t available.')

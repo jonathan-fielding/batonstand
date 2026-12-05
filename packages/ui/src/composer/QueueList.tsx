@@ -1,4 +1,4 @@
-import { displayMessage, type MessageAttachment } from '@batonstand/protocol'
+import { displayMessage, leadingCommand, type MessageAttachment } from '@batonstand/protocol'
 import { ArrowDown, ArrowUp, GripVertical, Pause, Pencil, Play, Send, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 
@@ -89,6 +89,8 @@ export function QueueList(props: QueueListProps) {
         {props.items.map((item, i) => {
           const next = props.items[i + 2]?.id
           const isEditing = editing?.id === item.id
+          // A command runs only at the start of a turn.
+          const waits = props.running && leadingCommand(item.message) !== undefined
           return (
             <li
               key={item.id}
@@ -207,7 +209,14 @@ export function QueueList(props: QueueListProps) {
                   <button
                     type="button"
                     aria-label={props.running ? 'Steer' : 'Send now'}
-                    title={props.running ? 'Steer: send it into the running turn' : 'Send now'}
+                    title={
+                      waits
+                        ? 'A command can’t join a running turn'
+                        : props.running
+                          ? 'Steer: send it into the running turn'
+                          : 'Send now'
+                    }
+                    disabled={waits}
                     className={ICON_BUTTON}
                     onClick={() => props.onSteer(item.id)}
                   >

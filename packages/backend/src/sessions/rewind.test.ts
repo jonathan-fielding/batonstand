@@ -40,6 +40,14 @@ describe('rewoundResume', () => {
     expect(rewoundResume([sent(true), agent('assistant', 'a1', true)])).toEqual({})
   })
 
+  it('carries nothing on from before a /clear', () => {
+    const clear = () =>
+      stored({ type: 'userMessage', id: `m${index}`, message: '/clear', state: 'sent' })
+    expect(rewoundResume([sent(), agent('assistant', 'a1'), clear(), sent(true)])).toEqual({})
+    const events = [sent(), agent('assistant', 'a1'), clear(), sent(), agent('assistant', 'a2')]
+    expect(rewoundResume([...events, sent(true)])).toEqual({ sessionId: 'harness', at: 'a2' })
+  })
+
   it('keeps asking until the agent has answered from there', () => {
     const events = [sent(), agent('assistant', 'a1'), sent(true), agent('assistant', 'a2', true)]
     // The next message failed before any answer.

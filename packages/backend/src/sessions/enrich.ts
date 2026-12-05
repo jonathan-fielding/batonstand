@@ -3,6 +3,7 @@ import { dirname, isAbsolute, join } from 'node:path'
 import {
   decodeTarget,
   type ExtensionMention,
+  leadingCommand,
   MENTION,
   parseExtensionMention,
   TEMPLATE_MENTION,
@@ -291,8 +292,17 @@ export function workspaceBlock(workspace: WorkspaceContext): string {
   return instruction(lines)
 }
 
-/** The text handed to the agent for a message. */
-export async function enrichMessage(input: EnrichInput, io: EnrichIo = fileIo): Promise<string> {
+/** What the agent is handed for a message. */
+export interface EnrichedMessage {
+  prompt: string
+  /** For a message that runs a command: all that isn't the command, to go ahead of it. */
+  context?: string
+}
+
+export async function enrichMessage(
+  input: EnrichInput,
+  io: EnrichIo = fileIo,
+): Promise<EnrichedMessage> {
   const { directory } = input.workspace
   const { text, paths, templates } = await rewriteMentions(
     input.message,
@@ -331,8 +341,13 @@ export async function enrichMessage(input: EnrichInput, io: EnrichIo = fileIo): 
       ]),
     )
   }
-  parts.push(...templates, text)
+  parts.push(...templates)
   const preferences = input.first ? input.preferences?.trim() : undefined
-  if (preferences) parts.push(`<user-preferences>\n${preferences}\n</user-preferences>`)
-  return parts.join('\n\n')
+  const after = preferences ? [`<user-preferences>\n${preferences}\n</user-preferences>`] : []
+  // A command must be what its text starts with, and what follows it is its arguments.
+  if (leadingCommand(input.message)) {
+    const context = [...parts, ...after].join('\n\n')
+    return { prompt: text, ...(context && { context }) }
+  }
+  return { prompt: [...parts, text, ...after].join('\n\n') }
 }
