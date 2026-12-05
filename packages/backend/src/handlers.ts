@@ -83,6 +83,7 @@ import { checkoutsOf } from './workspaces/checkouts.ts'
 import { createWorkspace, validBranchPrefix, type WorkspacePaths } from './workspaces/create.ts'
 import { shownName } from './workspaces/names.ts'
 import { createProject, updateProject } from './workspaces/projects.ts'
+import { createRepoRemover } from './workspaces/remove.ts'
 import { cancelSetupScript, hasSetup, isSetupRunning, runSetupScript } from './workspaces/setup.ts'
 import type { Env } from './workspaces/shell-env.ts'
 import { activityOf, isUnread } from './workspaces/status.ts'
@@ -286,6 +287,7 @@ function workspaceMapper(db: Database) {
       id: row.id,
       repoId: row.repoId,
       name: shownName(row),
+      renamed: row.title !== null,
       branch: row.branch,
       targetBranch: row.targetBranch,
       directoryPath: row.directoryPath,
@@ -350,6 +352,7 @@ export function createCommandHandlers({
   const diffs = createDiffService(db)
   const reviews = createReviewService(db)
   const attachments = createAttachmentService(db, paths?.draftsDir)
+  const remover = createRepoRemover({ db, archiver, spotlight, artifacts })
   /** A text setting, unless it's unset or blank. */
   const textSetting = (key: string) => {
     const value = db.reads.getSetting(key)?.value
@@ -704,6 +707,10 @@ export function createCommandHandlers({
       }
       return { repo: repoMapper(db)(repo) }
     },
+    'repos.remove': async ({ id }) => {
+      await remover.remove(id)
+      return {}
+    },
     'repos.update': async ({ id, setupScript, archiveScript, runScript, ...settings }) => {
       if (settings.spotlightTesting && db.reads.getRepo(id)?.kind === 'project') {
         throw new ProtocolError(
@@ -753,6 +760,13 @@ export function createCommandHandlers({
       if (!workspace) throw new ProtocolError('not_found', 'That workspace no longer exists.')
       const usual = statusOf(workspace, db.reads.listPullRequests(id))
       await db.write('updateWorkspace', { id, manualStatus: status === usual ? null : status })
+      return {}
+    },
+    'workspaces.rename': async ({ id, name }) => {
+      if (!db.reads.getWorkspace(id)) {
+        throw new ProtocolError('not_found', 'That workspace no longer exists.')
+      }
+      await db.write('updateWorkspace', { id, title: name })
       return {}
     },
     'workspaces.markViewed': async ({ id }) => {
@@ -831,6 +845,7 @@ export function createCommandHandlers({
     },
     'workspaces.create': async ({ initialMessage, from, ...input }) => {
       if (!paths) throw new ProtocolError('internal', 'No workspaces folder is configured.')
+      remover.requireStaying(input.repoId)
       const service = initialMessage ? requireSessions(sessions) : undefined
       const { files: filePaths = [], ...message } = initialMessage ?? { message: '' }
       // Checked before anything is created.

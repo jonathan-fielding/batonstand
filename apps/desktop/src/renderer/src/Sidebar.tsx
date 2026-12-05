@@ -20,7 +20,7 @@ import {
   SquareKanban,
   TriangleAlert,
 } from 'lucide-react'
-import { type DragEvent, type KeyboardEvent, type ReactNode, useState } from 'react'
+import { type DragEvent, type KeyboardEvent, type ReactNode, useRef, useState } from 'react'
 import { useArchiveRequests } from './archive-requests.ts'
 import { useArtifactsEnabled } from './artifacts.ts'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
@@ -29,6 +29,7 @@ import { useComposerState } from './composer-state.ts'
 import { extensionPageId, showExtensionPage, useExtensions } from './extensions.ts'
 import { useInstalledPlugins } from './plugins.ts'
 import { projectMembers, useNewProject } from './projects.ts'
+import { removeLabel, useRemoveRequest } from './RemoveRepository.tsx'
 import type { useAddRepository } from './repositories.ts'
 import { useSelection } from './selection.ts'
 import { useShortcuts } from './shortcuts.ts'
@@ -46,7 +47,7 @@ import {
 import { groupRepos, type RowStatus, rowStatus, splitIcon, timeAgo } from './sidebar-model.ts'
 import { CONTEXT_ITEM, CONTEXT_MENU, WorkspaceStatusMenu } from './WorkspaceStatusMenu.tsx'
 import { RepoIcon, StatusIcon, useNow } from './workspace-bits.tsx'
-import type { useCreateWorkspace } from './workspaces.ts'
+import { type useCreateWorkspace, useRenameWorkspace } from './workspaces.ts'
 
 interface SidebarProps {
   repos: Repo[] | undefined
@@ -131,6 +132,34 @@ function WorkspaceRow({
   const busy = workspace.state === 'initializing' || workspace.state === 'setting_up'
   const archived = workspace.state === 'archived'
   const requests = useArchiveRequests.getState()
+  const rename = useRenameWorkspace()
+  const [renaming, setRenaming] = useState(false)
+  /** Rename was chosen: the field opens once the menu has closed, so as to keep the focus. */
+  const renameNext = useRef(false)
+  const rowButton = useRef<HTMLButtonElement>(null)
+  const renamed = (text: string | null) => {
+    setRenaming(false)
+    if (text && text !== workspace.name) rename.mutate({ id: workspace.id, name: text })
+    // Back to the row, unless the focus has gone somewhere else.
+    setTimeout(() => {
+      if (document.activeElement === document.body) rowButton.current?.focus()
+    })
+  }
+
+  if (renaming) {
+    return (
+      <li data-state={workspace.state} data-workspace={workspace.name}>
+        <NameInput
+          label="Workspace name"
+          initial={workspace.name}
+          placeholder="Workspace name"
+          maxLength={100}
+          className="w-full"
+          onDone={renamed}
+        />
+      </li>
+    )
+  }
 
   return (
     <li
@@ -163,6 +192,7 @@ function WorkspaceRow({
       <ContextMenu.Root modal={false}>
         <ContextMenu.Trigger asChild>
           <button
+            ref={rowButton}
             type="button"
             data-row
             data-id={workspace.id}
@@ -203,7 +233,31 @@ function WorkspaceRow({
           </button>
         </ContextMenu.Trigger>
         <ContextMenu.Portal>
-          <ContextMenu.Content className={CONTEXT_MENU}>
+          <ContextMenu.Content
+            className={CONTEXT_MENU}
+            onCloseAutoFocus={(event) => {
+              if (!renameNext.current) return
+              renameNext.current = false
+              event.preventDefault()
+              setRenaming(true)
+            }}
+          >
+            <ContextMenu.Item
+              className={CONTEXT_ITEM}
+              onSelect={() => {
+                renameNext.current = true
+              }}
+            >
+              Rename
+            </ContextMenu.Item>
+            {workspace.renamed && (
+              <ContextMenu.Item
+                className={CONTEXT_ITEM}
+                onSelect={() => rename.mutate({ id: workspace.id, name: null })}
+              >
+                Reset name
+              </ContextMenu.Item>
+            )}
             <ContextMenu.Item
               className={CONTEXT_ITEM}
               disabled={workspace.state === 'initializing'}
@@ -364,11 +418,16 @@ function NameInput({
   label,
   initial = '',
   placeholder = '🐛 Section name',
+  maxLength,
+  className = 'mx-1 mt-4 w-[calc(100%-0.5rem)]',
   onDone,
 }: {
   label: string
   initial?: string
   placeholder?: string
+  maxLength?: number
+  /** Its place and width. */
+  className?: string
   onDone: (text: string | null) => void
 }) {
   const [text, setText] = useState(initial)
@@ -379,6 +438,8 @@ function NameInput({
       autoFocus
       value={text}
       placeholder={placeholder}
+      maxLength={maxLength}
+      onFocus={(event) => event.currentTarget.select()}
       onChange={(event) => setText(event.target.value)}
       onKeyDown={(event) => {
         if (event.key === 'Enter') event.currentTarget.blur()
@@ -388,7 +449,7 @@ function NameInput({
         }
       }}
       onBlur={() => onDone(text.trim() || null)}
-      className="mx-1 mt-4 w-[calc(100%-0.5rem)] rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm select-text"
+      className={`${className} rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm select-text`}
     />
   )
 }
@@ -488,15 +549,18 @@ function RepoHeader({
   repos,
   createWorkspace,
   roomy = false,
+  menu,
 }: {
   repo: Repo
   repos: Repo[]
   createWorkspace: ReturnType<typeof useCreateWorkspace>
   /** In the Groups layout: taller, and the name stands out from its workspaces below. */
   roomy?: boolean
+  /** More for its context menu, above what every repository has. */
+  menu?: ReactNode
 }) {
   const { selection, select } = useSelection()
-  return (
+  const header = (
     <div
       title={
         repo.kind === 'project'
@@ -510,6 +574,8 @@ function RepoHeader({
       <button
         type="button"
         aria-current={selection?.id === repo.id || undefined}
+        aria-keyshortcuts="Shift+F10"
+        onKeyDown={openMenuByKey}
         onClick={() => select({ kind: 'repo', id: repo.id })}
         className={`flex min-w-0 flex-1 items-baseline gap-2 rounded-lg px-3 text-left ${roomy ? 'py-2' : 'py-1.5'}`}
       >
@@ -534,6 +600,28 @@ function RepoHeader({
         <Plus className="size-3.5" aria-hidden />
       </button>
     </div>
+  )
+  return (
+    <ContextMenu.Root modal={false}>
+      <ContextMenu.Trigger asChild>{header}</ContextMenu.Trigger>
+      <ContextMenu.Portal>
+        <ContextMenu.Content className={CONTEXT_MENU}>
+          {menu}
+          <ContextMenu.Item
+            className={CONTEXT_ITEM}
+            onSelect={() => select({ kind: 'repo', id: repo.id })}
+          >
+            Settings
+          </ContextMenu.Item>
+          <ContextMenu.Item
+            className={CONTEXT_ITEM}
+            onSelect={() => useRemoveRequest.getState().ask(repo.id)}
+          >
+            {removeLabel(repo)}…
+          </ContextMenu.Item>
+        </ContextMenu.Content>
+      </ContextMenu.Portal>
+    </ContextMenu.Root>
   )
 }
 
@@ -589,14 +677,13 @@ function RepoNode({
       }}
       className={`border-t-2 ${dropTarget ? 'border-accent' : 'border-transparent'}`}
     >
-      <ContextMenu.Root modal={false}>
-        <ContextMenu.Trigger asChild>
-          <div>
-            <RepoHeader repo={repo} repos={repos} createWorkspace={createWorkspace} roomy />
-          </div>
-        </ContextMenu.Trigger>
-        <ContextMenu.Portal>
-          <ContextMenu.Content className={CONTEXT_MENU}>
+      <RepoHeader
+        repo={repo}
+        repos={repos}
+        createWorkspace={createWorkspace}
+        roomy
+        menu={
+          <>
             <ContextMenu.Sub>
               <ContextMenu.SubTrigger className={CONTEXT_ITEM}>
                 Move to group
@@ -630,9 +717,10 @@ function RepoNode({
                 </ContextMenu.SubContent>
               </ContextMenu.Portal>
             </ContextMenu.Sub>
-          </ContextMenu.Content>
-        </ContextMenu.Portal>
-      </ContextMenu.Root>
+            <ContextMenu.Separator className="my-1 h-px bg-border" />
+          </>
+        }
+      />
       {/* Indented under the repository, with a line down its side, so the nesting shows. */}
       {workspaces.length > 0 && (
         <ul

@@ -199,7 +199,10 @@ export const workspaces = sqliteTable(
     repoId: text('repo_id')
       .notNull()
       .references(() => repos.id, { onDelete: 'cascade' }),
+    /** Names its folder; `title`, or else the branch, is what it's called (`shownName`). */
     name: text('name').notNull(),
+    /** The name the user gave it; null follows `name` and the branch. */
+    title: text('title'),
     branch: text('branch').notNull(),
     directoryPath: text('directory_path').notNull(),
     /** The branch the workspace starts from and merges back into. */

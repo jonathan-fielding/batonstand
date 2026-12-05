@@ -30,5 +30,8 @@ describe('workspace names', () => {
     expect(shownName({ name: 'oak', branch: 'alex/add-cart' })).toBe('add-cart')
     expect(shownName({ name: 'oak-2', branch: 'add-cart' })).toBe('add-cart')
     expect(shownName({ name: 'AB-1', branch: 'jira/AB-1-fix-sign-in' })).toBe('AB-1')
+    // A name the user gave wins over both.
+    expect(shownName({ name: 'oak', title: 'Checkout', branch: 'add-cart' })).toBe('Checkout')
+    expect(shownName({ name: 'oak', title: null, branch: 'add-cart' })).toBe('add-cart')
   })
 })

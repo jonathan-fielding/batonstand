@@ -253,7 +253,11 @@ export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: A
   }
 
   /** What follows once a workspace is saved and marked archived. */
-  function finish(repo: RepoRow, workspace: WorkspaceRow, { script }: { script: boolean }) {
+  function finish(
+    repo: RepoRow,
+    workspace: WorkspaceRow,
+    { script, keepBranch = false }: { script: boolean; keepBranch?: boolean },
+  ) {
     const warn = async (warning: string) => {
       const current = db.reads.getWorkspace(workspace.id)
       if (current) {
@@ -277,7 +281,7 @@ export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: A
         return
       }
       const current = db.reads.getWorkspace(workspace.id) ?? workspace
-      for (const checkout of checkoutsOf(db, current)) {
+      for (const checkout of keepBranch ? [] : checkoutsOf(db, current)) {
         const kept = await deleteBranch(workspace.id, checkout)
         if (kept) await warn(kept)
       }
@@ -444,7 +448,7 @@ export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: A
      */
     async archive(
       id: string,
-      { discardGitState = false, discardUnsaved = false } = {},
+      { discardGitState = false, discardUnsaved = false, keepBranch = false } = {},
     ): Promise<{ workspace: WorkspaceRow; finished: Promise<void> }> {
       return exclusive(id, async () => {
         const { workspace, repo } = find(id)
@@ -517,12 +521,23 @@ export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: A
             error: null,
             warnings: [],
           })
-          return { workspace: row, finished: finish(repo, row, { script: true }) }
+          return { workspace: row, finished: finish(repo, row, { script: true, keepBranch }) }
         } catch (error) {
           await update({ id, state: before.state, archivedAt: null })
           throw error
         }
       })
+    },
+
+    /** Settles once nothing of an archive is still being done to a workspace. */
+    async settled(id: string): Promise<void> {
+      await finishing.get(id)
+    },
+
+    /** Stops what runs in a workspace, for one that's going away without being archived. */
+    async release(id: string): Promise<void> {
+      await stopSetupScript(id)
+      await users.stop(id)
     },
 
     /**

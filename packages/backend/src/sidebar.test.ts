@@ -46,6 +46,19 @@ const list = async () => (await commands['workspaces.list']({})).workspaces
 const find = async (id: string) => (await list()).find((w) => w.id === id)
 
 describe('sidebar data', () => {
+  it('renames a workspace, leaving its branch, and goes back to the usual name', async () => {
+    const id = await workspace('oak')
+    await commands['workspaces.rename']({ id, name: 'Checkout flow' })
+    expect(await find(id)).toMatchObject({ name: 'Checkout flow', renamed: true, branch: 'oak' })
+    await db.write('updateWorkspace', { id, branch: 'add-cart' })
+    expect((await find(id))?.name).toBe('Checkout flow')
+    await commands['workspaces.rename']({ id, name: null })
+    expect(await find(id)).toMatchObject({ name: 'add-cart', renamed: false })
+    await expect(commands['workspaces.rename']({ id: 'gone', name: 'x' })).rejects.toThrow(
+      'no longer exists',
+    )
+  })
+
   it('shows each workspace’s busiest chat status', async () => {
     const id = await workspace('status')
     expect(await find(id)).toMatchObject({ activity: 'idle', sessionIds: [], unread: false })

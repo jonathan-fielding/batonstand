@@ -159,6 +159,8 @@ export const Workspace = z.object({
   id: z.string(),
   repoId: z.string(),
   name: z.string(),
+  /** The user gave it that name. */
+  renamed: z.boolean(),
   branch: z.string(),
   targetBranch: z.string(),
   directoryPath: z.string(),
@@ -286,6 +288,16 @@ export const commands = {
     input: projectCommands.update.input,
     output: z.object({ repo: Repo }),
   }),
+  /**
+   * Takes a repository or project out of the app, with its workspaces and their chats. Its
+   * workspaces are archived first, keeping their branches; the repository's folder isn't
+   * touched. Fails, changing nothing, while a project has the repository or a workspace needs
+   * the user's say before it can be archived. Returns once the worktrees are gone.
+   */
+  'repos.remove': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({}),
+  }),
   /** Changes a repository's or project's settings. */
   'repos.update': defineCommand({
     input: z.object({
@@ -386,7 +398,6 @@ export const commands = {
     input: z.object({ id: z.string() }),
     output: z.object({ branches: z.array(z.string()), defaultBranch: z.string() }),
   }),
-  /** Marks a workspace's chat as seen now, clearing its unread mark. */
   /**
    * Sets where a workspace's work stands. Null, or the status it would have anyway, leaves it
    * to follow its pull requests and chats again.
@@ -395,6 +406,15 @@ export const commands = {
     input: z.object({ id: z.string(), status: WorkspaceStatus.nullable() }),
     output: z.object({}),
   }),
+  /**
+   * Gives a workspace a name of the user's; null goes back to the usual one, which follows its
+   * branch. Its folder and branch keep their names.
+   */
+  'workspaces.rename': defineCommand({
+    input: z.object({ id: z.string(), name: z.string().trim().min(1).max(100).nullable() }),
+    output: z.object({}),
+  }),
+  /** Marks a workspace's chat as seen now, clearing its unread mark. */
   'workspaces.markViewed': defineCommand({
     input: z.object({ id: z.string() }),
     output: z.object({}),
