@@ -270,8 +270,9 @@ export interface PullRequestEvent {
 
 export interface Events {
   /**
-   * Needs `events:<name>`; every `usage.*` event needs `events:usage`. Heard only while the extension is running: list `onStartup` in
-   * `activationEvents` to hear what happens from the start.
+   * Needs `events:<name>`; every `usage.*` event needs `events:usage`. Heard only while the
+   * extension is running: list `onStartup` in `activationEvents` to hear what happens from the
+   * start.
    */
   on<N extends keyof AppEvents>(name: N, handler: (event: AppEvents[N]) => unknown): Disposable
 }
