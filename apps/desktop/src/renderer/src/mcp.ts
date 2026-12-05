@@ -31,6 +31,16 @@ export function useMcpActions() {
     },
     onSettled: refresh,
   })
+  const setUsageLogging = useMutation<
+    void,
+    ProtocolError,
+    { id: string; usageLogging: McpServer['usageLogging'] }
+  >({
+    mutationFn: async (input) => {
+      unwrap(await window.api.invoke('mcp.setUsageLogging', input))
+    },
+    onSettled: refresh,
+  })
   const remove = useMutation<void, ProtocolError, string>({
     mutationFn: async (id) => {
       unwrap(await window.api.invoke('mcp.delete', { id }))
@@ -46,7 +56,7 @@ export function useMcpActions() {
       unwrap(await window.api.invoke('mcp.signOut', { id }))
     },
   })
-  return { save, setEnabled, remove, check, signOut }
+  return { save, setEnabled, setUsageLogging, remove, check, signOut }
 }
 
 export type SignInState =

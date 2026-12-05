@@ -36,6 +36,7 @@ import { slashCommands } from './slash-commands.ts'
 import { SpotlightStatus, spotlightCommands } from './spotlight.ts'
 import { TerminalOutput, TerminalSize, TerminalTab } from './terminals.ts'
 import { themeCommands } from './themes.ts'
+import { usageCommands } from './usage-events.ts'
 import { WorkspaceStatus } from './workspace-status.ts'
 
 /** A request/response command. */
@@ -710,6 +711,8 @@ export const commands = {
   'mcp.list': defineCommand(mcpCommands.list),
   'mcp.save': defineCommand(mcpCommands.save),
   'mcp.setEnabled': defineCommand(mcpCommands.setEnabled),
+  'mcp.setUsageLogging': defineCommand(mcpCommands.setUsageLogging),
+  'usage.report': defineCommand(usageCommands.report),
   'mcp.delete': defineCommand(mcpCommands.delete),
   'mcp.check': defineCommand(mcpCommands.check),
   'mcp.signOut': defineCommand(mcpCommands.signOut),

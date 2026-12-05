@@ -59,6 +59,7 @@ import {
 import { useDefaultModel, useNewChatChoice, useSetSetting, useSetting } from './settings.ts'
 import { useShortcuts } from './shortcuts.ts'
 import { openMcpSettings, useSlashCommands } from './slash-commands.ts'
+import { reportUsage } from './usage.ts'
 import { isInitializing } from './workspace-logs.ts'
 
 const NO_REVIEWS: string[] = []
@@ -175,6 +176,7 @@ export function ChatView({
     if (!requests.find) return
     requests.done('find')
     if (sessionId) {
+      reportUsage('find')
       setFinding((was) => ({ chat: sessionId, asked: (was?.asked ?? 0) + 1 }))
     }
   }, [requests.find, requests.done, sessionId])
@@ -223,6 +225,7 @@ export function ChatView({
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'o') {
         event.preventDefault()
+        reportUsage('fold')
         setExpandSetting(!useExpanded.getState().expandAll)
       }
     }

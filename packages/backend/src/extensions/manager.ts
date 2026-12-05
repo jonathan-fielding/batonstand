@@ -14,17 +14,20 @@ import {
   ExtensionManifest,
   type ExtensionMention,
   type ExtensionStatus,
+  eventPermission,
   extensionServerName,
   MentionResult,
   messagePermission,
   ProtocolError,
   type SettingValue,
+  tablePermission,
   toolPermission,
 } from '@batonstand/protocol'
 import { z } from 'zod'
 import type { Notices } from '../notices.ts'
 import type { Secrets } from '../secrets.ts'
 import type { GenerateText } from '../sessions/naming.ts'
+import type { UsageScope } from '../usage/usage.ts'
 import type { ExtensionApp } from './app.ts'
 import { ContextFile, ContextPath, contextDirectory } from './context-files.ts'
 import type { SpawnExtension } from './processes.ts'
@@ -84,6 +87,8 @@ export interface ExtensionManagerOptions {
   app?: () => ExtensionApp | undefined
   /** Awaited once what's installed has been read, before anything of it starts. */
   onLoaded?: () => Promise<void>
+  /** Called after the first load, once those that start with the app are starting. */
+  onStarted?: (running: { extensions: number }) => void
   /** Whether the user has turned an extension off in a repository. */
   offIn?: (name: string, repositoryId: string) => boolean
   /** The same for the repository of a workspace. */
@@ -158,6 +163,7 @@ export function createExtensionManager(options: ExtensionManagerOptions) {
   const extensions = new Map<string, Extension>()
   const listeners = new Set<(event: ExtensionEvent) => void>()
   let closed = false
+  let started = false
 
   /** The tools it declared and was allowed. */
   const toolsOf = ({ manifest, permissionsGranted }: Extension): AgentToolDeclaration[] =>
@@ -386,6 +392,11 @@ export function createExtensionManager(options: ExtensionManagerOptions) {
         settings: await settingsOf(extension),
         contextDir: contextDirectory(extension.name, extension.id),
         permissions: extension.permissionsGranted,
+        // Declaring any keeps its database to them, whether or not they were granted.
+        restrictTables: manifest.contributes.tables.length > 0,
+        tables: manifest.contributes.tables.filter((table) =>
+          extension.permissionsGranted.includes(tablePermission(table)),
+        ),
       }
       const running = await start(extension)
       running.send({ type: 'init', extension: init })
@@ -518,6 +529,10 @@ export function createExtensionManager(options: ExtensionManagerOptions) {
         // Its failure shows on it.
         activate(extension).catch(() => {})
       }
+    }
+    if (!started) {
+      started = true
+      options.onStarted?.({ extensions: extensions.size })
     }
   }
 
@@ -676,10 +691,12 @@ export function createExtensionManager(options: ExtensionManagerOptions) {
         extension.permissionsGranted.some((p) => p.startsWith('events:')),
       ),
     /** Tells each extension allowed to hear it that's running, or starting. */
-    deliver(name: ExtensionEventName, event: { workspaceId: string }): void {
+    deliver(name: ExtensionEventName, event: object, scope: UsageScope = event): void {
+      const { workspaceId, repoId } = scope
       for (const extension of extensions.values()) {
-        if (!extension.permissionsGranted.includes(`events:${name}`)) continue
-        if (options.offInWorkspace?.(extension.name, event.workspaceId)) continue
+        if (!extension.permissionsGranted.includes(eventPermission(name))) continue
+        if (workspaceId && options.offInWorkspace?.(extension.name, workspaceId)) continue
+        if (repoId && options.offIn?.(extension.name, repoId)) continue
         const message: ToHost = { type: 'event', name, event }
         if (extension.status === 'running') extension.running?.send(message)
         else if (extension.status === 'starting' && extension.waiting.length < 100) {

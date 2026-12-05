@@ -7,6 +7,10 @@ import { isLocalHost, parseAddress } from './preview.ts'
  * and never sent back to a window; OAuth sign-ins are Claude Code's to keep.
  */
 
+/** What can be counted of a server's tools: only that one was used, its name too, or nothing. */
+export const McpUsageLogging = z.enum(['count', 'name', 'off'])
+export type McpUsageLogging = z.infer<typeof McpUsageLogging>
+
 export const MAX_MCP_SERVERS = 30
 export const MAX_MCP_HEADERS = 20
 
@@ -64,6 +68,8 @@ export const McpServer = z.object({
   /** With `headers` auth, which are sent; their values stay secret. */
   headerNames: z.array(z.string()),
   enabled: z.boolean(),
+  /** What extensions that count usage hear of its tools. */
+  usageLogging: McpUsageLogging,
 })
 export type McpServer = z.infer<typeof McpServer>
 
@@ -112,6 +118,10 @@ export const mcpCommands = {
   /** Adds a server or changes one. A changed address asks for its secrets again. */
   save: { input: McpServerInput, output: z.object({ server: McpServer }) },
   setEnabled: { input: z.object({ id: z.string(), enabled: z.boolean() }), output: z.object({}) },
+  setUsageLogging: {
+    input: z.object({ id: z.string(), usageLogging: McpUsageLogging }),
+    output: z.object({}),
+  },
   /** Removes a server, its secrets and any sign-in. */
   delete: { input: z.object({ id: z.string() }), output: z.object({}) },
   /** Connects to every server that's on, and those Claude Code has of its own. */

@@ -14,6 +14,7 @@ import type {
 } from '@batonstand/extension-api'
 import type { MessagePortLike } from '../../transport.ts'
 import type { HostCall, ToHost } from '../wire.ts'
+import { createDatabase } from './database.ts'
 
 /**
  * Runs one extension in its own process: loads its module, gives it its context, and passes
@@ -97,7 +98,7 @@ export function runExtensionHost(port: MessagePortLike, loadModule: Load = load)
   }
 
   function contextFor(init: Extract<ToHost, { type: 'init' }>['extension']): ExtensionContext {
-    let database: Promise<import('node:sqlite').DatabaseSync> | undefined
+    const database = createDatabase(join(init.storageDir, 'data.sqlite'), init)
     return {
       name: init.name,
       version: init.version,
@@ -124,12 +125,8 @@ export function runExtensionHost(port: MessagePortLike, loadModule: Load = load)
           delete: (key) => done('kv.delete', { key }),
           keys: () => request<string[]>('kv.keys', {}),
         },
-        sqlite: () => {
-          database ??= import('node:sqlite').then(
-            ({ DatabaseSync }) => new DatabaseSync(join(init.storageDir, 'data.sqlite')),
-          )
-          return database
-        },
+        sqlite: database.open,
+        createTable: database.createTable,
       },
       http: {
         fetch: async (url, wanted = {}) =>
@@ -157,8 +154,9 @@ export function runExtensionHost(port: MessagePortLike, loadModule: Load = load)
       },
       events: {
         on: (name, handler) => {
-          if (!init.permissions.includes(`events:${name}`)) {
-            throw new Error(`This extension didn’t ask for the events:${name} permission.`)
+          const permission = `events:${name.startsWith('usage.') ? 'usage' : name}`
+          if (!init.permissions.includes(permission)) {
+            throw new Error(`This extension didn’t ask for the ${permission} permission.`)
           }
           const heard = listeners.get(name) ?? new Set()
           listeners.set(name, heard.add(handler))

@@ -35,6 +35,8 @@ export interface RpcServerOptions {
   send(message: ServerMessage): void
   /** Errors that aren't a `ProtocolError`: handler bugs, logged by the caller. */
   onInternalError?(error: unknown, context: string): void
+  /** A command failed, with the code the client was told. */
+  onCommandError?(command: CommandName, code: ProtocolErrorShape['code']): void
 }
 
 export interface RpcServer {
@@ -85,7 +87,9 @@ export function createRpcServer(options: RpcServerOptions): RpcServer {
       }
       reply({ ok: true, value: output.data })
     } catch (error) {
-      reply({ ok: false, error: toShape(error, `command ${name}`, options) })
+      const shape = toShape(error, `command ${name}`, options)
+      options.onCommandError?.(name, shape.code)
+      reply({ ok: false, error: shape })
     }
   }
 

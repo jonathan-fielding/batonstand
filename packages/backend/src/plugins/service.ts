@@ -50,6 +50,11 @@ export interface PluginServiceOptions {
   notices?: Notices
   /** Called once what's installed, or turned on, has changed. */
   onChange?: () => Promise<void>
+  /** Told what kind of plugin was installed, updated, removed or switched. */
+  onPluginChange?: (event: {
+    kind: 'theme' | 'extension'
+    action: 'installed' | 'updated' | 'removed' | 'enabled' | 'disabled'
+  }) => void
   fetch?: typeof fetch
   now?: () => number
 }
@@ -401,6 +406,7 @@ export function createPluginService(options: PluginServiceOptions) {
       await rm(join(home, installed.version), { recursive: true, force: true })
     }
     pending.delete(candidate.token)
+    options.onPluginChange?.({ kind: entry.kind, action: installed ? 'updated' : 'installed' })
   }
 
   const shown = (entry: LockEntry): InstalledPlugin => ({
@@ -598,11 +604,28 @@ export function createPluginService(options: PluginServiceOptions) {
       if (candidate) await drop(candidate)
     },
     setEnabled: (name: string, enabled: boolean) =>
-      told(alone(() => change(name, (entry) => ({ ...entry, enabled })))),
+      told(
+        alone(async () => {
+          let switched: LockEntry | undefined
+          await change(name, (entry) => {
+            if (entry.enabled !== enabled) switched = entry
+            return { ...entry, enabled }
+          })
+          if (switched) {
+            const action = enabled ? 'enabled' : 'disabled'
+            options.onPluginChange?.({ kind: switched.kind, action })
+          }
+        }),
+      ),
     remove: (name: string) =>
       told(
         alone(async () => {
-          await change(name, () => null)
+          let removed: LockEntry | undefined
+          await change(name, (entry) => {
+            removed = entry
+            return null
+          })
+          if (removed) options.onPluginChange?.({ kind: removed.kind, action: 'removed' })
           // The name was checked when it was installed, and again as the lockfile was read.
           await rm(join(dir, name), { recursive: true, force: true })
         }),

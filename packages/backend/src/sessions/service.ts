@@ -49,6 +49,7 @@ import type { TurnCheckpointer } from '../checkpoints/turns.ts'
 import type { Database } from '../db/index.ts'
 import { requireGitIdle } from '../git/busy.ts'
 import { findRemote, githubRepo } from '../git/repository.ts'
+import type { ApprovalAnswer, Usage } from '../usage/usage.ts'
 import { about, type Checkout, checkoutsOf, requireCheckout } from '../workspaces/checkouts.ts'
 import { enrichMessage, type WorkspaceContext } from './enrich.ts'
 import type { SessionLog } from './log.ts'
@@ -142,6 +143,40 @@ function fromExtension(event: StoredSessionEvent): boolean {
   )
 }
 
+/** The tool calls a harness message holds. */
+function toolCalls(rawPayload: unknown): { id: string; name: string }[] {
+  const message = rawPayload as { type?: unknown; message?: { content?: unknown } } | null
+  if (message?.type !== 'assistant' || !Array.isArray(message.message?.content)) return []
+  return message.message.content.flatMap(
+    (block: { type?: unknown; id?: unknown; name?: unknown } | null) =>
+      block?.type === 'tool_use' && typeof block.id === 'string' && typeof block.name === 'string'
+        ? [{ id: block.id, name: block.name }]
+        : [],
+  )
+}
+
+/** Who a message is from. */
+const sender = ({
+  senderSessionId,
+  senderExtension,
+}: {
+  senderSessionId?: string
+  senderExtension?: string
+}) => (senderExtension ? 'extension' : senderSessionId ? 'agent' : 'user')
+
+const chatRef = ({ id, workspaceId }: { id: string; workspaceId: string }) => ({
+  sessionId: id,
+  workspaceId,
+})
+
+/** How the user answered a request to use a tool, or a plan. */
+function approvalAnswer(response: ApprovalResponse): ApprovalAnswer {
+  if (response.kind === 'plan') return response.approved ? 'allow' : 'deny'
+  if (response.kind !== 'tool' || response.decision === 'deny') return 'deny'
+  if (response.decision === 'allow') return 'allow'
+  return response.decision === 'always_allow' ? 'always' : 'session'
+}
+
 export function toSession(row: SessionRow): Session {
   const { id, workspaceId, agentType, model, title, status, createdAt, closedAt, unread } = row
   return { id, workspaceId, agentType, model, title, status, createdAt, closedAt, unread }
@@ -164,8 +199,11 @@ export function createSessionService({
   onTurnEnd,
   probeDefaultModel,
   probeCommands,
+  usage,
 }: {
   db: Database
+  /** Told of chats, messages, turns, tools and approvals, for whoever counts usage. */
+  usage?: Usage
   log: SessionLog
   createRunner: RunnerFactory
   /** An artifact template a message mentions, while it can be used. */
@@ -350,6 +388,15 @@ export function createSessionService({
       await takeCheckpoint(session.id, workspace, turnId, 'end')
     }
     await setStatus(session.id, 'idle')
+    if (turnId !== undefined) {
+      const failed = log.turns(session.id).find((t) => t.turnId === turnId)?.outcome === 'failed'
+      const limited = db.reads.getSession(session.id)?.usageLimit?.turnId === turnId
+      usage?.turnFinished(
+        chatRef(session),
+        turnId,
+        stoppedByUser ? 'stopped' : limited ? 'usageLimit' : failed ? 'error' : 'completed',
+      )
+    }
     // A finished turn is news: unread until the user looks (the chat's tab, and the sidebar).
     await db.write('updateSession', { id: session.id, unread: true })
     await db.write('updateWorkspace', { id: session.workspaceId, lastActivityAt: Date.now() })
@@ -404,6 +451,9 @@ export function createSessionService({
           if ((rawPayload as { error?: unknown } | null)?.error === 'authentication_failed') {
             stale.add(session.id)
           }
+          for (const call of toolCalls(rawPayload)) {
+            usage?.toolUsed(chatRef(session), turnId, call.name, call.id)
+          }
           const uuid = (rawPayload as { uuid?: unknown } | null)?.uuid
           void append(session.id, [
             {
@@ -445,6 +495,10 @@ export function createSessionService({
           new Promise<ApprovalResponse>((resolve) => {
             const pending = approvals.get(session.id) ?? new Map()
             approvals.set(session.id, pending)
+            // A question to the user isn't a tool being approved.
+            const counted = request.kind !== 'question'
+            const turnId = latestTurn.get(session.id)
+            if (counted) usage?.approvalAsked(turnId, request.toolName)
             let settled = false
             // The user answered (updates the status), or it was abandoned (leaves it).
             const settle = (response: ApprovalResponse, answered: boolean) => {
@@ -458,7 +512,17 @@ export function createSessionService({
             pending.set(request.requestId, {
               request,
               abandon,
-              answer: (response: ApprovalResponse) => settle(response, true),
+              answer: (response: ApprovalResponse) => {
+                if (!settled && counted) {
+                  usage?.approvalDecided(
+                    chatRef(session),
+                    turnId,
+                    request.toolName,
+                    approvalAnswer(response),
+                  )
+                }
+                settle(response, true)
+              },
             })
             // Claude Code gave up on it (the turn was stopped): it's abandoned.
             signal.addEventListener('abort', abandon)
@@ -792,15 +856,15 @@ export function createSessionService({
         throw new ProtocolError('not_found', 'That workspace no longer exists.')
       }
       requireUnarchived(workspaceId)
-      return toSession(
-        await db.write('createSession', {
-          workspaceId,
-          agentType: 'claude',
-          ...(id && { id }),
-          ...(title && { title }),
-          ...(model && { model }),
-        }),
-      )
+      const made = await db.write('createSession', {
+        workspaceId,
+        agentType: 'claude',
+        ...(id && { id }),
+        ...(title && { title }),
+        ...(model && { model }),
+      })
+      usage?.chatStarted(chatRef(made), made.model)
+      return toSession(made)
     },
 
     /**
@@ -960,6 +1024,15 @@ export function createSessionService({
             ...(senderExtension && { senderExtension }),
           },
         ])
+        // One that was queued was counted when it was.
+        if (!queuedId) {
+          usage?.messageSent(chatRef(session), {
+            source: sender({ senderSessionId, senderExtension }),
+            mode: 'normal',
+            planMode: !!planMode,
+          })
+        }
+        usage?.turnStarted(turnId, model ?? session.model)
         await setStatus(sessionId, 'running')
         // The user is here, so this activity is seen.
         const now = Date.now()
@@ -1007,6 +1080,8 @@ export function createSessionService({
         senderExtension?: string
       },
       id: string = randomUUID(),
+      /** A queued message joining the turn: it was counted when it was queued. */
+      { wasQueued = false }: { wasQueued?: boolean } = {},
     ): Promise<{ userMessageId: string; turnId: string } | undefined> {
       // Claude Code only runs a command at the start of a turn: it waits for one of its own.
       if (leadingCommand(message)) return undefined
@@ -1040,6 +1115,14 @@ export function createSessionService({
           ...(senderExtension && { senderExtension }),
         },
       ])
+      const steered = db.reads.getSession(sessionId)
+      if (steered && !wasQueued) {
+        usage?.messageSent(chatRef(steered), {
+          source: sender({ senderSessionId, senderExtension }),
+          mode: 'steer',
+          planMode: false,
+        })
+      }
       return { userMessageId: id, turnId }
     },
 
@@ -1223,7 +1306,7 @@ export function createSessionService({
       if (status && isBusy(status) && leadingCommand(message.message)) {
         throw new ProtocolError('invalid_input', 'A command can’t join a running turn.')
       }
-      const steered = await service.steer(sessionId, message, id)
+      const steered = await service.steer(sessionId, message, id, { wasQueued: true })
       const turnId = steered?.turnId ?? (await service.send(sessionId, message, id)).turnId
       await unpauseEmptyQueue(sessionId)
       return { turnId: turnId ?? '' }
@@ -1420,6 +1503,11 @@ export function createSessionService({
           ...(senderExtension && { senderExtension }),
         },
       ])
+      usage?.messageSent(chatRef(session), {
+        source: sender({ senderSessionId, senderExtension }),
+        mode: 'queue',
+        planMode: !!planMode,
+      })
       return { userMessageId }
     },
 

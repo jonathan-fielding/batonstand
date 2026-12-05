@@ -49,6 +49,7 @@ import { createSessionTools, type SessionToolHandlers } from './sessions/session
 import { createSpotlightService } from './spotlight/service.ts'
 import { createTerminalService } from './terminals/service.ts'
 import { type MessagePortLike, transportFromPort } from './transport.ts'
+import { createUsage } from './usage/usage.ts'
 import { createArchiver } from './workspaces/archive.ts'
 import { adoptLoginPath, loginShellEnv } from './workspaces/shell-env.ts'
 
@@ -185,6 +186,15 @@ const mcp = createMcpService({
   claude: claudeProbe(agentOptions),
   logger: agentLog.child('mcp'),
 })
+/** How the app is used, said to the extensions allowed to count it. */
+const usage = createUsage({
+  secrets: {
+    get: async (key) => connectedSecrets().get(key),
+    set: async (key, value) => connectedSecrets().set(key, value),
+  },
+  mcpLogging: (server) =>
+    db.reads.listMcpServers().find((one) => one.name === server)?.usageLogging,
+})
 /** Made once the server and its commands exist. */
 let controlTools: ControlToolHandlers | undefined
 /** Made with the server, which owns GitHub sign-in. */
@@ -200,6 +210,7 @@ let extensions: ExtensionManager | undefined
 const sessions = createSessionService({
   db,
   log: sessionLog,
+  usage,
   createRunner: claudeRunnerFactory(agentOptions),
   probeDefaultModel: claudeDefaultModel(agentOptions),
   probeCommands: claudeCommandLister(agentOptions),
@@ -270,6 +281,8 @@ const backend = startBackend(transportFromPort(connected), {
   mcp,
   archiver,
   artifacts,
+  usage,
+  appVersion: process.argv.find((arg) => arg.startsWith('--app-version='))?.slice(14),
   shellEnv: workspaceShellEnv,
   rgPath,
   themesDir,

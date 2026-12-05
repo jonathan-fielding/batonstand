@@ -2,6 +2,7 @@ import type { AppEvents } from '@batonstand/extension-api'
 import type { ExtensionEventName, Workspace } from '@batonstand/protocol'
 import type { Changes } from '../changes.ts'
 import type { Database } from '../db/index.ts'
+import type { Usage } from '../usage/usage.ts'
 
 /**
  * What extensions hear of: found by comparing the app's state each time it
@@ -18,24 +19,51 @@ export interface AppEventsContext {
   /** Whether any extension may hear anything. */
   wanted: () => boolean
   emit: Emit
+  /** Workspaces made, archived and removed, and pull requests, for whoever counts usage. */
+  usage?: Pick<Usage, 'workspaceChanged' | 'pullRequest'>
 }
 
 type SessionState = AppEvents['session.state']['state']
 type Pull = ReturnType<Database['reads']['listPullRequests']>[number]
 
 interface Snapshot {
-  workspaces: Map<string, Workspace['status']>
+  workspaces: Map<
+    string,
+    {
+      status: Workspace['status']
+      archived: boolean
+      repoId: string
+      kind: 'repository' | 'project'
+    }
+  >
   sessions: Map<string, { workspaceId: string; state: SessionState }>
   pulls: Map<string, Pull>
 }
 
-export function createAppEvents({ db, changes, workspaces, wanted, emit }: AppEventsContext) {
+export function createAppEvents({
+  db,
+  changes,
+  workspaces,
+  wanted,
+  emit,
+  usage,
+}: AppEventsContext) {
   let before: Snapshot | undefined
 
   async function snapshot(): Promise<Snapshot> {
     const all = await workspaces()
     return {
-      workspaces: new Map(all.map((workspace) => [workspace.id, workspace.status])),
+      workspaces: new Map(
+        all.map(({ id, status, state, repoId }) => [
+          id,
+          {
+            status,
+            archived: state === 'archived',
+            repoId,
+            kind: db.reads.getRepo(repoId)?.kind ?? 'repository',
+          },
+        ]),
+      ),
       sessions: new Map(
         db.reads
           .sessionStatuses()
@@ -47,13 +75,31 @@ export function createAppEvents({ db, changes, workspaces, wanted, emit }: AppEv
     }
   }
 
-  function tell(old: Snapshot, now: Snapshot) {
-    for (const [workspaceId, status] of now.workspaces) {
-      const previous = old.workspaces.get(workspaceId)
-      if (previous && previous !== status) {
-        emit('workspace.status', { workspaceId, status, previous })
+  function tellWorkspaces(old: Snapshot, now: Snapshot) {
+    const changed = (
+      action: 'created' | 'archived' | 'removed',
+      workspaceId: string,
+      { repoId, kind }: { repoId: string; kind: 'repository' | 'project' },
+    ) => usage?.workspaceChanged({ action, kind }, { workspaceId, repoId })
+    for (const [workspaceId, workspace] of now.workspaces) {
+      const before = old.workspaces.get(workspaceId)
+      if (!before) {
+        changed('created', workspaceId, workspace)
+        continue
+      }
+      if (workspace.archived && !before.archived) changed('archived', workspaceId, workspace)
+      const { status } = workspace
+      if (before.status !== status) {
+        emit('workspace.status', { workspaceId, status, previous: before.status })
       }
     }
+    for (const [workspaceId, workspace] of old.workspaces) {
+      if (!now.workspaces.has(workspaceId)) changed('removed', workspaceId, workspace)
+    }
+  }
+
+  function tell(old: Snapshot, now: Snapshot) {
+    tellWorkspaces(old, now)
     for (const [sessionId, { workspaceId, state }] of now.sessions) {
       // A new chat was idle before it was anything else.
       const previous = old.sessions.get(sessionId)?.state ?? 'idle'
@@ -71,8 +117,15 @@ export function createAppEvents({ db, changes, workspaces, wanted, emit }: AppEv
         title: pull.title,
       }
       // Newly seen open: opened, or linked. Merged: seen open before.
-      if (pull.state === 'open' && previous === null) emit('pullRequest.opened', event)
-      if (pull.state === 'merged' && previous === 'open') emit('pullRequest.merged', event)
+      const scope = { workspaceId: pull.workspaceId }
+      if (pull.state === 'open' && previous === null) {
+        emit('pullRequest.opened', event)
+        usage?.pullRequest('opened', scope)
+      }
+      if (pull.state === 'merged' && previous === 'open') {
+        emit('pullRequest.merged', event)
+        usage?.pullRequest('merged', scope)
+      }
     }
   }
 

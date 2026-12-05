@@ -2,6 +2,7 @@ import { type SlashCommand, unwrap } from '@batonstand/protocol'
 import type { ListCommands } from '@batonstand/ui/composer'
 import { useQueryClient } from '@tanstack/react-query'
 import { useSelection } from './selection.ts'
+import { reportUsage } from './usage.ts'
 
 /** The commands the app answers itself, in part or whole: what the menu says they do here. */
 const OURS: Record<string, Partial<SlashCommand>> = {
@@ -20,6 +21,8 @@ export function useSlashCommands(): (
 ) => ListCommands {
   const queryClient = useQueryClient()
   return (of) => async () => {
+    // Asked for each time the menu opens.
+    reportUsage('slashMenu')
     const commands = await queryClient.ensureQueryData({
       queryKey: ['agent-commands', of],
       queryFn: async () => unwrap(await window.api.invoke('agent.commands', of)).commands,

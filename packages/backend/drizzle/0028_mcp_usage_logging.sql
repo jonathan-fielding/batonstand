@@ -1,0 +1,1 @@
+ALTER TABLE `mcp_servers` ADD `usage_logging` text DEFAULT 'count' NOT NULL;

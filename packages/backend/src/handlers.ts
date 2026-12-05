@@ -78,6 +78,7 @@ import { chatTranscript } from './sessions/transcript.ts'
 import type { SpotlightService } from './spotlight/service.ts'
 import type { TerminalService } from './terminals/service.ts'
 import { createThemeService } from './themes/service.ts'
+import type { Usage } from './usage/usage.ts'
 import { type Archiver, archiveLogPath } from './workspaces/archive.ts'
 import { checkoutsOf } from './workspaces/checkouts.ts'
 import { createWorkspace, validBranchPrefix, type WorkspacePaths } from './workspaces/create.ts'
@@ -126,6 +127,8 @@ export interface HandlerContext {
   searchWorker?: string | URL
   /** Published artifacts; without it, there are none. */
   artifacts?: ArtifactService
+  /** Told which parts of the app windows say were used. */
+  usage?: Usage
   /** Where other apps are looked for and how they're opened; replaced in tests. */
   openIn?: OpenInOptions
   /** GitHub's API as the signed-in user: Fix CI's logs, marking a draft ready. */
@@ -355,6 +358,7 @@ export function createCommandHandlers({
   searchWorker,
   openIn: openInOptions,
   artifacts,
+  usage,
 }: HandlerContext): CommandHandlers {
   const themes = createThemeService(themesDir, safeMode ? undefined : plugins?.themeFolders)
   const diffs = createDiffService(db)
@@ -1205,6 +1209,14 @@ export function createCommandHandlers({
     'mcp.save': async (input) => ({ server: await requireMcp(mcp).save(input) }),
     'mcp.setEnabled': async ({ id, enabled }) => {
       await requireMcp(mcp).setEnabled(id, enabled)
+      return {}
+    },
+    'mcp.setUsageLogging': async ({ id, usageLogging }) => {
+      await requireMcp(mcp).setUsageLogging(id, usageLogging)
+      return {}
+    },
+    'usage.report': ({ surface }) => {
+      usage?.uiUsed(surface)
       return {}
     },
     'mcp.delete': async ({ id }) => {

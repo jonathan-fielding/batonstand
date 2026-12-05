@@ -30,14 +30,15 @@ const MAX_ERROR = 500
 
 const refused = (message: string) => new ProtocolError('invalid_input', message)
 
-const toServer = ({ id, name, url, transport, auth, headerNames, enabled }: Row): McpServer => ({
-  id,
-  name,
-  url,
-  transport,
-  auth,
-  headerNames,
-  enabled,
+const toServer = (row: Row): McpServer => ({
+  id: row.id,
+  name: row.name,
+  url: row.url,
+  transport: row.transport,
+  auth: row.auth,
+  headerNames: row.headerNames,
+  enabled: row.enabled,
+  usageLogging: row.usageLogging,
 })
 
 const sameSite = (a: string, b: string) => new URL(a).origin === new URL(b).origin
@@ -166,6 +167,11 @@ export function createMcpService({ db, secrets, claude, logger }: McpServiceOpti
         auth: input.auth,
         headerNames: Object.keys(secret?.headers ?? {}),
         enabled: before?.enabled ?? true,
+        // A name the user let be shown was the old one.
+        usageLogging:
+          before?.usageLogging === 'name' && before.name !== input.name
+            ? 'count'
+            : (before?.usageLogging ?? 'count'),
       })
       return toServer(row)
     },
@@ -173,6 +179,11 @@ export function createMcpService({ db, secrets, claude, logger }: McpServiceOpti
     async setEnabled(id: string, enabled: boolean) {
       const { createdAt: _, updatedAt: __, ...row } = find(id)
       await db.write('saveMcpServer', { ...row, enabled })
+    },
+
+    async setUsageLogging(id: string, usageLogging: McpServer['usageLogging']) {
+      const { createdAt: _, updatedAt: __, ...row } = find(id)
+      await db.write('saveMcpServer', { ...row, usageLogging })
     },
 
     async remove(id: string) {

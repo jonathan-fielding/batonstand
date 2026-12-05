@@ -105,6 +105,11 @@ describe('the official packages', () => {
         return [tokens, ...(file.syntax ? [file.syntax] : [])]
       })
       if (manifest.batonstand.main) named.push(manifest.batonstand.main)
+      const { ui } = manifest.batonstand
+      if (ui) {
+        const pages = join(ui, '.')
+        named.push(...readdirSync(join(ROOT, folder, pages)).map((file) => join(pages, file)))
+      }
       const expected = ['LICENSE', 'README.md', 'package.json', ...named].map((path) =>
         path.replace(/^\.\//, ''),
       )

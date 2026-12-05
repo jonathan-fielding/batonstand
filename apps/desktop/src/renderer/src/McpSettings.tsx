@@ -24,6 +24,12 @@ const TRANSPORTS: { value: McpTransport; label: string }[] = [
   { value: 'sse', label: 'Server-sent events (older)' },
 ]
 
+const USAGE_LOGGING: { value: McpServer['usageLogging']; label: string }[] = [
+  { value: 'count', label: 'Count only' },
+  { value: 'name', label: 'Show server name' },
+  { value: 'off', label: 'Don’t count' },
+]
+
 const field = 'rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm select-text'
 
 /** How a server answered, in words. */
@@ -280,7 +286,7 @@ function ServerForm({ server, onClose }: { server?: McpServer; onClose: () => vo
 /** Agents & environment → MCP servers. */
 export function McpSettingsPage() {
   const servers = useMcpServers()
-  const { setEnabled, remove, check, signOut } = useMcpActions()
+  const { setEnabled, setUsageLogging, remove, check, signOut } = useMcpActions()
   const signingIn = useMcpSignIn(() => check.mutate())
   /** The server being edited; `new` for one being added. */
   const [editing, setEditing] = useState<string | null>(null)
@@ -288,7 +294,8 @@ export function McpSettingsPage() {
   const answer = (name: string, source: McpStatus['source']) =>
     check.data?.find((s) => s.name === name && s.source === source)
   const theirs = check.data?.filter((s) => s.source === 'claude') ?? []
-  const error = servers.error ?? setEnabled.error ?? check.error ?? signOut.error
+  const error =
+    servers.error ?? setEnabled.error ?? setUsageLogging.error ?? check.error ?? signOut.error
 
   return (
     <div className="flex flex-col gap-4">
@@ -320,6 +327,26 @@ export function McpSettingsPage() {
                 </p>
                 {status && <Answer status={status} auth={server.auth} />}
                 {mine && <SigningIn signIn={mine} stop={signingIn.stop} />}
+                <label className="mt-1 flex items-center gap-2 text-xs text-fg-muted">
+                  Usage logging
+                  <select
+                    aria-label={`Usage logging for ${server.name}`}
+                    value={server.usageLogging}
+                    onChange={(event) =>
+                      setUsageLogging.mutate({
+                        id: server.id,
+                        usageLogging: event.target.value as McpServer['usageLogging'],
+                      })
+                    }
+                    className={`${field} text-xs`}
+                  >
+                    {USAGE_LOGGING.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
               <div className="flex items-center gap-2">
                 {server.auth === 'oauth' && server.enabled && !underway && (
@@ -422,6 +449,10 @@ export function McpSettingsPage() {
         Servers added with <code>claude mcp add</code>, and those a repository lists in{' '}
         <code>.mcp.json</code>, reach chats too. A repository’s settings can leave out any server
         added here.
+      </p>
+      <p className="text-xs text-fg-muted">
+        Usage logging is what plugins that count how you use Batonstand hear of a server’s tools.
+        “Show server name” lets them see its name. Nothing leaves this Mac through it.
       </p>
       {removing && (
         <ConfirmDialog
