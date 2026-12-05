@@ -213,6 +213,8 @@ export class ClaudeRunner implements AgentRunner {
   private query: Query | undefined
   private input: AsyncQueue<SDKUserMessage> | undefined
   private config: TurnConfig | undefined
+  /** The query is a new conversation with no model chosen: what it names is the default. */
+  private namesDefault = false
   private harnessSessionId: string | undefined
   /** Where to cut the resumed conversation, until the agent has answered from there. */
   private resumeAt: string | undefined
@@ -310,6 +312,8 @@ export class ClaudeRunner implements AgentRunner {
 
   private startQuery(config: TurnConfig, mode: PermissionMode): void {
     this.mode = mode
+    // A resumed conversation keeps the model it had, which says nothing of the default.
+    this.namesDefault = !config.model && !this.harnessSessionId
     const { cwd, additionalDirectories = [], executablePath, env, onStderr } = this.options
     const options: Options = {
       cwd,
@@ -553,8 +557,8 @@ export class ClaudeRunner implements AgentRunner {
       turnId: turn?.turnId,
       userMessageId: turn?.userMessageId,
     })
-    // With no model chosen, Claude Code says which one it picked.
-    if (message.type === 'system' && message.subtype === 'init' && !this.config?.model) {
+    // Starting afresh with no model chosen, Claude Code says which one it picked.
+    if (message.type === 'system' && message.subtype === 'init' && this.namesDefault) {
       this.listeners.onDefaultModel?.(message.model)
     }
     if (isToolResult(message)) this.unconsumedSteers = 0

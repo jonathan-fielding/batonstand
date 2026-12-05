@@ -37,9 +37,19 @@ export async function defaultModel({
     },
   })
   let timer: ReturnType<typeof setTimeout> | undefined
+  const ask = async () => {
+    const init = await run.initializationResult()
+    // The model it would use now, the user's settings included. The model list's "default"
+    // entry leaves those out, so it only stands in when Claude Code can't say.
+    const current = await run.getContextUsage({ detail: 'summary' }).then(
+      (usage) => usage.model,
+      () => undefined,
+    )
+    return current || init.models.find((model) => model.value === 'default')?.resolvedModel
+  }
   try {
-    const init = await Promise.race([
-      run.initializationResult(),
+    return await Promise.race([
+      ask(),
       new Promise<never>((_, reject) => {
         timer = setTimeout(
           () => reject(new Error('Claude Code took too long to start.')),
@@ -47,8 +57,6 @@ export async function defaultModel({
         )
       }),
     ])
-    // Its model list starts with a "default" entry naming the model it stands for.
-    return init.models.find((model) => model.value === 'default')?.resolvedModel
   } finally {
     clearTimeout(timer)
     input.end()

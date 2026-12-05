@@ -1,6 +1,6 @@
 export { Composer, type ComposerProps } from './Composer.tsx'
 export type { ListCommands } from './commands.ts'
-export { type ModelChoice, ModelPicker } from './ModelPicker.tsx'
+export { EFFORT_LABELS, type ModelChoice, ModelPicker } from './ModelPicker.tsx'
 export { type QueueItem, QueueList, type QueueListProps } from './QueueList.tsx'
 export type { MentionTemplate, SearchMentions } from './text.ts'
 export { messageText, textToDoc } from './text.ts'

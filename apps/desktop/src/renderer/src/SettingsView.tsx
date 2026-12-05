@@ -14,12 +14,14 @@ import {
   CLAUDE_TOOL_APPROVALS_SETTING,
   COMPLETION_SOUNDS,
   CompletionSound,
+  claudeModelLabel,
   DEFAULT_GITHUB_APP_SLUG,
   DEFAULT_GITHUB_CLIENT_ID,
   DEFAULT_SCROLLBACK,
   DEFAULT_SOUND,
   DELETE_BRANCH_SETTING,
   DIFF_COMMENTS_TOOL_SETTING,
+  EFFORT_LEVELS,
   ENVIRONMENT_SETTING,
   EXPAND_TOOL_CALLS_SETTING,
   FOLLOW_UP_SETTING,
@@ -31,6 +33,8 @@ import {
   isBranchPrefix,
   MAX_SCROLLBACK,
   MIN_SCROLLBACK,
+  NEW_CHAT_EFFORT_SETTING,
+  NEW_CHAT_MODEL_SETTING,
   NOTIFICATIONS_SETTING,
   type ProtocolError,
   parseScrollback,
@@ -44,6 +48,7 @@ import {
   UPDATE_CHECKS_SETTING,
   unwrap,
 } from '@batonstand/protocol'
+import { EFFORT_LABELS } from '@batonstand/ui/composer'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Bell,
@@ -72,7 +77,7 @@ import { PluginsPage } from './PluginsSettings.tsx'
 import { useRepos } from './repositories.ts'
 import { ShortcutsPage } from './ShortcutsPage.tsx'
 import { useSelection } from './selection.ts'
-import { useSetSetting, useSetting } from './settings.ts'
+import { useDefaultModel, useSetSetting, useSetting } from './settings.ts'
 import { pageMatches } from './settings-search.ts'
 import { TemplateLibrary } from './TemplateLibrary.tsx'
 import { BUTTON, PAGE_TITLE, Switch } from './ui.tsx'
@@ -87,8 +92,9 @@ const GROUPS = [
         id: 'chat',
         icon: MessageSquare,
         title: 'Chat',
-        description: 'How messages reach the agent.',
-        keywords: 'follow-up behavior queue steer send expand collapse tool calls',
+        description: 'What new chats start with, and how messages reach the agent.',
+        keywords:
+          'model effort default new chats follow-up behavior queue steer send expand collapse tool calls',
       },
       {
         id: 'notifications',
@@ -1003,7 +1009,50 @@ function UpdatesPage() {
   )
 }
 
-/** General → Chat: what a message sent while the agent works does, and how chats read. */
+function NewChatModel() {
+  const stored = useSetting(NEW_CHAT_MODEL_SETTING).data
+  const set = useSetSetting(NEW_CHAT_MODEL_SETTING)
+  const defaultModel = useDefaultModel()
+  return (
+    <select
+      aria-label="Model for new chats"
+      value={typeof stored === 'string' ? stored : ''}
+      onChange={(event) => set.mutate(event.target.value)}
+      className="rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm"
+    >
+      <option value="">
+        Claude Code’s default{defaultModel ? ` (${claudeModelLabel(defaultModel)})` : ''}
+      </option>
+      {CLAUDE_MODELS.map((model) => (
+        <option key={model.id} value={model.id}>
+          {model.label}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+function NewChatEffort() {
+  const stored = useSetting(NEW_CHAT_EFFORT_SETTING).data
+  const set = useSetSetting(NEW_CHAT_EFFORT_SETTING)
+  return (
+    <select
+      aria-label="Effort for new chats"
+      value={typeof stored === 'string' ? stored : ''}
+      onChange={(event) => set.mutate(event.target.value)}
+      className="rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm"
+    >
+      <option value="">Claude Code’s default</option>
+      {EFFORT_LEVELS.map((level) => (
+        <option key={level} value={level}>
+          {EFFORT_LABELS[level]}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+/** General → Chat: what new chats start with, what a message sent while the agent works does, and how chats read. */
 function ChatPage() {
   const value = useSetting(FOLLOW_UP_SETTING).data
   const set = useSetSetting(FOLLOW_UP_SETTING)
@@ -1011,6 +1060,15 @@ function ChatPage() {
   const setExpand = useSetSetting(EXPAND_TOOL_CALLS_SETTING)
   return (
     <>
+      <Row
+        title="Model for new chats"
+        description="What a new chat or workspace starts with. Picking another in a chat changes that chat only."
+      >
+        <NewChatModel />
+      </Row>
+      <Row title="Effort for new chats" description="How hard a new chat starts out thinking.">
+        <NewChatEffort />
+      </Row>
       <Row
         title="Follow-up behavior"
         description="What a message you send while Claude is working does. ⌘↵ does the other for one message, and a queued message can be steered in later."

@@ -5,6 +5,8 @@ import {
   deriveTurns,
   GENERAL_PROMPT_SETTING,
   isPersistedAgentPayload,
+  NEW_CHAT_EFFORT_SETTING,
+  NEW_CHAT_MODEL_SETTING,
   ProtocolError,
   type SessionStreamItem,
 } from '@batonstand/protocol'
@@ -406,6 +408,24 @@ describe('session service', () => {
     })
     expect(log.read(session.id)).toEqual([])
     expect(db.reads.getSession(session.id)?.status).toBe('idle')
+  })
+
+  it('opens a chat nobody chose a model for with what new chats start with', async () => {
+    const sessions = service()
+    const session = await sessions.create(workspaceId)
+    expect(sessions.openingChoice(session.id)).toEqual({})
+    await db.write('setSetting', { key: NEW_CHAT_MODEL_SETTING, value: 'claude-sonnet-5-5' })
+    await db.write('setSetting', { key: NEW_CHAT_EFFORT_SETTING, value: 'low' })
+    expect(sessions.openingChoice(session.id)).toEqual({
+      model: 'claude-sonnet-5-5',
+      effort: 'low',
+    })
+    // One made with a model keeps it.
+    const made = await sessions.create(workspaceId, { model: 'claude-haiku-5-5' })
+    expect(sessions.openingChoice(made.id)).toMatchObject({ model: 'claude-haiku-5-5' })
+    // Once something is said, the chat is left as it is.
+    await sessions.queue(session.id, { message: 'hi' })
+    expect(sessions.openingChoice(session.id)).toEqual({})
   })
 
   it('queues a message while the workspace is set up, and refuses one if setup failed', async () => {

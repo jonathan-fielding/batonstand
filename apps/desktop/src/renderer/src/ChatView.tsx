@@ -1,5 +1,6 @@
 import {
   awaitsExtensionPlan,
+  chatChoice,
   clearsConversation,
   EFFORT_LEVELS,
   EXPAND_TOOL_CALLS_SETTING,
@@ -46,13 +47,11 @@ import {
   useSendMessage,
   useUsageLimitActions,
 } from './sessions.ts'
-import { useDefaultModel, useSetSetting, useSetting } from './settings.ts'
+import { useDefaultModel, useNewChatChoice, useSetSetting, useSetting } from './settings.ts'
 import { useShortcuts } from './shortcuts.ts'
 import { openMcpSettings, useSlashCommands } from './slash-commands.ts'
 import { isInitializing } from './workspace-logs.ts'
 
-/** A stable empty choice (a fresh object would re-render forever). */
-const NO_CHOICE: ModelChoice = {}
 const NO_REVIEWS: string[] = []
 /** What's sent when comments go on their own. */
 const ADDRESS_COMMENTS = 'Please address these review comments.'
@@ -90,13 +89,14 @@ export function ChatView({
   const reviews = useComposerState((state) => state.reviews[draftKey]) ?? NO_REVIEWS
   const files = useComposerState((state) => state.files[draftKey]) ?? NO_FILES
   const attach = useAttach(workspace.id, draftKey)
-  const chosen = useComposerState(
-    (state) => state.choices[draftKey] ?? (session ? NO_CHOICE : state.lastChoice),
-  )
+  const picked = useComposerState((state) => state.choices[draftKey])
+  const forNew = useNewChatChoice()
+  const chosen: ModelChoice =
+    picked ?? (session ? chatChoice(feed.events, session.model, forNew) : forNew)
   // An extension's message was sent to be planned: replies are too, until a plan is approved.
   const planFirst = useMemo(() => awaitsExtensionPlan(feed.events), [feed.events])
   const choice = planFirst && chosen.planMode === undefined ? { ...chosen, planMode: true } : chosen
-  const { setDraft, setChoice, setPlanMode, promote, detachReviews, addFile, removeFiles } =
+  const { setDraft, setChoice, promote, detachReviews, addFile, removeFiles } =
     useComposerState.getState()
   const queryClient = useQueryClient()
   // Waiting for an approval is still a turn under way.
@@ -325,7 +325,7 @@ export function ChatView({
               })
               // An approved plan ends plan mode: Claude goes ahead and works.
               if (response.kind === 'plan' && response.approved && choice.planMode) {
-                setPlanMode(draftKey, false)
+                setChoice(draftKey, { ...chosen, planMode: false })
               }
             }}
           />
@@ -521,7 +521,7 @@ export function ChatView({
                 sent.map((file) => file.path),
               )
               detachReviews(commented)
-              promote(draftKey, sessionId)
+              promote(draftKey, sessionId, chosen)
               if (commented.length > 0) {
                 void queryClient.invalidateQueries({ queryKey: ['reviews', workspace.id] })
               }

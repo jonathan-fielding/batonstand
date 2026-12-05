@@ -684,8 +684,14 @@ export function createCommandHandlers({
       const open = service.list(workspaceId).filter((chat) => chat.closedAt === null)
       const session =
         open.find((chat) => chat.id === sessionId) ?? open[0] ?? (await service.create(workspaceId))
-      const model = action === 'review' ? textSetting(REVIEW_MODEL_SETTING) : undefined
-      await service.send(session.id, { message, mode: 'queue', model })
+      const opening = service.openingChoice(session.id)
+      const review = action === 'review' ? textSetting(REVIEW_MODEL_SETTING) : undefined
+      await service.send(session.id, {
+        message,
+        mode: 'queue',
+        ...opening,
+        ...(review && { model: review }),
+      })
       return { sessionId: session.id }
     },
     'reviews.prompt': async ({ workspaceId }) => ({

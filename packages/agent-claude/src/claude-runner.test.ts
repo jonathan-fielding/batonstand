@@ -79,14 +79,21 @@ describe('ClaudeRunner against a recorded SDK stream', () => {
     runner.close()
   })
 
-  it('reports the model Claude Code picked only when none was chosen', async () => {
+  it('reports the model Claude Code picks for a new conversation with none chosen', async () => {
+    const { fake } = recordedQuery([t1], { delayMs: 0 })
+    const { runner, defaultModels, turn } = harness({ query: fake })
+    await turn({ ...turnRequest(t1), model: undefined })
+    expect(defaultModels).toEqual(['claude-haiku-5-5'])
+    runner.close()
+  })
+
+  it('learns no default from a chosen model, or from a resumed conversation', async () => {
     const { fake } = recordedQuery([t1, t2], { delayMs: 0 })
     const { runner, defaultModels, turn } = harness({ query: fake })
     await turn(turnRequest(t1))
-    expect(defaultModels).toEqual([])
-    // Leaving the model to Claude Code restarts it; its init names the model it uses.
+    // Leaving the model to Claude Code restarts it, resuming: it keeps the model it had.
     await turn({ ...turnRequest(t2), model: undefined })
-    expect(defaultModels).toEqual(['claude-haiku-5-5'])
+    expect(defaultModels).toEqual([])
     runner.close()
   })
 

@@ -442,10 +442,11 @@ export function createControlTools({
         title: firstSession.title,
       })
       // Sent once the workspace is set up, like the New workspace dialog's first message.
+      const opening = sessions.openingChoice(session.id)
       await sessions.queue(session.id, {
         message: firstSession.message,
-        model: firstSession.model,
-        effort: firstSession.effort,
+        model: firstSession.model ?? opening.model,
+        effort: firstSession.effort ?? opening.effort,
         id: firstSession.messageId,
         senderSessionId: caller.sessionId,
       })
@@ -522,11 +523,12 @@ export function createControlTools({
       }
       let messageError: string | null = null
       try {
+        const opening = sessions.openingChoice(sessionId)
         await sendOnce(sessionId, messageId, () =>
           sessions.send(sessionId, {
             message: input.message,
-            model: input.model,
-            effort: input.effort,
+            model: input.model ?? opening.model,
+            effort: input.effort ?? opening.effort,
             id: messageId,
             senderSessionId: caller.sessionId,
           }),
@@ -544,6 +546,7 @@ export function createControlTools({
       }
       await sendOnce(sessionId, messageId, () =>
         sessions.send(sessionId, {
+          ...sessions.openingChoice(sessionId),
           message,
           mode,
           id: messageId,

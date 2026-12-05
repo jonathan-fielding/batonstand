@@ -3,13 +3,15 @@ import { describe, expect, it } from 'vitest'
 import { defaultModel } from './default-model.ts'
 
 /** A `query` whose Claude Code lists `models` at start, and what it was started with. */
-function fakeQuery(models: Partial<ModelInfo>[] | 'never') {
+function fakeQuery(models: Partial<ModelInfo>[] | 'never', current?: string) {
   const started: { options?: Options; closed: boolean } = { closed: false }
   const fake = ((params: { options?: Options }) => {
     started.options = params.options
     return {
       initializationResult: () =>
         models === 'never' ? new Promise(() => {}) : Promise.resolve({ models }),
+      getContextUsage: () =>
+        current ? Promise.resolve({ model: current }) : Promise.reject(new Error('unsupported')),
       close: () => {
         started.closed = true
       },
@@ -19,7 +21,16 @@ function fakeQuery(models: Partial<ModelInfo>[] | 'never') {
 }
 
 describe('defaultModel', () => {
-  it('names the model the "default" entry stands for, and stops Claude Code', async () => {
+  it('names the model the user’s settings choose, over the list’s "default"', async () => {
+    const { fake, started } = fakeQuery(
+      [{ value: 'default', resolvedModel: 'claude-opus-5-5' }],
+      'claude-sonnet-5-5',
+    )
+    expect(await defaultModel({ cwd: '/home', query: fake })).toBe('claude-sonnet-5-5')
+    expect(started.closed).toBe(true)
+  })
+
+  it('falls back to the "default" entry when it can’t say, and stops Claude Code', async () => {
     const { fake, started } = fakeQuery([
       { value: 'default', resolvedModel: 'claude-opus-5-5' },
       { value: 'sonnet', resolvedModel: 'claude-sonnet-5-5' },

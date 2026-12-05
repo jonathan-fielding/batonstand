@@ -219,11 +219,16 @@ export {
 } from './mcp.ts'
 export {
   ANTHROPIC_API_KEY_SECRET,
+  type ChatChoice,
   CLAUDE_DEFAULT_MODEL_SETTING,
   CLAUDE_MODELS,
+  chatChoice,
   claudeModelLabel,
   EFFORT_LEVELS,
   type ModelOption,
+  NEW_CHAT_EFFORT_SETTING,
+  NEW_CHAT_MODEL_SETTING,
+  newChatChoice,
 } from './models.ts'
 export { Notice } from './notices.ts'
 export { OPEN_IN_SETTING, OpenApp } from './open-in.ts'

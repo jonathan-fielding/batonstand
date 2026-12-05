@@ -204,4 +204,33 @@ describe('the New workspace dialog, end to end in the packaged app', () => {
       .poll(() => header(), { timeout: 30_000 })
       .toMatch(/^add-a-checkout-page-2 from main/)
   })
+
+  it('starts from the model set for new chats, and the chat keeps it once sent', async () => {
+    await step('set the model for new chats', async () => {
+      await app.clickMenuItem('open-settings')
+      const settings = page.getByRole('navigation', { name: 'Settings' })
+      await settings.getByRole('button', { name: 'Chat', exact: true }).click({ timeout: 5_000 })
+      await page.getByLabel('Model for new chats').selectOption('claude-sonnet-5-5')
+    })
+    const picker = () => dialog().getByRole('button', { name: 'Model and effort' }).textContent()
+    await step('the dialog starts with it, not with what was picked before', async () => {
+      await app.clickMenuItem('new-workspace')
+      await dialog().waitFor({ timeout: 5_000 })
+      await expect.poll(picker).toBe('Sonnet 5.5')
+      await page.keyboard.press('Escape')
+      await dialog().waitFor({ state: 'hidden', timeout: 5_000 })
+    })
+    await step('a workspace made without a message keeps it after the first', async () => {
+      await page.getByRole('button', { name: 'New workspace in shop' }).click()
+      await expect.poll(() => page.locator('li[data-workspace]').count()).toBe(3)
+      const chosen = page.getByRole('button', { name: 'Model and effort' })
+      await expect.poll(() => chosen.textContent()).toBe('Sonnet 5.5')
+      await page.getByText('What should Claude work on?').waitFor({ timeout: 30_000 })
+      await page.getByRole('textbox', { name: 'Message' }).click()
+      await page.keyboard.type('Hello')
+      await page.keyboard.press('Enter')
+      await page.getByTestId('turn-meta').waitFor({ timeout: 30_000 })
+      expect(await chosen.textContent()).toBe('Sonnet 5.5')
+    })
+  })
 })
