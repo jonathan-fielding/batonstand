@@ -107,7 +107,7 @@ function Recorder({
         )}
         <button
           type="button"
-          aria-label={`Change shortcut: ${title}`}
+          aria-label={`Change shortcut: ${title}, ${recording ? 'Type shortcut' : formatShortcut(keys)}`}
           onClick={() => setRecording(true)}
           // The space bar and ↵ would click it again.
           onKeyUp={(event) => recording && event.preventDefault()}

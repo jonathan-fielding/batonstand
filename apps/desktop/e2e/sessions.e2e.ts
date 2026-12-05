@@ -150,10 +150,11 @@ describe('session events, end to end in the packaged app', () => {
       .poll(() => transcript().getAttribute('data-status'), { timeout: 15_000 })
       .toBe('idle')
 
-    await expectInSync()
+    // What was missed follows the status, and is drawn a moment later.
     expect(await transcript().getByRole('alert').textContent()).toContain(
       'backend restarted during this turn',
     )
+    await expectInSync()
   })
 
   /** How far the chat's view is from its top and from its end. */

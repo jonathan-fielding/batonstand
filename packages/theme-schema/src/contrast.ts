@@ -54,9 +54,10 @@ export function contrastWarnings({ ui, terminal }: ThemeColors): string[] {
 }
 
 /**
- * The colour for text on a button filled with `color`: white, or near-black where white would
- * all but vanish.
+ * The colour for text on a button filled with `color`: white where it's clear enough, else
+ * whichever of white and near-black stands out more.
  */
 export function readableOn(color: string): string {
-  return contrastRatio('#ffffff', color) >= 2.6 ? '#ffffff' : '#16171b'
+  const white = contrastRatio('#ffffff', color)
+  return white >= MIN_CONTRAST || white >= contrastRatio('#16171b', color) ? '#ffffff' : '#16171b'
 }

@@ -1,8 +1,10 @@
 - main:
   - region "Messages, Markdown and thinking":
     - heading "Messages, Markdown and thinking" [level=2]
-    - list:
-      - listitem: What does this project do? Keep it short.
+    - list "Messages":
+      - listitem:
+        - heading "You said" [level=2]
+        - text: What does this project do? Keep it short.
       - listitem:
         - button "Thinking" [expanded]
         - paragraph: The user wants a short summary. The README should say what the project is for.
@@ -10,6 +12,7 @@
         - button "Read 3 lines README.md" [expanded]
         - code: "1 # Demo 2 3 A tiny maths library."
       - listitem:
+        - text: "Claude:"
         - paragraph:
           - text: It's a
           - strong: tiny maths library
@@ -50,8 +53,10 @@
           - time: 09:30
   - region "Every tool card":
     - heading "Every tool card" [level=2]
-    - list:
-      - listitem: Add a comment to sub, write some notes and check the tests.
+    - list "Messages":
+      - listitem:
+        - heading "You said" [level=2]
+        - text: Add a comment to sub, write some notes and check the tests.
       - listitem:
         - button "Todo list created" [expanded]
         - list:
@@ -132,6 +137,7 @@
         - paragraph: "Output:"
         - text: "[]"
       - listitem:
+        - text: "Claude:"
         - paragraph:
           - text: Done.
           - code: sub
@@ -142,8 +148,10 @@
           - time: 09:30
   - region "Errors, a running call and compaction":
     - heading "Errors, a running call and compaction" [level=2]
-    - list:
-      - listitem: Read the config.
+    - list "Messages":
+      - listitem:
+        - heading "You said" [level=2]
+        - text: Read the config.
       - listitem:
         - text: Read config.json
         - alert: File does not exist.
@@ -160,8 +168,10 @@
           - time: 09:30
   - region "A turn the user stopped":
     - heading "A turn the user stopped" [level=2]
-    - list:
-      - listitem: Run the slow tests.
+    - list "Messages":
+      - listitem:
+        - heading "You said" [level=2]
+        - text: Run the slow tests.
       - listitem:
         - button "Run the slow tests" [expanded]
         - code: "> pnpm test:slow"
@@ -174,8 +184,10 @@
           - time: 09:30
   - region "Claude Code isn’t signed in":
     - heading "Claude Code isn’t signed in" [level=2]
-    - list:
-      - listitem: Hello?
+    - list "Messages":
+      - listitem:
+        - heading "You said" [level=2]
+        - text: Hello?
       - listitem:
         - alert: "Claude Code couldn’t sign in (Not logged in · Please run /login). To fix it, run `claude` in Terminal and sign in with /login, or add an Anthropic API key in Settings."
       - listitem:
@@ -184,8 +196,10 @@
           - time: 09:30
   - region "Plans and questions":
     - heading "Plans and questions" [level=2]
-    - list:
-      - listitem: Add a greeting file. Plan first.
+    - list "Messages":
+      - listitem:
+        - heading "You said" [level=2]
+        - text: Add a greeting file. Plan first.
       - listitem:
         - button "Propose plan Changes requested" [expanded]
         - button "Copy plan"
@@ -228,7 +242,9 @@
         - paragraph:
           - text: 9.0s ·
           - time: 09:30
-      - listitem: Now plan the tests.
+      - listitem:
+        - heading "You said" [level=2]
+        - text: Now plan the tests.
       - listitem:
         - button "Propose plan Awaiting approval" [expanded]
         - button "Copy plan"

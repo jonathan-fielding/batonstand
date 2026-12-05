@@ -5,7 +5,7 @@ import { countChanges, diffHunks } from './DiffView.tsx'
 import { TRANSCRIPT_FIXTURES } from './fixtures.ts'
 import { languageFor, languageForPath } from './highlight.ts'
 import { Markdown, MarkdownImages } from './Markdown.tsx'
-import { buildTranscript, resultText, type ToolCall } from './model.ts'
+import { buildTranscript, resultText, sameValue, type ToolCall } from './model.ts'
 import { formatDuration, Transcript } from './Transcript.tsx'
 import { genericDetail, humanToolName, parseAnswers, todoChange, toolView } from './tools.tsx'
 import { formatCost, formatTokens } from './usage-format.ts'
@@ -492,5 +492,17 @@ describe('usage', () => {
       '1.3M',
     ])
     expect([0.0045, 0.042, 12.3].map(formatCost)).toEqual(['<$0.01', '$0.04', '$12.30'])
+  })
+})
+
+describe('sameValue', () => {
+  it('tells items apart only by what they say', () => {
+    const events = TRANSCRIPT_FIXTURES.flatMap((fixture) => [fixture.events])
+    for (const list of events) {
+      const [once, again] = [buildTranscript(list), buildTranscript(list)]
+      expect(once.every((item, n) => sameValue(item, again[n]))).toBe(true)
+    }
+    expect(sameValue({ files: ['a'], undone: [] }, { files: ['a'], undone: ['a'] })).toBe(false)
+    expect(sameValue({ result: undefined }, { result: { text: '' } })).toBe(false)
   })
 })

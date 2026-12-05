@@ -89,5 +89,7 @@ describe('contrast', () => {
   it('chooses text for a filled button', () => {
     expect(readableOn('#2f6bec')).toBe('#ffffff')
     expect(readableOn('#88c0d0')).toBe('#16171b')
+    // White would reach only 2.7:1 here.
+    expect(readableOn('#6e9bff')).toBe('#16171b')
   })
 })

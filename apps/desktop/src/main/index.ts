@@ -60,10 +60,12 @@ if (runUnseen) app.dock?.hide()
 function testAgentArgs(): string[] {
   if (!__BATON_DEBUG_BUILD__) return []
   const recording = process.env.BATON_TEST_AGENT_RECORDING
+  const delay = process.env.BATON_TEST_AGENT_DELAY_MS
   const github = process.env.BATON_TEST_GITHUB_URL
   const apps = process.env.BATON_TEST_APPS_DIR
   return [
     ...(recording ? [`--test-agent-recording=${recording}`] : []),
+    ...(delay ? [`--test-agent-delay=${delay}`] : []),
     ...(github ? [`--test-github-url=${github}`] : []),
     ...(apps ? [`--test-apps-dir=${apps}`] : []),
   ]

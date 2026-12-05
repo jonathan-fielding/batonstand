@@ -223,7 +223,7 @@ function Row({
   return (
     <div className="flex items-start gap-6 border-b border-border py-4 last:border-b-0">
       <div className="min-w-48 flex-1">
-        <h3 className="text-sm font-medium">{title}</h3>
+        <h2 className="text-sm font-medium">{title}</h2>
         <div className="mt-1 text-sm text-fg-muted select-text">{description}</div>
       </div>
       {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}

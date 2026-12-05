@@ -68,16 +68,19 @@ export function ModelPicker({
   open?: boolean
   onOpenChange?: (open: boolean) => void
 }) {
+  const shown = [
+    value.model ? claudeModelLabel(value.model) : defaultLabel('Default model', defaultModel),
+    ...(value.effort ? [EFFORT_LABELS[value.effort]] : []),
+  ].join(' · ')
   return (
     // Not modal: a modal menu locks scrolling with an injected <style>, which the CSP blocks.
     <Menu.Root modal={false} open={open} onOpenChange={onOpenChange}>
       <Menu.Trigger
         disabled={disabled}
-        aria-label="Model and effort"
+        aria-label={`Model and effort: ${shown}`}
         className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-fg-muted hover:bg-fg/10 hover:text-fg disabled:opacity-50"
       >
-        {value.model ? claudeModelLabel(value.model) : defaultLabel('Default model', defaultModel)}
-        {value.effort && <span> · {EFFORT_LABELS[value.effort]}</span>}
+        {shown}
         <ChevronDown className="size-3" aria-hidden />
       </Menu.Trigger>
       <Menu.Portal container={container ?? undefined}>

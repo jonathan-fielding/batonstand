@@ -1,10 +1,16 @@
 import { type FileAttachment, messageParts, type StoredSessionEvent } from '@batonstand/protocol'
 import { AppWindow, Brain, ChevronDown, ChevronRight, GitFork, History } from 'lucide-react'
-import { Component, type ReactNode, useMemo } from 'react'
+import { Component, memo, type ReactNode, useMemo, useRef } from 'react'
 import { ChangedFiles } from './ChangedFiles.tsx'
 import { useCardOpen } from './expanded.ts'
 import { Markdown } from './Markdown.tsx'
-import { buildTranscript, publishedArtifact, type ToolCall, type TranscriptItem } from './model.ts'
+import {
+  buildTranscript,
+  publishedArtifact,
+  sameValue,
+  type ToolCall,
+  type TranscriptItem,
+} from './model.ts'
 import { generic, MAX_OUTPUT, type ToolView, toolView } from './tools.tsx'
 import { Attachments, MessageText } from './UserMessage.tsx'
 import { formatCost, formatTokens, sentTokens, usageDetail } from './usage-format.ts'
@@ -220,6 +226,8 @@ function Item({
     case 'user':
       return (
         <div className="group relative">
+          {/* A heading to a screen reader, to step from one message of yours to the next. */}
+          <h2 className="sr-only">You said</h2>
           {onRewind && !item.steered && (
             <button
               type="button"
@@ -254,21 +262,24 @@ function Item({
       )
     case 'text':
       return (
-        <div data-testid="assistant-message" className="select-text">
-          {renderArtifact ? (
-            messageParts(item.text).map((part, n) =>
-              part.kind === 'text' ? (
-                // biome-ignore lint/suspicious/noArrayIndexKey: parts have no identity but their place
-                <Markdown key={n} text={part.text} />
-              ) : (
-                // biome-ignore lint/suspicious/noArrayIndexKey: as above
-                <div key={n}>{renderArtifact(part.artifactId, part.version)}</div>
-              ),
-            )
-          ) : (
-            <Markdown text={item.text} />
-          )}
-        </div>
+        <>
+          <span className="sr-only">Claude:</span>
+          <div data-testid="assistant-message" className="select-text">
+            {renderArtifact ? (
+              messageParts(item.text).map((part, n) =>
+                part.kind === 'text' ? (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: parts have no identity but their place
+                  <Markdown key={n} text={part.text} />
+                ) : (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: as above
+                  <div key={n}>{renderArtifact(part.artifactId, part.version)}</div>
+                ),
+              )
+            ) : (
+              <Markdown text={item.text} />
+            )}
+          </div>
+        </>
       )
     case 'thinking':
       return <ThinkingRow id={item.key} text={item.text} />
@@ -346,25 +357,80 @@ function Item({
   }
 }
 
+type RowProps = { item: TranscriptItem; formatTime: (ms: number) => string } & TranscriptActions
+
+/**
+ * One item in its place. Drawn again only when it says something else: a long chat gains a
+ * message without the rest being redrawn. Off screen, the browser neither lays it out nor
+ * paints it, though it stays in the page for find and screen readers. (That clips at the edges,
+ * so each row has room around it for focus rings.)
+ */
+const Row = memo(
+  function Row(props: RowProps) {
+    const { item } = props
+    return (
+      <li
+        data-key={item.key}
+        data-index={item.index}
+        data-kind={item.kind}
+        className="-mx-1 p-1 [contain-intrinsic-size:auto_3rem] [content-visibility:auto]"
+      >
+        <Item {...props} />
+      </li>
+    )
+  },
+  ({ item: before, ...was }, { item: now, ...is }) =>
+    sameValue(before, now) &&
+    Object.keys({ ...was, ...is }).every(
+      (key) => was[key as keyof typeof was] === is[key as keyof typeof is],
+    ),
+)
+
+/**
+ * The actions as functions that stay the same from one render to the next, each calling the
+ * latest one given. They change only as one comes or goes, which changes what rows offer.
+ */
+function useStableActions(actions: TranscriptActions): TranscriptActions {
+  const latest = useRef(actions)
+  latest.current = actions
+  const { forkShortcut } = actions
+  const offered = Object.entries(actions)
+    .flatMap(([name, value]) => (typeof value === 'function' ? [name] : []))
+    .sort()
+    .join()
+  return useMemo(() => {
+    const stable = Object.fromEntries(
+      offered
+        .split(',')
+        .filter(Boolean)
+        .map((name) => [
+          name,
+          (...args: unknown[]) =>
+            (latest.current[name as keyof TranscriptActions] as (...a: unknown[]) => unknown)(
+              ...args,
+            ),
+        ]),
+    ) as TranscriptActions
+    return { ...stable, forkShortcut }
+  }, [offered, forkShortcut])
+}
+
 export interface TranscriptProps extends TranscriptActions {
   events: readonly StoredSessionEvent[]
   /** How turn end times are shown (the gallery fixes the time zone). */
   formatTime?: (ms: number) => string
 }
 
+const localTime = (ms: number) => defaultTime.format(ms)
+
 /** A session's transcript: messages, thinking, tool cards and errors, in order. */
-export function Transcript({
-  events,
-  formatTime = (ms) => defaultTime.format(ms),
-  ...actions
-}: TranscriptProps) {
+export function Transcript({ events, formatTime = localTime, ...actions }: TranscriptProps) {
   const items = useMemo(() => buildTranscript(events), [events])
+  const stable = useStableActions(actions)
   return (
-    <ol className="space-y-3">
+    <ol aria-label="Messages" className="flex flex-col gap-1">
       {items.map((item) => (
-        <li key={item.key} data-key={item.key} data-index={item.index} data-kind={item.kind}>
-          <Item item={item} formatTime={formatTime} {...actions} />
-        </li>
+        <Row key={item.key} item={item} formatTime={formatTime} {...stable} />
       ))}
     </ol>
   )

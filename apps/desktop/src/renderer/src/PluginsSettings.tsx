@@ -327,7 +327,7 @@ function Installed({ install }: { install: Install }) {
   return (
     <section aria-label="Installed" className="border-b border-border py-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h3 className="flex-1 text-sm font-medium">Installed</h3>
+        <h2 className="flex-1 text-sm font-medium">Installed</h2>
         {plugins.length > 0 && (
           <>
             <span role="status" className="text-xs text-fg-muted">
@@ -513,7 +513,7 @@ function Find({ install }: { install: Install }) {
       : { name: name.trim() }
   return (
     <section aria-label="Find plugins" className="border-b border-border py-4">
-      <h3 className="text-sm font-medium">Find plugins</h3>
+      <h2 className="text-sm font-medium">Find plugins</h2>
       <p className="mt-1 text-sm text-fg-muted">
         The npm registry is asked only when you search, install or check for updates.
       </p>
@@ -615,7 +615,7 @@ function Options() {
     <>
       <div className="flex items-start gap-6 border-b border-border py-4">
         <div className="min-w-48 flex-1">
-          <h3 className="text-sm font-medium">Disable all extensions</h3>
+          <h2 className="text-sm font-medium">Disable all extensions</h2>
           <p className="mt-1 text-sm text-fg-muted">
             Stop every extension until this is switched back. Themes stay. If one stops the app from
             working, hold ⌥ while opening Batonstand to start without extensions and installed
@@ -630,7 +630,7 @@ function Options() {
       </div>
       <div className="flex items-start gap-6 border-b border-border py-4">
         <div className="min-w-48 flex-1">
-          <h3 className="text-sm font-medium">Plan first for extensions</h3>
+          <h2 className="text-sm font-medium">Plan first for extensions</h2>
           <p className="mt-1 text-sm text-fg-muted">
             When an extension sends a message, the agent makes a plan and waits for you to approve
             it. An extension may pass on words someone else wrote, such as a ticket’s.
@@ -644,7 +644,7 @@ function Options() {
       </div>
       <div className="flex items-start gap-6 border-b border-border py-4">
         <div className="min-w-48 flex-1">
-          <h3 className="text-sm font-medium">Require provenance</h3>
+          <h2 className="text-sm font-medium">Require provenance</h2>
           <p className="mt-1 text-sm text-fg-muted">
             Refuse packages with no signed record of where they were built.
           </p>
@@ -657,7 +657,7 @@ function Options() {
       </div>
       <div className="flex flex-wrap items-start gap-6 py-4">
         <div className="min-w-48 flex-1">
-          <h3 className="text-sm font-medium">Registry</h3>
+          <h2 className="text-sm font-medium">Registry</h2>
           <p className="mt-1 text-sm text-fg-muted">
             Another address for a mirror of npm. Leave empty for npm’s own.
           </p>
