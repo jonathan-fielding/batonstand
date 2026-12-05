@@ -1,3 +1,4 @@
+import type { TableDeclaration } from '@batonstand/protocol'
 import { z } from 'zod'
 
 /**
@@ -36,6 +37,10 @@ export type ToHost =
         /** Where its files go in a workspace: `.context/ext/<id>`. */
         contextDir: string
         permissions: string[]
+        /** Whether its database is kept to the tables it declares. */
+        restrictTables: boolean
+        /** The declared tables it was granted. */
+        tables: TableDeclaration[]
         /** The settings' values, defaults included. */
         settings: Record<string, string | number | boolean>
       }

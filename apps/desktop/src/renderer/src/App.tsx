@@ -1,4 +1,4 @@
-import type { BackendStatus, Workspace } from '@batonstand/protocol'
+import type { BackendStatus, ExtensionInfo, Workspace } from '@batonstand/protocol'
 import { BOTTOM_PANEL, RightPanelSplit, useShellLayout, WindowShell } from '@batonstand/ui'
 import { useEffect, useRef } from 'react'
 import { ArchiveFlows } from './ArchiveFlows.tsx'
@@ -38,6 +38,7 @@ import { useAppliedTheme } from './themes.ts'
 import { UpdateBanner } from './UpdateBanner.tsx'
 import { PRIMARY } from './ui.tsx'
 import { useSyncUpdatePreferences } from './updates.ts'
+import { reportUsage } from './usage.ts'
 import { useBackendStatus } from './useBackendStatus.ts'
 import { WorkspaceView } from './WorkspaceView.tsx'
 import { shownWorkspaceIds, workspaceFor } from './workspace-keys.ts'
@@ -262,6 +263,25 @@ function useMenuCommands(
   })
 }
 
+/** Says which kind of page was opened, for extensions allowed to count usage. */
+function useReportedPages(selection: Selection, extensions: ExtensionInfo[] | undefined) {
+  const kind = selection?.kind
+  const page = selection?.kind === 'extension' ? selection.id : undefined
+  const list = useRef(extensions)
+  list.current = extensions
+  useEffect(() => {
+    if (kind === 'settings') reportUsage('settings')
+    else if (kind === 'artifacts') reportUsage('artifacts')
+    else if (kind === 'dashboard') reportUsage('board')
+    else if (page !== undefined) {
+      const { name, page: id } = splitPageId(page)
+      const found = list.current?.find((one) => one.name === name)
+      const board = found?.pages.some((one) => one.id === id && one.board)
+      reportUsage(board ? 'board' : 'extensionPage')
+    }
+  }, [kind, page])
+}
+
 export function App() {
   const status = useBackendStatus()
   const repos = useRepos()
@@ -294,6 +314,7 @@ export function App() {
   )
   useSyncShortcuts()
   useSyncUpdatePreferences()
+  useReportedPages(selection, extensions.data)
   const shortcut = useShortcuts()
   // A clicked notification opens its chat.
   useEffect(

@@ -110,6 +110,7 @@ describe('an extension’s manifest', () => {
       boards: [],
       mentions: [],
       agentTools: [],
+      tables: [],
     })
     expect(permissionList(parsed.permissions)).toEqual([])
   })

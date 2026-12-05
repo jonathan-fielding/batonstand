@@ -162,6 +162,7 @@ const backendArgs = [
   `--data-dir=${app.getPath('userData')}`,
   `--logs-dir=${logs.dir}`,
   `--workspaces-dir=${workspacesDir()}`,
+  `--app-version=${app.getVersion()}`,
   ...toolsDirArgs(),
   ...rgArgs(),
   themesArg(),

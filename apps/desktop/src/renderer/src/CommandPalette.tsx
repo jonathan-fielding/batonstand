@@ -2,7 +2,7 @@ import type { Repo, Workspace } from '@batonstand/protocol'
 import { useShellLayout } from '@batonstand/ui'
 import { Command } from 'cmdk'
 import { ChevronLeft } from 'lucide-react'
-import { type KeyboardEvent, useState } from 'react'
+import { type KeyboardEvent, useEffect, useState } from 'react'
 import { useArchiveRequests } from './archive-requests.ts'
 import { useArtifactsEnabled } from './artifacts.ts'
 import { useChatActions, useChats } from './chats.ts'
@@ -36,6 +36,7 @@ import { useSelection } from './selection.ts'
 import { useShortcuts } from './shortcuts.ts'
 import { useSections, useSidebarActions, useSidebarUi, useSidebarView } from './sidebar-data.ts'
 import { useThemeChoice } from './themes.ts'
+import { reportUsage } from './usage.ts'
 
 const TABS: Record<PaletteTab, { title: string; placeholder: string }> = {
   all: { title: 'All', placeholder: 'Type a command or search...' },
@@ -526,6 +527,7 @@ export function CommandPalette({
   repos: Repo[]
 }) {
   const close = useOverlay((s) => s.close)
+  useEffect(() => reportUsage('commandPalette'), [])
   const [tab, setTab] = useState<PaletteTab>('all')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState<'move-to-section'>()

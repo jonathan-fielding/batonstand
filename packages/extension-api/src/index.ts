@@ -51,8 +51,14 @@ export interface KeyValueStore {
 export interface Storage {
   /** Up to 1 MB a value and 5 MB in all. */
   kv: KeyValueStore
-  /** The extension's own database file, opened once. */
+  /**
+   * The extension's own database file, opened once. One that declares `contributes.tables` may
+   * only read and write those tables on it: anything else, changing the schema included, is
+   * refused.
+   */
   sqlite(): Promise<DatabaseSync>
+  /** Makes a table `contributes.tables` declares, if it isn't there. Needs its permission. */
+  createTable(name: string): Promise<void>
 }
 
 export interface HttpRequest {
@@ -200,7 +206,58 @@ export interface AppEvents {
   }
   'pullRequest.opened': PullRequestEvent
   'pullRequest.merged': PullRequestEvent
+  'usage.launch': { version: string; platform: UsagePlatform; extensionsOn: number }
+  'usage.chat.started': { chatKey: string; model: ModelFamily }
+  'usage.message.sent': {
+    chatKey: string
+    source: 'user' | 'extension' | 'agent'
+    mode: 'normal' | 'queue' | 'steer'
+    planMode: boolean
+  }
+  'usage.turn.finished': {
+    chatKey: string
+    model: ModelFamily
+    durationMs: number
+    toolCalls: number
+    approvalsAsked: number
+    approvalsDenied: number
+    outcome: 'completed' | 'stopped' | 'error' | 'usageLimit'
+  }
+  'usage.tool.used': { chatKey: string; tool: UsageTool; mcpServer?: string }
+  'usage.approval.decided': {
+    tool: UsageTool
+    mcpServer?: string
+    decision: 'allow' | 'deny'
+    scope: 'once' | 'session' | 'always'
+  }
+  'usage.workspace.changed': {
+    action: 'created' | 'archived' | 'removed'
+    kind: 'repository' | 'project'
+  }
+  'usage.pullRequest': { state: 'opened' | 'merged' }
+  'usage.ui.used': {
+    surface:
+      | 'find'
+      | 'fold'
+      | 'slashMenu'
+      | 'commandPalette'
+      | 'settings'
+      | 'artifacts'
+      | 'board'
+      | 'extensionPage'
+      | 'extensionCommand'
+  }
+  'usage.error': { area: 'agent' | 'git' | 'github' | 'extension' | 'app'; code: string }
+  'usage.plugin.changed': {
+    kind: 'theme' | 'extension'
+    action: 'installed' | 'updated' | 'removed' | 'enabled' | 'disabled'
+  }
 }
+
+export type UsagePlatform = 'darwin' | 'linux' | 'win32' | 'other'
+export type ModelFamily = 'default' | 'opus' | 'sonnet' | 'haiku' | 'fable' | 'other'
+/** A built-in tool of the agent's by name, or the kind of any other. */
+export type UsageTool = string
 
 export interface PullRequestEvent {
   workspaceId: string
@@ -213,7 +270,7 @@ export interface PullRequestEvent {
 
 export interface Events {
   /**
-   * Needs `events:<name>`. Heard only while the extension is running: list `onStartup` in
+   * Needs `events:<name>`; every `usage.*` event needs `events:usage`. Heard only while the extension is running: list `onStartup` in
    * `activationEvents` to hear what happens from the start.
    */
   on<N extends keyof AppEvents>(name: N, handler: (event: AppEvents[N]) => unknown): Disposable

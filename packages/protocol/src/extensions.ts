@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { isLocalHost, parseAddress } from './preview.ts'
+import type { UsageEventName } from './usage-events.ts'
 import { WorkspaceStatus } from './workspace-status.ts'
 
 /**
@@ -56,15 +57,54 @@ export function networkAllows(patterns: readonly string[], address: string): boo
   })
 }
 
-/** What an extension can hear of. */
+/** What an extension can ask to hear of. `usage` covers every `usage.*` event. */
 export const EXTENSION_EVENTS = [
   'workspace.status',
   'session.state',
   'pullRequest.opened',
   'pullRequest.merged',
+  'usage',
 ] as const
-export const ExtensionEventName = z.enum(EXTENSION_EVENTS)
-export type ExtensionEventName = z.infer<typeof ExtensionEventName>
+export const ExtensionEventPermission = z.enum(EXTENSION_EVENTS)
+
+/** What an extension hears. */
+export type ExtensionEventName =
+  | Exclude<(typeof EXTENSION_EVENTS)[number], 'usage'>
+  | UsageEventName
+
+/** The permission that lets an extension hear an event. */
+export const eventPermission = (name: string) =>
+  `events:${name.startsWith('usage.') ? 'usage' : name}`
+
+/** A table of an extension's own, which the app makes and keeps its writes to. */
+export const TableDeclaration = z
+  .strictObject({
+    name: z
+      .string()
+      .regex(/^[a-z][a-z0-9_]{0,39}$/, 'lower case letters, digits and “_”')
+      .refine((name) => !name.startsWith('sqlite_'), 'is SQLite’s own'),
+    columns: z
+      .array(
+        z.strictObject({
+          name: z.string().regex(/^[a-z][a-zA-Z0-9_]{0,39}$/, 'letters, digits and “_”'),
+          type: z.enum(['text', 'integer', 'real', 'blob']),
+        }),
+      )
+      .min(1)
+      .max(30)
+      .refine(
+        (columns) => new Set(columns.map((c) => c.name.toLowerCase())).size === columns.length,
+        'column names must differ',
+      ),
+    /** Columns that together name a row. */
+    primaryKey: z.array(z.string().max(40)).max(8).optional(),
+  })
+  .refine(
+    ({ columns, primaryKey = [] }) =>
+      primaryKey.every((key) => columns.some((column) => column.name === key)),
+    { message: 'has a primary key naming no column' },
+  )
+export type TableDeclaration = z.infer<typeof TableDeclaration>
 
 /** The permissions this version of the app can give. A package asking for others is refused. */
 export const ExtensionPermissions = z.strictObject({
@@ -90,7 +130,7 @@ export const ExtensionPermissions = z.strictObject({
     .array(z.enum(['create', 'send']))
     .max(2)
     .optional(),
-  events: z.array(ExtensionEventName).max(EXTENSION_EVENTS.length).optional(),
+  events: z.array(ExtensionEventPermission).max(EXTENSION_EVENTS.length).optional(),
   /** Writing files into workspaces, under `.context/ext/`. */
   workspaceContext: z.boolean().optional(),
   /** Giving agents the tools it contributes. */
@@ -152,6 +192,8 @@ const PERMISSIONS: Record<string, string> = {
   'events:session.state': 'Hear when a chat starts, waits or stops',
   'events:pullRequest.opened': 'Hear when a pull request is opened',
   'events:pullRequest.merged': 'Hear when a pull request is merged',
+  'events:usage':
+    'Count how you use Batonstand: how often and how long, never your messages, code or file names',
   workspaceContext: 'Add files to your workspaces, in .context/',
   claude: 'Ask Claude questions of its own, using your Claude account',
 }
@@ -163,6 +205,10 @@ export function describePermission(permission: string): string {
     return reads
       ? `Give your agents the tool ${name}, which it says only reads`
       : `Give your agents the tool ${name}, asking you before each use`
+  }
+  if (permission.startsWith(TABLE)) {
+    const [name = '', columns = ''] = permission.slice(TABLE.length).split(':')
+    return `Keep a table of its own, ${name} (${columns.replaceAll(',', ', ')})`
   }
   if (permission.startsWith(NETWORK)) return `Connect to ${permission.slice(NETWORK.length)}`
   if (permission.startsWith(MESSAGES)) {
@@ -182,6 +228,16 @@ export const messagePermission = (pattern: string) => `${MESSAGES}${pattern}`
 const TOOL = 'agentTool:'
 export const toolPermission = ({ name, readOnly }: { name: string; readOnly: boolean }) =>
   `${TOOL}${name}${readOnly ? ':read' : ''}`
+
+/**
+ * Granted for each table it declares, `table:<name>:<column> <type>,…`, with a primary key after
+ * a further `:`. A table that changes is a new permission.
+ */
+const TABLE = 'table:'
+export const tablePermission = ({ name, columns, primaryKey = [] }: TableDeclaration) =>
+  `${TABLE}${name}:${columns.map((c) => `${c.name} ${c.type}`).join(',')}${
+    primaryKey.length > 0 ? `:key ${primaryKey.join(' ')}` : ''
+  }`
 
 /** The start of the name of every server that holds an extension's tools. */
 export const EXTENSION_SERVER_PREFIX = 'ext_'
@@ -356,6 +412,12 @@ const Contributions = z.object({
     .refine(pageIds.check, pageIds.message)
     .default([]),
   settings: z.record(ContributionId, SettingDeclaration).default({}),
+  /** The tables of its own database. With any declared, it may use no others. */
+  tables: z
+    .array(TableDeclaration)
+    .max(10)
+    .refine(unique((table: { name: string }) => table.name).check, 'names must differ')
+    .default([]),
 })
 
 /** An extension's `batonstand` field in package.json. */
@@ -404,6 +466,7 @@ export const manifestPermissions = ({ permissions, contributes }: ExtensionManif
     ...permissionList(permissions),
     ...contributes.mentions.flatMap(({ pattern }) => (pattern ? [messagePermission(pattern)] : [])),
     ...contributes.agentTools.map(toolPermission),
+    ...contributes.tables.map(tablePermission),
   ]),
 ]
 

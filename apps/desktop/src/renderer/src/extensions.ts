@@ -11,6 +11,7 @@ import { boardKey } from './ExtensionBoard.tsx'
 import { useExtensionDialogs } from './extension-dialogs.ts'
 import { useSelection } from './selection.ts'
 import { keepSubscribed } from './subscribe.ts'
+import { reportUsage } from './usage.ts'
 
 const key = ['extensions'] as const
 
@@ -35,6 +36,7 @@ export function showExtensionPage(name: string, page: string): void {
 }
 
 export function runExtensionCommand(extension: ExtensionInfo, command: string): void {
+  reportUsage('extensionCommand')
   // A failure arrives as a notice.
   void window.api.invoke('extensions.runCommand', { name: extension.name, command })
 }

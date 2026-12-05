@@ -19,6 +19,7 @@ function watched() {
   const events = createAppEvents({
     db: {
       reads: {
+        getRepo: () => undefined,
         sessionStatuses: () => state.chats,
         listPullRequests: () => state.pulls,
       },

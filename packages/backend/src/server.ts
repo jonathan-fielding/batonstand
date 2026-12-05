@@ -37,6 +37,7 @@ import type { SpotlightService } from './spotlight/service.ts'
 import type { TerminalService } from './terminals/service.ts'
 import { createThemeService } from './themes/service.ts'
 import type { Transport } from './transport.ts'
+import { errorArea, type Usage } from './usage/usage.ts'
 import type { Archiver } from './workspaces/archive.ts'
 import type { WorkspacePaths } from './workspaces/create.ts'
 import type { Env } from './workspaces/shell-env.ts'
@@ -58,6 +59,10 @@ export interface Backend {
 }
 
 export interface StartBackendOptions {
+  /** Says how the app is used, for extensions allowed to count it. */
+  usage?: Usage
+  /** The app's version, as usage says it. */
+  appVersion?: string
   /** One answer from Claude, for extensions allowed to ask. */
   generate?: GenerateText
   db: Database
@@ -138,6 +143,7 @@ function createPlugins(
     reserved: themes.builtInPackages,
     notices,
     onChange,
+    onPluginChange: (event) => options.usage?.pluginChanged(event),
   })
   const check = () =>
     plugins
@@ -218,6 +224,14 @@ export function startBackend(transport: Transport, options: StartBackendOptions)
       },
       app: () => extensionApp,
       onLoaded: async () => appEvents?.refresh(),
+      onStarted: ({ extensions }) =>
+        options.usage?.launch({
+          version: options.appVersion ?? '0.0.0',
+          platform: ['darwin', 'linux', 'win32'].includes(process.platform)
+            ? (process.platform as 'darwin' | 'linux' | 'win32')
+            : 'other',
+          extensionsOn: extensions,
+        }),
       store: createExtensionStore(options.extensionDataDir),
       secrets,
       notices,
@@ -249,7 +263,11 @@ export function startBackend(transport: Transport, options: StartBackendOptions)
       searchWorker: options.searchWorker,
       openIn: options.openIn,
       artifacts: options.artifacts,
+      usage: options.usage,
     })
+  const unwatchUsage =
+    extensions &&
+    options.usage?.watch((name, event, scope) => extensions?.deliver(name, event, scope))
   if (extensions && options.sessions && options.paths) {
     extensionApp = createExtensionApp({
       db,
@@ -273,6 +291,7 @@ export function startBackend(transport: Transport, options: StartBackendOptions)
       },
       wanted: () => manager.wantsEvents(),
       emit: (name, event) => manager.deliver(name, event),
+      usage: options.usage,
     })
   }
   const server = createRpcServer({
@@ -296,6 +315,10 @@ export function startBackend(transport: Transport, options: StartBackendOptions)
     },
     send: (message) => transport.send(message),
     onInternalError: (error, context) => console.error(`[backend] ${context}:`, error),
+    // One refused for what was typed isn't something going wrong.
+    onCommandError: (command, code) => {
+      if (code !== 'invalid_input') options.usage?.error(errorArea(command), code)
+    },
   })
   // Main sends relayed window traffic, replies to host calls and news of extension processes.
   transport.onMessage((message, ports = []) => {
@@ -307,6 +330,7 @@ export function startBackend(transport: Transport, options: StartBackendOptions)
     pullRequestPoller.stop()
     options.githubProcessEnv?.close()
     appEvents?.close()
+    unwatchUsage?.()
     // Extensions finish over their own ports, before the process is let go.
     const deactivated = extensions?.close()
     host.close()
@@ -336,6 +360,7 @@ export function startBackend(transport: Transport, options: StartBackendOptions)
       pullRequestPoller.stop()
       options.githubProcessEnv?.close()
       appEvents?.close()
+      unwatchUsage?.()
       void extensions?.close()
       host.close()
       server.close()

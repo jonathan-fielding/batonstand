@@ -135,6 +135,10 @@ export const mcpServers = sqliteTable(
     auth: text('auth', { enum: ['none', 'bearer', 'headers', 'oauth'] }).notNull(),
     headerNames: text('header_names', { mode: 'json' }).$type<string[]>().notNull().default([]),
     enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    /** What extensions that count usage hear of its tools. */
+    usageLogging: text('usage_logging', { enum: ['count', 'name', 'off'] })
+      .notNull()
+      .default('count'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

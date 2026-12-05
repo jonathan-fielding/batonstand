@@ -214,6 +214,7 @@ export {
   McpStatus,
   McpTransport,
   McpUrl,
+  McpUsageLogging,
   mcpCommands,
   mcpUrlAllowed,
 } from './mcp.ts'
@@ -340,6 +341,7 @@ export { deriveTurns, runningTurn, type Turn } from './turns.ts'
 export { unwrap } from './unwrap.ts'
 export * from './updates.ts'
 export { type ContextUsage, type SessionUsage, sessionUsage, type TurnUsage } from './usage.ts'
+export * from './usage-events.ts'
 export { planApprovedIn, RESUME_MESSAGE, UsageLimit, usageLimitOf } from './usage-limits.ts'
 export {
   BackendReadyMessage,

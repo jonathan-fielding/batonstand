@@ -1,9 +1,9 @@
 # @batonstand/extension-api
 
-The types of Batonstand's extension API, version 1.2.0. Not published yet. An extension that
+The types of Batonstand's extension API, version 1.3.0. Not published yet. An extension that
 uses workspaces, sessions, events, boards, mentions, agent tools or dialogs sets
 `engines.batonstand` to `^1.1.0`; one that asks Claude, or puts buttons on a
-board's swimlanes, to `^1.2.0`.
+board's swimlanes, to `^1.2.0`; one that counts usage or declares tables, to `^1.3.0`.
 
 ## A package
 
@@ -77,3 +77,15 @@ board's swimlanes, to `^1.2.0`.
 - A page is `ui/index.html`, opened with `?page=<id>`, and loads
   `<script src="/__baton/bridge.js"></script>` first. It's sandboxed: no network, no forms (use
   buttons), no `localStorage`, no inline scripts. It asks its extension for what it needs.
+- The `usage` event permission (`"events": ["usage"]`) hears every `usage.*` event: chats started,
+  messages sent, turns finished with how long they took, tools used, approvals decided,
+  workspaces and pull requests changing, parts of the app used, errors and plugins changing. They
+  hold only choices from fixed lists, switches and numbers: no message, code, file, path, branch
+  or repository. A chat is told apart by `chatKey`, a code that means something only on that
+  Mac. A tool of one of the user's MCP servers is `mcp`, with the server's name only where the
+  user chose to show it. Nothing is replayed, so list `onStartup` to hear them all.
+- `contributes.tables` declares tables of the extension's own database, each
+  `{ "name", "columns": [{ "name", "type" }], "primaryKey"? }`. The user sees them when
+  installing. `ctx.storage.createTable(name)` makes one, and the connection `ctx.storage.sqlite()`
+  gives may only read and write the declared tables. Code that opens the file itself isn't
+  stopped by this: it keeps a mistake from reaching further, not a determined extension.
