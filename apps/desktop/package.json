@@ -23,6 +23,7 @@
   },
   "devDependencies": {
     "@batonstand/backend": "workspace:*",
+    "@batonstand/github-projects": "workspace:*",
     "@batonstand/jira": "workspace:*",
     "@batonstand/logger": "workspace:*",
     "@batonstand/protocol": "workspace:*",

@@ -219,6 +219,9 @@ importers:
       '@batonstand/backend':
         specifier: workspace:*
         version: link:../../packages/backend
+      '@batonstand/github-projects':
+        specifier: workspace:*
+        version: link:../../plugins/github-projects
       '@batonstand/jira':
         specifier: workspace:*
         version: link:../../plugins/jira

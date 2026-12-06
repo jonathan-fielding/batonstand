@@ -20,6 +20,9 @@
   "files": [
     "dist/host.js"
   ],
+  "exports": {
+    "./fake-github": "./src/testing/fake-github.ts"
+  },
   "publishConfig": {
     "access": "public",
     "provenance": true

@@ -52,8 +52,9 @@ which makes a classic token with the scopes it needs ticked. A token is either:
 - **Board.** A column for each choice of the project's **Status** field, and **No Status** for
   items without one, read again each minute while it's open. Drag a card, or use its menu, to
   change its status. Issues, pull requests and draft issues are shown; archived items aren't.
-  Switch between the projects you've added with the **Project** menu above it. A project with
-  more than one single select field has a **Columns** menu, to make the columns of another.
+  Switch between the projects you've added with the **Project** menu above it. To make the
+  columns of another single select field, choose **Make columns of another field…** from the
+  **Project** menu.
 - **Swimlanes.** Group the cards into rows by **assignee**, **repository**, **milestone**, or any
   of the project's single select or iteration fields, such as Priority or Sprint. Items without
   one go in the last row. Each project remembers its own choice.

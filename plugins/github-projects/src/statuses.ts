@@ -101,15 +101,43 @@ export function createStatuses(ctx: ExtensionContext) {
     await write(project.id, { ...(await read(project.id)), moves: chosen })
   }
 
+  /** The id of the field chosen for a project's columns, if one was. */
+  const chosenField = async (projectId: string) => (await read(projectId)).field
+
+  async function chooseField(project: Project, fieldId: string) {
+    if (!selectFields(project).some((field) => field.id === fieldId)) {
+      throw new Error('There’s no such choice.')
+    }
+    // Moves are a field's options: another field's are chosen again.
+    await write(project.id, { field: fieldId })
+  }
+
   return {
-    /** The id of the field chosen for a project's columns, if one was. */
-    chosenField: async (projectId: string) => (await read(projectId)).field,
-    async chooseField(project: Project, fieldId: string) {
-      if (!selectFields(project).some((field) => field.id === fieldId)) {
-        throw new Error('There’s no such choice.')
-      }
-      // Moves are a field's options: another field's are chosen again.
-      await write(project.id, { field: fieldId })
+    chosenField,
+    chooseField,
+    /** Asks which single select field makes the columns; false if the user gives up. */
+    async askField(project: Project): Promise<boolean> {
+      const current = columnsField(project, await chosenField(project.id))
+      const answer = await ctx.ui.showDialog({
+        title: `Columns of ${project.title}`.slice(0, 100),
+        message:
+          'A column for each choice of this field. Where items move as the work goes is chosen again, from its choices.',
+        confirmLabel: 'Show',
+        fields: [
+          {
+            id: 'field',
+            label: 'Field',
+            type: 'select',
+            value: current?.id ?? '',
+            options: selectFields(project)
+              .slice(0, 200)
+              .map((field) => ({ value: field.id, label: field.name.slice(0, 200) })),
+          },
+        ],
+      })
+      if (!answer?.field || answer.field === current?.id) return false
+      await chooseField(project, answer.field)
+      return true
     },
     movesOf,
     fields,

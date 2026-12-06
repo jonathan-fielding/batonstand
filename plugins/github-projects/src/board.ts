@@ -23,6 +23,7 @@ import { remoteName, type Work } from './work.ts'
 const ADD_PROJECT = 'add'
 const STATUSES = 'statuses'
 const NEW_ISSUE = 'new'
+const COLUMNS = 'columns'
 
 const NEW_ISSUE_BUTTON = { id: 'new-issue', title: 'New issue' }
 /** The column of items with no status. */
@@ -246,21 +247,12 @@ export function createBoard(
             { value: ADD_PROJECT, label: 'Add a project…' },
             { value: NEW_ISSUE, label: 'New issue…' },
             { value: STATUSES, label: 'Statuses items move to…' },
+            // The app shows five menus at most: this one is asked in a dialog instead.
+            ...(selectFields(project).length > 1
+              ? [{ value: COLUMNS, label: 'Make columns of another field…' }]
+              : []),
           ],
         },
-        // Only when there's a choice of field to make the columns of.
-        ...(selectFields(project).length > 1
-          ? [
-              {
-                id: 'columns',
-                title: 'Columns',
-                value: (await statusField(project))?.id ?? '',
-                choices: selectFields(project)
-                  .slice(0, 200)
-                  .map((field) => ({ value: field.id, label: field.name.slice(0, 200) })),
-              },
-            ]
-          : []),
         {
           id: 'swimlanes',
           title: 'Swimlanes',
@@ -280,6 +272,9 @@ export function createBoard(
         else if (value === STATUSES) {
           const current = await open()
           await statuses.ask(await known(current))
+        } else if (value === COLUMNS) {
+          const current = await open()
+          if (await statuses.askField(await known(current))) redraw = true
         } else await connection.show(value)
         return
       }
@@ -292,11 +287,6 @@ export function createBoard(
         return
       }
       const project = await known(current)
-      if (option === 'columns') {
-        await statuses.chooseField(project, value)
-        redraw = true
-        return
-      }
       const offered = groupings(project, (await statusField(project))?.id)
       if (option !== 'swimlanes' || !offered.some((one) => one.value === value)) {
         throw new Error('There’s no such choice.')

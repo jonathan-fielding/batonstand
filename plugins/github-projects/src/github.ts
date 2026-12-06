@@ -14,6 +14,8 @@ export class GitHubError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** GitHub wouldn't let Batonstand's GitHub App see it. */
+    readonly appCant = false,
   ) {
     super(message)
   }
@@ -321,12 +323,12 @@ export function createGitHub(send: Send) {
     if (errors.length > 0 && !(partial && answer.data)) {
       const missing = errors.some((error) => error.type === 'NOT_FOUND')
       const said = errors.map((error) => error.message ?? '').join(' ')
-      const integration = /not accessible by integration/i.test(said) ? ` ${APP_CANT}` : ''
+      // What GitHub says when a GitHub App may not see something, said plainly.
+      if (/not accessible by integration/i.test(said)) {
+        throw new GitHubError(`${APP_CANT} GitHub said: “${said.slice(0, 200)}”.`, 403, true)
+      }
       // A missing thing is 404, as REST would say.
-      throw new GitHubError(
-        `${explain(missing ? 404 : 400, said)}${integration}`,
-        missing ? 404 : 400,
-      )
+      throw new GitHubError(explain(missing ? 404 : 400, said), missing ? 404 : 400)
     }
     return answer.data as T
   }

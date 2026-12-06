@@ -260,8 +260,9 @@ describe('the GitHub Projects extension', () => {
     answers.push({ token: '' }, { token: TOKEN }, { project: 'PVT_roadmap' })
     await run('github.connect')
     expect(dialogs[1]?.title).toBe('GitHub Projects needs a token')
-    expect(dialogs[1]?.message).toContain('Resource not accessible by integration')
-    expect(dialogs[1]?.message).toContain('GitHub doesn’t let Batonstand’s GitHub App reach')
+    expect(dialogs[1]?.message).toMatch(
+      /^GitHub didn’t let Batonstand’s GitHub App see your projects \(it said “Resource not accessible by integration”\)\.\n\nWhy a token\?/,
+    )
     expect(dialogs[1]?.message).toContain('GitHub’s limit, not Batonstand’s')
     expect(kv.get('auth')).toBe('token')
     expect(await board.getColumns()).toHaveLength(5)
@@ -365,6 +366,7 @@ describe('the GitHub Projects extension', () => {
     expect(reread).toBeGreaterThan(0)
 
     const options = await board.getOptions?.()
+    // A project with one single select field offers no other to make columns of.
     expect(options?.[0]).toEqual({
       id: 'project',
       title: 'Project',
@@ -396,20 +398,27 @@ describe('the GitHub Projects extension', () => {
     await expect(board.moveCard?.('PVTI_1', 'gone')).rejects.toThrow('The project has changed')
   })
 
-  it('makes columns of another single select field when one is chosen', async () => {
+  it('makes columns of another single select field, chosen from the Project menu', async () => {
     await connect()
     await cardsOf()
-    const options = await board.getOptions?.()
-    expect(options?.find((one) => one.id === 'columns')).toEqual({
-      id: 'columns',
-      title: 'Columns',
-      value: 'F_status',
-      choices: [
-        { value: 'F_status', label: 'Status' },
-        { value: 'F_priority', label: 'Priority' },
-      ],
-    })
-    await board.setOption?.('columns', 'F_priority')
+    // No more menus than the app shows, five.
+    const options = (await board.getOptions?.()) ?? []
+    expect(options.map((one) => one.id)).toEqual([
+      'project',
+      'swimlanes',
+      'assignee',
+      'kind',
+      'closed',
+    ])
+    answers.push({ field: 'F_priority' })
+    await board.setOption?.('project', 'columns')
+    const asked = dialogs.at(-1)
+    expect(asked?.title).toBe('Columns of Roadmap')
+    expect(asked?.fields?.[0]?.value).toBe('F_status')
+    expect(asked?.fields?.[0]?.options).toEqual([
+      { value: 'F_status', label: 'Status' },
+      { value: 'F_priority', label: 'Priority' },
+    ])
     expect((await board.getColumns()).map((column) => column.title)).toEqual([
       'No Priority',
       'High',
@@ -426,7 +435,6 @@ describe('the GitHub Projects extension', () => {
     const lanes = (await board.getOptions?.())?.find((one) => one.id === 'swimlanes')
     expect(lanes?.choices.map((one) => one.label)).toContain('Status')
     expect(lanes?.choices.map((one) => one.label)).not.toContain('Priority')
-    await expect(board.setOption?.('columns', 'F_sprint')).rejects.toThrow('no such choice')
   })
 
   it('groups cards into swimlanes, and each project remembers how', async () => {
@@ -632,7 +640,8 @@ describe('the GitHub Projects extension', () => {
   it('guesses nothing for a field whose choices name no stage', async () => {
     await connect()
     await board.getColumns()
-    await board.setOption?.('columns', 'F_priority')
+    answers.push({ field: 'F_priority' })
+    await board.setOption?.('project', 'columns')
     answers.push({ repository: 'r1', base: '', message: 'Do it' })
     await board.runAction?.('assign', 'PVTI_1')
     const moves = dialogs.at(-1)?.fields?.filter((field) => field.id.startsWith('move.'))

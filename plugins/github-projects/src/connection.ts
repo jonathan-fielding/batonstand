@@ -230,7 +230,13 @@ export function createConnection(ctx: ExtensionContext) {
     } catch (error) {
       if (!(error instanceof GitHubError)) throw error
       // Batonstand's own sign-in may not reach projects: a token of its own can.
-      if (auth === 'app') return (await askToken(error.message)) && askProject()
+      if (auth === 'app') {
+        // Said shortly: the reason follows in the dialog.
+        const why = error.appCant
+          ? 'GitHub didn’t let Batonstand’s GitHub App see your projects (it said “Resource not accessible by integration”).'
+          : error.message
+        return (await askToken(why)) && askProject()
+      }
       throw error
     }
     if (found.length === 0 && auth === 'app') {
