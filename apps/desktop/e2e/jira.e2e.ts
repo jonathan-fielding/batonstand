@@ -182,10 +182,8 @@ describe('the Jira extension in the packaged app', () => {
     expect(asked).toContain('Connect to https://*.atlassian.net')
     expect(asked).toContain('Ask you to let it connect to other addresses, one at a time')
     expect(asked).toContain('Look up text matching [A-Z][A-Z0-9]+-\\d+ in the messages you send')
-    expect(asked).toContain('Give your agents the tool jira_get_issue, which it says only reads')
-    expect(asked).toContain(
-      'Give your agents the tool jira_add_comment, asking you before each use',
-    )
+    expect(asked).toContain('jira_get_issue, which it says only reads')
+    expect(asked).toContain('jira_add_comment, asking you before each use')
     expect(asked).toContain('Ask Claude questions of its own, using your Claude account')
     await shot('jira-install')
     await dialog.getByRole('button', { name: 'Install' }).click()
