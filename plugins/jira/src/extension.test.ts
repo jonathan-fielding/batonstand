@@ -372,6 +372,15 @@ describe('the Jira extension', () => {
     expect(jira.statusName('AB-2')).toBe('To Do')
   })
 
+  it('shows what a ticket holds when its card is clicked', async () => {
+    await connect()
+    const details = await board.getCardDetails?.('AB-1')
+    expect(details?.facts).toContainEqual({ label: 'Status', value: 'To Do' })
+    expect(details?.body).toMatch(/^## Description\n\n/)
+    expect(details?.body).toContain('## Latest comments')
+    expect(details?.body).not.toContain('Copied from')
+  })
+
   it('gives agents the tools its package describes, and no others', () => {
     const { agentTools } = packageJson.batonstand.contributes
     expect([...tools.keys()]).toEqual(agentTools.map((tool) => tool.name))

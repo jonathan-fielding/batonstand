@@ -114,6 +114,11 @@ export function activate(ctx) {
       cards.find((card) => card.id === id).columnId = columnId
       changed()
     },
+    getCardDetails: (id) => {
+      if (id === 'AB-404') return undefined
+      if (id === 'AB-BAD') return { facts: [{ label: '', value: 'x' }] }
+      return { facts: [{ label: 'Priority', value: 'High' }], body: '## About ' + id }
+    },
     actions: [{ id: 'start', title: 'Start work', secret: 'not shown' }],
     runAction: async (action, id) => {
       const [repo] = await ctx.repositories.list()
@@ -457,6 +462,7 @@ describe('an extension’s board', () => {
       ],
       actions: [{ id: 'start', title: 'Start work' }],
       movable: true,
+      detailed: true,
     })
     await expect(manager.board('tracker', 'probe')).rejects.toThrow(/no board/)
   })
@@ -472,6 +478,17 @@ describe('an extension’s board', () => {
     expect(board.cards[0]?.laneId).toBe('bugs')
     expect(board.options[0]?.value).toBe('kind')
     await manager.setBoardOption('tracker', 'issues', 'group', 'none')
+  })
+
+  it('reads what a card holds, and refuses what isn’t fit to show', async () => {
+    expect(await manager.cardDetails('tracker', 'issues', 'AB-1')).toEqual({
+      facts: [{ label: 'Priority', value: 'High' }],
+      body: '## About AB-1',
+    })
+    expect(await manager.cardDetails('tracker', 'issues', 'AB-404')).toBeNull()
+    await expect(manager.cardDetails('tracker', 'issues', 'AB-BAD')).rejects.toThrow(
+      /card can’t be shown/,
+    )
   })
 
   it('moves a card through the provider, and hears that it changed', async () => {

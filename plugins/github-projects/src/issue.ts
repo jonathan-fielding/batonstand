@@ -9,13 +9,20 @@ const people = (assignees: { nodes: { login: string }[] } | undefined) =>
 
 const section = (title: string, body: string[]) => (body.length > 0 ? [`## ${title}`, ...body] : [])
 
-/** An issue or pull request as the file an agent reads. */
-export function issueFile(issue: Issue): string {
-  const reference = `${issue.repository.nameWithOwner}#${issue.number}`
+type Fact = { label: string; value: string }
+
+const factsOf = (pairs: [string, string | undefined | null | false][]): Fact[] =>
+  pairs.flatMap(([label, value]) => (value ? [{ label, value }] : []))
+
+const factLines = (facts: Fact[]) =>
+  facts.map(({ label, value }) => `- ${label}: ${value}`).join('\n')
+
+/** An issue's or pull request's facts, by name, and what's written in it, as Markdown. */
+export function issueDetails(issue: Issue) {
   const kind = issue.__typename === 'PullRequest' ? 'Pull request' : 'Issue'
   const state = issue.merged ? 'merged' : issue.state?.toLowerCase()
   const parent = issue.parent
-  const facts = [
+  const facts = factsOf([
     ['Kind', kind],
     ['State', state],
     ['Author', issue.author?.login],
@@ -27,7 +34,7 @@ export function issueFile(issue: Issue): string {
       parent &&
         `${parent.repository?.nameWithOwner ?? issue.repository.nameWithOwner}#${parent.number} ${parent.title}`,
     ],
-  ].flatMap(([name, value]) => (value ? `- ${name}: ${value}` : []))
+  ])
   const subIssues = (issue.subIssues?.nodes ?? []).map(
     (sub) => `- #${sub.number} ${sub.title} (${sub.state?.toLowerCase() ?? 'unknown'})`,
   )
@@ -37,17 +44,38 @@ export function issueFile(issue: Issue): string {
     const when = comment.createdAt?.slice(0, 10)
     return `### ${comment.author?.login ?? 'Someone'}${when ? `, ${when}` : ''}\n\n${body}`
   })
-  return `${[
-    `# ${reference}: ${issue.title}`,
-    `Copied from ${issue.url}. ${NOTE}`,
-    facts.join('\n'),
+  const body = [
     '## Description',
     issue.body?.trim() || '_None._',
     ...section('Sub-issues', subIssues.length > 0 ? [subIssues.join('\n')] : []),
     ...section('Latest comments', said),
+  ].join('\n\n')
+  return { facts, body }
+}
+
+/** An issue or pull request as the file an agent reads. */
+export function issueFile(issue: Issue): string {
+  const reference = `${issue.repository.nameWithOwner}#${issue.number}`
+  const { facts, body } = issueDetails(issue)
+  return `${[
+    `# ${reference}: ${issue.title}`,
+    `Copied from ${issue.url}. ${NOTE}`,
+    factLines(facts),
+    body,
   ]
     .filter(Boolean)
     .join('\n\n')}\n`
+}
+
+/** A draft issue's facts, by name, and what's written in it, as Markdown. */
+export function draftDetails(draft: Draft) {
+  return {
+    facts: factsOf([
+      ['Kind', 'Draft issue'],
+      ['Assignees', people(draft.assignees)],
+    ]),
+    body: ['## Description', draft.body?.trim() || '_None._'].join('\n\n'),
+  }
 }
 
 /** A draft issue, which lives only in its project, as the file an agent reads. */

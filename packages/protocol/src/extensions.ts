@@ -557,8 +557,21 @@ export const BoardData = z.object({
     .max(20),
   /** Whether cards can be moved between columns. */
   movable: z.boolean(),
+  /** Whether a card's details can be asked for, to show when it's clicked. */
+  detailed: z.boolean().default(false),
 })
 export type BoardData = z.infer<typeof BoardData>
+
+/** What a card holds beyond its face, as its provider gives it. */
+export const BoardCardDetails = z.object({
+  facts: z
+    .array(z.object({ label: z.string().min(1).max(60), value: z.string().max(500) }))
+    .max(20)
+    .default([]),
+  /** Markdown. */
+  body: z.string().max(200_000).default(''),
+})
+export type BoardCardDetails = z.infer<typeof BoardCardDetails>
 
 /** A form an extension asks the app to show (`ctx.ui.showDialog`). */
 export const ExtensionDialog = z.object({
@@ -706,6 +719,8 @@ export const extensionCommands = {
   /** A board page's columns and cards, asked of its extension. */
   board: { input: onPage, output: BoardData },
   moveCard: { input: onCard.extend({ columnId: z.string().max(200) }), output: z.object({}) },
+  /** What a card holds beyond its face; null if the provider has no such card. */
+  cardDetails: { input: onCard, output: z.object({ details: BoardCardDetails.nullable() }) },
   cardAction: { input: onCard.extend({ actionId: z.string().max(200) }), output: z.object({}) },
   laneAction: {
     input: onPage.extend({ laneId: z.string().max(200), actionId: z.string().max(200) }),

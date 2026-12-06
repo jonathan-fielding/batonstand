@@ -55,6 +55,9 @@ which makes a classic token with the scopes it needs ticked. A token is either:
   Switch between the projects you've added with the **Project** menu above it. To make the
   columns of another single select field, choose **Make columns of another field…** from the
   **Project** menu.
+- **Issues in the app.** Click a card to read the issue, pull request or draft without leaving
+  Batonstand: its description, sub-issues, latest comments and facts. Change its column, or
+  **Assign to Claude**, from there.
 - **Swimlanes.** Group the cards into rows by **assignee**, **repository**, **milestone**, or any
   of the project's single select or iteration fields, such as Priority or Sprint. Items without
   one go in the last row. Each project remembers its own choice.

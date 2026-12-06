@@ -235,6 +235,7 @@ export function runExtensionHost(port: MessagePortLike, loadModule: Load = load)
           options: (await board.getOptions?.()) ?? [],
           actions: board.actions?.map(({ id, title }) => ({ id, title })) ?? [],
           movable: typeof board.moveCard === 'function',
+          detailed: typeof board.getCardDetails === 'function',
         })
       }
       case 'moveCard': {
@@ -242,6 +243,11 @@ export function runExtensionHost(port: MessagePortLike, loadModule: Load = load)
         if (!board.moveCard) throw new Error('Its cards can’t be moved.')
         await board.moveCard(call.cardId, call.columnId)
         return null
+      }
+      case 'cardDetails': {
+        const board = registered(boards, call.provider, 'board')
+        if (!board.getCardDetails) throw new Error('Its board shows no card’s details.')
+        return asJson((await board.getCardDetails(call.cardId)) ?? null)
       }
       case 'cardAction': {
         const board = registered(boards, call.provider, 'board')

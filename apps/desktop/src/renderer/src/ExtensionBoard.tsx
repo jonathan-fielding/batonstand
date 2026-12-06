@@ -1,4 +1,10 @@
-import { type BoardData, type ProtocolError, unwrap, type Workspace } from '@batonstand/protocol'
+import {
+  type BoardCardDetails,
+  type BoardData,
+  type ProtocolError,
+  unwrap,
+  type Workspace,
+} from '@batonstand/protocol'
 import * as ContextMenu from '@radix-ui/react-context-menu'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -12,6 +18,7 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import { CardDetails } from './CardDetails.tsx'
 import { CardCount, COLUMN_WIDTH, draggableCard, KanbanCell, KanbanColumn } from './Kanban.tsx'
 import { useSelection } from './selection.ts'
 import { rowStatus } from './sidebar-model.ts'
@@ -155,20 +162,21 @@ interface Choices {
   workspace: Workspace | undefined
   onMove: (columnId: string) => void
   onAction: (actionId: string) => void
+  /** Shows what the card holds; without it, a click opens its workspace or link. */
+  onOpen?: () => void
 }
 
 /** What a card offers: the same entries from its button and from a right click. */
-function CardMenu({
-  Menu,
-  board,
-  card,
-  workspace,
-  onMove,
-  onAction,
-}: Choices & { Menu: typeof DropdownMenu }) {
+function CardMenu({ Menu, ...choices }: Choices & { Menu: typeof DropdownMenu }) {
+  const { board, card, workspace, onMove, onAction } = choices
   const select = useSelection((state) => state.select)
   return (
     <>
+      {choices.onOpen && (
+        <Menu.Item className={CONTEXT_ITEM} onSelect={choices.onOpen}>
+          Show details
+        </Menu.Item>
+      )}
       {board.actions.map((action) => (
         <Menu.Item key={action.id} className={CONTEXT_ITEM} onSelect={() => onAction(action.id)}>
           {action.title}
@@ -217,11 +225,12 @@ function CardMenu({
 }
 
 function BoardCard({ busy, ...choices }: Choices & { busy: boolean }) {
-  const { board, card, workspace } = choices
+  const { board, card, workspace, onOpen } = choices
   const select = useSelection((state) => state.select)
   const offers = board.actions.length > 0 || board.movable || !!workspace || !!card.url
   const open = () => {
-    if (workspace) select({ kind: 'workspace', id: workspace.id })
+    if (onOpen) onOpen()
+    else if (workspace) select({ kind: 'workspace', id: workspace.id })
     else if (card.url) window.open(card.url)
   }
   return (
@@ -236,7 +245,7 @@ function BoardCard({ busy, ...choices }: Choices & { busy: boolean }) {
           <button
             type="button"
             onClick={open}
-            title={workspace ? `Open ${workspace.name}` : card.url}
+            title={onOpen ? undefined : workspace ? `Open ${workspace.name}` : card.url}
             className="flex w-full flex-col gap-1 rounded-md border border-border bg-bg-elevated p-2 text-left text-sm hover:border-fg/30"
           >
             <span className="w-full pr-5 break-words">{card.title}</span>
@@ -317,7 +326,25 @@ export function ExtensionBoard({
   })
   const workspaces = useWorkspaces()
   const archived = useArchivedWorkspaces()
-  const settled = () => queryClient.invalidateQueries({ queryKey: key })
+  const select = useSelection((state) => state.select)
+  /** The card whose details are shown. */
+  const [opened, setOpened] = useState<string>()
+  const detailsKey = ['extension-card', name, page, version, opened]
+  const details = useQuery<BoardCardDetails | null, ProtocolError>({
+    queryKey: detailsKey,
+    queryFn: async () =>
+      unwrap(
+        await window.api.invoke('extensions.cardDetails', { name, page, cardId: opened ?? '' }),
+      ).details,
+    enabled: opened !== undefined,
+    retry: false,
+  })
+  const settled = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: key }),
+      // What it holds may have changed with it, such as its status.
+      queryClient.invalidateQueries({ queryKey: ['extension-card', name, page, version] }),
+    ])
   const move = useMutation<void, ProtocolError, { cardId: string; columnId: string }>({
     mutationFn: async (input) => {
       unwrap(await window.api.invoke('extensions.moveCard', { name, page, ...input }))
@@ -396,8 +423,17 @@ export function ExtensionBoard({
       busy={action.isPending && action.variables.cardId === card.id}
       onMove={(columnId) => moveTo(card.id, columnId)}
       onAction={(actionId) => run(card.id, actionId)}
+      onOpen={shown.detailed ? () => open(card.id) : undefined}
     />
   )
+  const open = (cardId: string) => {
+    move.reset()
+    action.reset()
+    lane.reset()
+    setOpened(cardId)
+  }
+  const openedCard = opened === undefined ? undefined : data?.cards.find((c) => c.id === opened)
+  const openedWorkspace = everything.find((w) => w.id === openedCard?.linkedWorkspaceId)
 
   return (
     <div data-testid="extension-board" className="flex min-h-0 flex-1 flex-col">
@@ -446,6 +482,31 @@ export function ExtensionBoard({
           Refresh
         </button>
       </div>
+      {data && openedCard && (
+        <CardDetails
+          key={openedCard.id}
+          board={data}
+          card={openedCard}
+          details={details.data}
+          loading={details.isFetching}
+          error={details.error ?? move.error ?? action.error}
+          workspace={openedWorkspace}
+          moving={move.isPending && move.variables.cardId === openedCard.id}
+          running={
+            action.isPending && action.variables.cardId === openedCard.id
+              ? action.variables.actionId
+              : undefined
+          }
+          onMove={(columnId) => moveTo(openedCard.id, columnId)}
+          onAction={(actionId) => run(openedCard.id, actionId)}
+          onOpenWorkspace={() => {
+            if (!openedWorkspace) return
+            setOpened(undefined)
+            select({ kind: 'workspace', id: openedWorkspace.id })
+          }}
+          onClose={() => setOpened(undefined)}
+        />
+      )}
       {!data && board.isPending && <p className="m-auto text-sm text-fg-muted">Loading…</p>}
       {data && data.columns.length === 0 && (
         <p className="m-auto text-sm text-fg-muted">This board has no columns.</p>
