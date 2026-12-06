@@ -17,7 +17,14 @@ const violations: string[] = []
 
 beforeAll(async () => {
   npm = await createFakeRegistry()
-  npm.publish(themePackage('midnight', '1.0.0', { label: 'Midnight', bg: '#102030' }))
+  const midnight = themePackage('midnight', '1.0.0', { label: 'Midnight', bg: '#102030' })
+  const picture = readFileSync(
+    join(import.meta.dirname, '../../../themes/dracula/docs/images/default.png'),
+  )
+  npm.publish({
+    ...midnight,
+    files: { ...midnight.files, 'docs/images/default.png': picture },
+  })
   npm.publish({ ...themePackage('trojan', '1.0.0', { label: 'Trojan' }), tamper: true })
   app = await launchApp()
   page = app.page
@@ -26,7 +33,7 @@ beforeAll(async () => {
   })
   await page.waitForSelector('nav[aria-label="Repositories"]')
   await app.clickMenuItem('open-settings')
-  await page.getByRole('button', { name: 'Plugins' }).click()
+  await openSettingsPage('Plugin options')
 }, 40_000)
 
 afterAll(async () => {
@@ -41,10 +48,13 @@ const shot = (name: string) =>
     ? page.screenshot({ path: join(process.env.BATON_SCREENSHOTS, `${name}.png`) })
     : undefined
 
-const settings = () => page.getByRole('region', { name: 'Plugins' })
+const settings = () =>
+  page.getByRole('region', { name: /^(Find plugins|Installed plugins|Plugin options)$/ })
 const dialog = () => page.getByRole('dialog')
 const installed = (name: string) =>
   page.getByRole('region', { name: 'Installed' }).locator(`[data-plugin="${name}"]`)
+const shown = (name: string) =>
+  page.getByRole('list', { name: 'Gallery' }).locator(`[data-plugin="${name}"]`)
 const found = (name: string) =>
   page.getByRole('list', { name: 'Search results' }).locator(`[data-plugin="${name}"]`)
 const lockfile = () =>
@@ -64,6 +74,11 @@ describe('plugins from npm, end to end in the packaged app', () => {
       .toBe(true)
     expect(npm.requests).toEqual([])
 
+    await app.clickMenuItem('find-plugins')
+    await shown('midnight').locator('img').waitFor()
+    expect(await shown('midnight').textContent()).toContain('1.0.0')
+    expect(await shown('midnight').textContent()).toContain('Midnight, a theme')
+    await shot('plugins-gallery')
     await settings().getByRole('button', { name: 'Search' }).click()
     await found('midnight').waitFor()
     expect(await found('midnight').textContent()).toContain('1,234 downloads a week')
@@ -82,16 +97,20 @@ describe('plugins from npm, end to end in the packaged app', () => {
     await shot('plugins-no-provenance')
     expect(existsSync(join(app.userData, 'plugins/midnight'))).toBe(false)
     await dialog().getByRole('button', { name: 'Install' }).click()
+    await expect.poll(() => dialog().count()).toBe(0)
+    const action = found('midnight').getByRole('button', { name: 'Installed' })
+    await expect.poll(() => action.isDisabled()).toBe(true)
+    await openSettingsPage('Installed plugins')
     await installed('midnight').waitFor()
     expect(await installed('midnight').textContent()).toContain('No provenance')
     expect(lockfile().plugins).toMatchObject([
       { name: 'midnight', version: '1.0.0', provenance: null, enabled: true },
     ])
-    const action = found('midnight').getByRole('button', { name: 'Installed' })
-    await expect.poll(() => action.isDisabled()).toBe(true)
   })
 
   it('rejects a tampered download', async () => {
+    await openSettingsPage('Find plugins')
+    await settings().getByRole('button', { name: 'Search' }).click()
     await found('trojan').getByRole('button', { name: 'Install' }).click()
     await expect.poll(() => settings().getByRole('alert').textContent()).toContain('tampered with')
     expect(await dialog().count()).toBe(0)
@@ -128,7 +147,7 @@ describe('plugins from npm, end to end in the packaged app', () => {
     await expect.poll(background).toBe('rgb(16, 32, 48)')
 
     npm.publish(themePackage('midnight', '1.1.0', { label: 'Midnight', bg: '#203040' }))
-    await openSettingsPage('Plugins')
+    await openSettingsPage('Installed plugins')
     await settings().getByRole('button', { name: 'Check for updates' }).click()
     await page.getByText('Updated midnight to 1.1.0.').waitFor()
     await expect.poll(() => installed('midnight').textContent()).toContain('1.1.0')
@@ -155,10 +174,12 @@ describe('plugins from npm, end to end in the packaged app', () => {
   })
 
   it('refuses packages without provenance when told to', async () => {
+    await openSettingsPage('Plugin options')
     await settings().getByRole('checkbox', { name: 'Require provenance' }).click()
     await expect
       .poll(() => settings().getByRole('checkbox', { name: 'Require provenance' }).isChecked())
       .toBe(true)
+    await openSettingsPage('Find plugins')
     const name = settings().getByRole('textbox', { name: 'Package name' })
     await name.fill('midnight@2.0.0')
     await name.press('Enter')
@@ -168,6 +189,7 @@ describe('plugins from npm, end to end in the packaged app', () => {
   })
 
   it('removes a theme, and the app goes back to its own', async () => {
+    await openSettingsPage('Installed plugins')
     await installed('midnight').getByRole('button', { name: 'Remove' }).click()
     await dialog().getByRole('button', { name: 'Remove' }).click()
     await expect.poll(() => installed('midnight').count()).toBe(0)

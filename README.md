@@ -42,7 +42,7 @@ checks them against a SHA-256 and keeps them under `resources/`.
 
 ## Plugins
 
-Themes and extensions are npm packages people install from **Settings → Plugins**. To make one,
+Themes and extensions are npm packages people install from **Settings → Find plugins**. To make one,
 read [`docs/writing-plugins.md`](docs/writing-plugins.md).
 
 ## Releasing

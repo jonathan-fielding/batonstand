@@ -2,7 +2,7 @@ import {
   type BackendStatus,
   createClient,
   type DesktopApi,
-  type MenuCommand,
+  type MenuAction,
   type PreviewEvent,
   type PreviewRequest,
   type UpdateStatus,
@@ -97,7 +97,7 @@ const api: DesktopApi = {
     }
   },
   onMenuCommand: (listener) => {
-    const handler = (_event: IpcRendererEvent, command: MenuCommand) => listener(command)
+    const handler = (_event: IpcRendererEvent, command: MenuAction) => listener(command)
     ipcRenderer.on(IpcChannel.menuCommand, handler)
     return () => {
       ipcRenderer.removeListener(IpcChannel.menuCommand, handler)

@@ -33,7 +33,12 @@ no more: an older app leaves it unasked, and clicking a card opens its link.
 ```
 
 - Ship the package bundled: `dependencies` are refused. While developing, load its folder with
-  **Settings → Plugins → Load from folder**, and press **Reload** after a change.
+  **Settings → Find plugins → Load from folder**, and press **Reload** after a change.
+- `contributes.settings` declares options of the extension's own, by key: a `type` (`string`,
+  `number` or `boolean`) and, optionally, a `title`, `description` and `default`. The user
+  changes them with **Options** on its row in **Settings → Installed plugins**. Read them with
+  `ctx.settings.get(key)`. They're kept across updates, and deleted when the extension is
+  removed. They aren't encrypted: keep passwords and tokens in `ctx.secrets`.
 - A dialog field's `type` is `text`, `password`, `multiline` or `select`.
 - The extension starts when one of its commands is run or its pages opened, or with the app if it
   lists `onStartup`.

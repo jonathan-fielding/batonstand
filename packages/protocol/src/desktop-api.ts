@@ -3,7 +3,7 @@ import type { BackendStatus } from './backend-lifecycle.ts'
 import type { PreviewReply, PreviewRequest } from './browser-tools.ts'
 import type { ProtocolClient } from './client.ts'
 import type { PreviewEvent } from './preview.ts'
-import type { MenuCommand, ShortcutOverrides } from './shortcuts.ts'
+import type { MenuAction, ShortcutOverrides } from './shortcuts.ts'
 import type { WindowAppearance } from './themes.ts'
 import type { UpdatePreferences, UpdateStatus } from './updates.ts'
 
@@ -74,5 +74,5 @@ export interface DesktopApi {
   /** Calls `listener` when a notification is clicked. Returns an unsubscribe function. */
   onOpenWorkspace(listener: (workspaceId: string, sessionId: string) => void): () => void
   /** Calls `listener` when a menu item for this window is chosen. Returns an unsubscribe function. */
-  onMenuCommand(listener: (command: MenuCommand) => void): () => void
+  onMenuCommand(listener: (command: MenuAction) => void): () => void
 }

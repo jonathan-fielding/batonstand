@@ -151,9 +151,9 @@ beforeAll(async () => {
   await app.clickMenuItem('open-settings')
   await page
     .getByRole('navigation', { name: 'Settings' })
-    .getByRole('button', { name: 'Plugins' })
+    .getByRole('button', { name: 'Plugin options' })
     .click()
-  const settings = page.getByRole('region', { name: 'Plugins' })
+  const settings = page.getByRole('region', { name: 'Plugin options' })
   await settings.getByRole('textbox', { name: 'Registry address' }).fill(npm.url)
   await settings.getByRole('button', { name: 'Save' }).click()
   await settings.locator('button:disabled', { hasText: 'Save' }).waitFor()
@@ -193,10 +193,12 @@ const workspaces = () =>
 
 describe('an extension’s board in the packaged app', () => {
   it('says what the extension asks to do', async () => {
-    const settings = page.getByRole('region', { name: 'Plugins' })
+    let settings = page.getByRole('region', { name: 'Plugin options' })
     expect(
       await settings.getByRole('checkbox', { name: 'Plan first for extensions' }).isChecked(),
     ).toBe(true)
+    await app.clickMenuItem('find-plugins')
+    settings = page.getByRole('region', { name: 'Find plugins' })
     const field = settings.getByRole('textbox', { name: 'Package name' })
     await field.fill(NAME)
     await field.press('Enter')

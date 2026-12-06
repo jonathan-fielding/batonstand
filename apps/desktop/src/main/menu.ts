@@ -1,7 +1,12 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { exportFileName, exportLogs } from '@batonstand/logger'
-import { type MenuCommand, type ShortcutOverrides, shortcutFor } from '@batonstand/protocol'
+import {
+  type MenuAction,
+  type MenuCommand,
+  type ShortcutOverrides,
+  shortcutFor,
+} from '@batonstand/protocol'
 import { app, BrowserWindow, dialog, Menu, type MenuItemConstructorOptions, shell } from 'electron'
 import { IpcChannel } from '../shared/ipc-channels.ts'
 
@@ -49,7 +54,7 @@ async function exportLogsInteractively(logsDir: string): Promise<void> {
 }
 
 /** Sends a menu command to the focused window, or the only one when none has focus (tests). */
-function sendToWindow(command: MenuCommand): void {
+function sendToWindow(command: MenuAction): void {
   const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
   window?.webContents.send(IpcChannel.menuCommand, command)
 }
@@ -174,6 +179,17 @@ function menus(
         item('stop-chat', 'Stop Claude'),
         separator,
         item('fork-chat', 'Fork Chat to New Tab'),
+      ],
+    },
+    {
+      label: 'Plugins',
+      submenu: [
+        { id: 'find-plugins', label: 'Find Plugins…', click: () => sendToWindow('find-plugins') },
+        {
+          id: 'update-plugins',
+          label: 'Update Plugins…',
+          click: () => sendToWindow('update-plugins'),
+        },
       ],
     },
     { role: 'windowMenu' },

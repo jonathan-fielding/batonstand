@@ -59,11 +59,13 @@ import {
   GitPullRequest,
   Keyboard,
   MessageSquare,
+  PackageSearch,
   Palette,
   Plug,
   Puzzle,
   RefreshCw,
   Search,
+  Settings2,
   Shapes,
   SlidersHorizontal,
 } from 'lucide-react'
@@ -73,7 +75,7 @@ import { useArtifactsEnabled } from './artifacts.ts'
 import { EnvironmentEditor } from './EnvironmentEditor.tsx'
 import { useGitHubAccess, useGitHubActions, useGitHubStatus } from './github.ts'
 import { McpSettingsPage } from './McpSettings.tsx'
-import { PluginsPage } from './PluginsSettings.tsx'
+import { FindPluginsPage, InstalledPluginsPage, PluginOptionsPage } from './PluginsSettings.tsx'
 import { useRepos } from './repositories.ts'
 import { ShortcutsPage } from './ShortcutsPage.tsx'
 import { useSelection } from './selection.ts'
@@ -111,13 +113,6 @@ const GROUPS = [
         keywords: 'theme light dark system colours colors catppuccin gruvbox nord tokyo night',
       },
       {
-        id: 'plugins',
-        icon: Puzzle,
-        title: 'Plugins',
-        description: 'Themes and extensions from npm. A package is checked before it’s installed.',
-        keywords: 'themes extensions npm install packages registry mirror provenance updates',
-      },
-      {
         id: 'git',
         icon: GitBranch,
         title: 'Git',
@@ -137,6 +132,32 @@ const GROUPS = [
         title: 'Updates',
         description: 'New versions of Batonstand, from its releases on GitHub.',
         keywords: 'update upgrade version release beta channel download check skip',
+      },
+    ],
+  },
+  {
+    title: 'Plugins',
+    pages: [
+      {
+        id: 'plugins-find',
+        icon: PackageSearch,
+        title: 'Find plugins',
+        description: 'Themes and extensions from npm. A package is checked before it’s installed.',
+        keywords: 'plugins themes extensions npm install packages gallery search browse folder',
+      },
+      {
+        id: 'plugins-installed',
+        icon: Puzzle,
+        title: 'Installed plugins',
+        description: 'What you’ve installed, its settings and its updates.',
+        keywords: 'plugins themes extensions updates upgrade remove disable permissions settings',
+      },
+      {
+        id: 'plugins-options',
+        icon: Settings2,
+        title: 'Plugin options',
+        description: 'How plugins are installed and run.',
+        keywords: 'extensions disable plan registry mirror provenance npm',
       },
     ],
   },
@@ -1303,7 +1324,9 @@ export function SettingsView({ page }: { page: PageId }) {
           {page === 'chat' && <ChatPage />}
           {page === 'notifications' && <NotificationsPage />}
           {page === 'appearance' && <AppearancePage />}
-          {page === 'plugins' && <PluginsPage />}
+          {page === 'plugins-find' && <FindPluginsPage />}
+          {page === 'plugins-installed' && <InstalledPluginsPage />}
+          {page === 'plugins-options' && <PluginOptionsPage />}
           {page === 'git' && <GitPage />}
           {page === 'github' && <GitHubPage />}
           {page === 'shortcuts' && <ShortcutsPage />}

@@ -151,7 +151,7 @@ export async function createFakeRegistry() {
       const { name, version } = release.manifest
       const files = Object.entries(release.files ?? {}).map(([path, value]) => ({
         path: `package/${path}`,
-        data: typeof value === 'string' ? value : JSON.stringify(value),
+        data: typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value),
       }))
       add(name, version, {
         ...release,

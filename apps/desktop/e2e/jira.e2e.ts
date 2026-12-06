@@ -100,9 +100,9 @@ const openSettings = async () => {
   await app.clickMenuItem('open-settings')
   await page
     .getByRole('navigation', { name: 'Settings' })
-    .getByRole('button', { name: 'Plugins' })
+    .getByRole('button', { name: 'Installed plugins' })
     .click()
-  return page.getByRole('region', { name: 'Plugins' })
+  return page.getByRole('region', { name: 'Installed plugins' })
 }
 const comments = () =>
   jira.requests.filter((r) => r.method === 'POST' && r.path.endsWith('/comment'))
@@ -172,9 +172,10 @@ function toolTurn(turnId: string) {
 
 describe('the Jira extension in the packaged app', () => {
   it('installs from its folder, saying what it asks to do', async () => {
-    const settings = await openSettings()
+    await app.clickMenuItem('find-plugins')
+    const find = page.getByRole('region', { name: 'Find plugins' })
     await app.setPickedFolder(plugin)
-    await settings.getByRole('button', { name: 'Load from folder…' }).click()
+    await find.getByRole('button', { name: 'Load from folder…' }).click()
     const dialog = page.getByRole('dialog')
     await dialog.waitFor({ timeout: 15_000 })
     expect(await dialog.textContent()).toContain(`From the folder ${plugin}`)
@@ -187,6 +188,7 @@ describe('the Jira extension in the packaged app', () => {
     expect(asked).toContain('Ask Claude questions of its own, using your Claude account')
     await shot('jira-install')
     await dialog.getByRole('button', { name: 'Install' }).click()
+    const settings = await openSettings()
     const installed = settings.locator(`[data-plugin="${NAME}"]`)
     await installed.getByRole('button', { name: 'Reload' }).waitFor()
     expect(await installed.textContent()).toContain(`From the folder ${plugin}`)

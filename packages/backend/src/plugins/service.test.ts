@@ -499,3 +499,47 @@ describe('updating', () => {
     expect((await plugins.list()).checkedAt).toBe(time)
   })
 })
+
+describe('pictures', () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
+  const publish = (name: string, picture?: Buffer | string) => {
+    const theme = themePackage(name, '1.0.0')
+    npm.publish({
+      ...theme,
+      files: { ...theme.files, ...(picture ? { 'docs/images/default.png': picture } : {}) },
+    })
+  }
+
+  it('reads a package’s picture, installing nothing, and asks only once', async () => {
+    publish('midnight', png)
+    const plugins = service()
+    const shown = { image: `data:image/png;base64,${png.toString('base64')}` }
+    expect(await plugins.image('midnight', '1.0.0')).toEqual(shown)
+    const asked = npm.requests.length
+    expect(await service().image('midnight', '1.0.0')).toEqual(shown)
+    expect(npm.requests).toHaveLength(asked)
+    expect((await plugins.list()).plugins).toEqual([])
+  })
+
+  it('has none for a package without one, or whose file isn’t a PNG', async () => {
+    publish('plain')
+    publish('odd', '<svg/>')
+    expect(await service().image('plain', '1.0.0')).toEqual({ image: null })
+    expect(await service().image('odd', '1.0.0')).toEqual({ image: null })
+  })
+
+  it('shows nothing from a tampered download', async () => {
+    npm.publish({ ...themePackage('trojan', '1.0.0'), tamper: true })
+    await expect(service().image('trojan', '1.0.0')).rejects.toMatchObject({
+      code: 'plugin_refused',
+    })
+  })
+
+  it('fetches many, a few at a time', async () => {
+    const names = Array.from({ length: 11 }, (_, n) => `theme-${n}`)
+    for (const name of names) publish(name, png)
+    const plugins = service()
+    const found = await Promise.all(names.map((name) => plugins.image(name, '1.0.0')))
+    expect(found.every(({ image }) => image !== null)).toBe(true)
+  })
+})

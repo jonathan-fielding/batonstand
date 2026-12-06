@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, posix } from 'node:path'
 import {
   describePermission,
@@ -38,6 +38,12 @@ const CHECK_EVERY_MS = 24 * 60 * 60 * 1000
 const THIS_MAC = 'this Mac'
 /** Downloads kept waiting for an answer. */
 const MAX_PENDING = 5
+/** The picture a package shows of itself. */
+const IMAGE_PATH = 'docs/images/default.png'
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+/** Packages downloaded for their pictures at once. */
+const IMAGES_AT_ONCE = 4
 
 export interface PluginServiceOptions {
   /** `<data>/plugins`. */
@@ -229,6 +235,58 @@ export function createPluginService(options: PluginServiceOptions) {
     return doc
   }
 
+  /** A version's download, once it matches the registry's checksum. */
+  async function download(doc: VersionDoc) {
+    const integrity = doc.dist.integrity?.split(/\s+/).find((one) => one.startsWith('sha512-'))
+    if (!integrity) throw refused('The registry has no SHA-512 checksum for it.')
+    const tarball = await registry.tarball(doc.dist.tarball)
+    const digest = createHash('sha512').update(tarball).digest()
+    if (integrity !== `sha512-${digest.toString('base64')}`) {
+      throw refused(
+        'The download doesn’t match the registry’s checksum: it was damaged or tampered with.',
+      )
+    }
+    return { integrity, tarball, digest }
+  }
+
+  let fetching = 0
+  const waiting: (() => void)[] = []
+  const inTurn = async <T>(work: () => Promise<T>): Promise<T> => {
+    if (fetching >= IMAGES_AT_ONCE) await new Promise<void>((next) => waiting.push(next))
+    else fetching++
+    try {
+      return await work()
+    } finally {
+      const next = waiting.shift()
+      if (next) next()
+      else fetching--
+    }
+  }
+
+  /**
+   * A version's picture, kept once fetched: a published version never changes. An empty file
+   * says it has none.
+   */
+  async function image(name: string, version: string): Promise<{ image: string | null }> {
+    const key = createHash('sha256').update(`${options.registry()}\n${name}@${version}`)
+    const file = join(dir, '.images', `${key.digest('hex')}.png`)
+    let data = await readFile(file).catch(() => undefined)
+    data ??= await inTurn(async () => {
+      const doc = await registry.version(name, version)
+      if (!doc) return Buffer.alloc(0)
+      const { tarball } = await download(doc)
+      const found = readTarball(tarball).find((one) => one.path === IMAGE_PATH)?.data
+      const usable =
+        found && found.length <= MAX_IMAGE_BYTES && found.subarray(0, PNG.length).equals(PNG)
+      // A copy, so the rest of the unpacked package can be let go.
+      const kept = Buffer.from(usable ? found : [])
+      await mkdir(dirname(file), { recursive: true })
+      await writeFile(file, kept)
+      return kept
+    })
+    return { image: data.length > 0 ? `data:image/png;base64,${data.toString('base64')}` : null }
+  }
+
   /** Refuses a name that belongs to something else. */
   async function free(name: string): Promise<void> {
     // A package's folder takes its name, beside the lockfile.
@@ -291,15 +349,7 @@ export function createPluginService(options: PluginServiceOptions) {
     const wrong = unfit(doc)
     if (wrong) throw refused(wrong)
 
-    const integrity = doc.dist.integrity?.split(/\s+/).find((one) => one.startsWith('sha512-'))
-    if (!integrity) throw refused('The registry has no SHA-512 checksum for it.')
-    const tarball = await registry.tarball(doc.dist.tarball)
-    const digest = createHash('sha512').update(tarball).digest()
-    if (integrity !== `sha512-${digest.toString('base64')}`) {
-      throw refused(
-        'The download doesn’t match the registry’s checksum: it was damaged or tampered with.',
-      )
-    }
+    const { integrity, tarball, digest } = await download(doc)
 
     let provenance: Provenance | null = null
     const attested = doc.dist.attestations
@@ -587,6 +637,7 @@ export function createPluginService(options: PluginServiceOptions) {
       )
       return { results: listings.flat() }
     },
+    image,
     prepare: async (name: string, version?: string) => preview(await fetchCandidate(name, version)),
     prepareFolder: async (path: string) => preview(await folderCandidate(path)),
     confirm: (token: string) =>

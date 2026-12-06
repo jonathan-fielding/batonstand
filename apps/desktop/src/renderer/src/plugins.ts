@@ -1,6 +1,12 @@
-import { type PluginPreview, type ProtocolError, unwrap } from '@batonstand/protocol'
+import {
+  NPM_REGISTRY_SETTING,
+  type PluginPreview,
+  type ProtocolError,
+  unwrap,
+} from '@batonstand/protocol'
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { useSetting } from './settings.ts'
 
 const installedKey = ['plugins'] as const
 
@@ -22,6 +28,28 @@ export function usePluginSearch() {
   return useMutation({
     mutationFn: async (query: string) =>
       unwrap(await window.api.invoke('plugins.search', { query })).results,
+  })
+}
+
+/** Every plugin the registry lists, asked for when the gallery is opened. */
+export function usePluginGallery() {
+  const registry = useSetting(NPM_REGISTRY_SETTING)
+  return useQuery({
+    queryKey: ['plugin-gallery', registry.data],
+    queryFn: async () => unwrap(await window.api.invoke('plugins.search', { query: '' })).results,
+    enabled: !registry.isPending,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  })
+}
+
+export function usePluginImage(name: string, version: string) {
+  const registry = useSetting(NPM_REGISTRY_SETTING)
+  return useQuery({
+    queryKey: ['plugin-image', registry.data, name, version],
+    queryFn: async () => unwrap(await window.api.invoke('plugins.image', { name, version })).image,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
   })
 }
 

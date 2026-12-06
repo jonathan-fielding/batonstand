@@ -431,7 +431,7 @@ export function createExtensionManager(options: ExtensionManagerOptions) {
     if (extension.status === 'failed' || !extension.manifest) {
       throw new ProtocolError(
         'extension_failed',
-        `${extension.name} isn’t working. ${extension.error ?? ''} Restart it in Settings → Plugins.`,
+        `${extension.name} isn’t working. ${extension.error ?? ''} Restart it in Settings → Installed plugins.`,
       )
     }
     if (extension.running && extension.status === 'running') return extension.running

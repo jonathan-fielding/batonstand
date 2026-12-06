@@ -7,7 +7,7 @@ project's board in the app, and issues for Claude to work on.
 
 ## Set up
 
-1. In Batonstand, open **Settings → Plugins**, enter `@batonstand/github-projects` and install
+1. In Batonstand, open **Settings → Find plugins**, enter `@batonstand/github-projects` and install
    it. Until it's published, build it (`pnpm --filter @batonstand/github-projects build`) and use
    **Load from folder** on this folder.
 2. Sign Batonstand in to GitHub under **Settings → GitHub**, if it isn't already. With the
@@ -96,7 +96,7 @@ which makes a classic token with the scopes it needs ticked. A token is either:
 
 Turn GitHub Projects off for one repository in the repository's settings, under **Extensions**.
 
-Under **Settings → Plugins** you can turn off moving items or commenting.
+Under **Settings → Installed plugins → Options** you can turn off moving items or commenting.
 
 ## What leaves your Mac
 

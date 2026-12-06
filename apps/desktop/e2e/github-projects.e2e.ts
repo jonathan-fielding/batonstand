@@ -125,8 +125,8 @@ describe('the GitHub Projects extension in the packaged app', () => {
       .poll(() => page.getByTestId('github-account').textContent(), { timeout: 10_000 })
       .toBe('Signed in as @sam.')
 
-    await settingsPage('Plugins')
-    const settings = page.getByRole('region', { name: 'Plugins' })
+    await settingsPage('Find plugins')
+    const settings = page.getByRole('region', { name: 'Find plugins' })
     await app.setPickedFolder(plugin)
     await settings.getByRole('button', { name: 'Load from folder…' }).click()
     const dialog = page.getByRole('dialog')
@@ -138,7 +138,9 @@ describe('the GitHub Projects extension in the packaged app', () => {
     expect(asked).toContain('Connect to https://api.github.com')
     await shot('github-projects-install')
     await dialog.getByRole('button', { name: 'Install' }).click()
-    await settings
+    await app.clickMenuItem('update-plugins')
+    await page
+      .getByRole('region', { name: 'Installed plugins' })
       .locator(`[data-plugin="${NAME}"]`)
       .getByRole('button', { name: 'Reload' })
       .waitFor()
