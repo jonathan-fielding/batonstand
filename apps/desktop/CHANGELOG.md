@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.14.0
+
+### Minor Changes
+
+- [#84](https://github.com/jonathan-fielding/batonstand/pull/84) [`2067492`](https://github.com/jonathan-fielding/batonstand/commit/2067492e993a8519b89decc6e05341504d9674b8) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Clicking a card on a plugin's board shows what it holds in a large window, with a menu to change its column and buttons for the board's actions, such as Assign to Claude. Jira tickets and GitHub Projects issues are read there without going to Jira or GitHub. Board providers give it with the new `getCardDetails`; the plugin API is now 1.5.0.
+
+### Patch Changes
+
+- [#85](https://github.com/jonathan-fielding/batonstand/pull/85) [`fa63888`](https://github.com/jonathan-fielding/batonstand/commit/fa63888cec073800fbe12c5da24adb61d233d282) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Opening a picture from the file tree now shows the picture instead of saying it isn't text.
+
+- [#83](https://github.com/jonathan-fielding/batonstand/pull/83) [`4eb80ec`](https://github.com/jonathan-fielding/batonstand/commit/4eb80eceb7ded394b45cc7ca5a6a8b860f071cc5) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - GitHub Projects no longer says Batonstand isn't signed in to GitHub when it is: asking for the app's sign-in now checks it with GitHub first, rather than reading a status nothing had checked yet. Its sign-in dialog also explains which projects each kind of sign-in sees.
+
+- [#87](https://github.com/jonathan-fielding/batonstand/pull/87) [`7c27093`](https://github.com/jonathan-fielding/batonstand/commit/7c270936753b6e9aad0debb006c6809d5ef663e0) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Make the sidebar cheaper to refresh when chats change status.
+
 ## 0.13.0
 
 ### Minor Changes
