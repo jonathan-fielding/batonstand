@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.12.0
+
+### Minor Changes
+
+- [#66](https://github.com/jonathan-fielding/batonstand/pull/66) [`a81c047`](https://github.com/jonathan-fielding/batonstand/commit/a81c0472b9281bd519ee3f0b021c0b38658247a7) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - New chats and workspaces start with the model and effort set in Settings → Chat, which can be left to Claude Code's default. Before, they took whatever was last picked in any chat. A chat now also keeps showing its model after its first message, and "Default" names the model your Claude Code settings choose.
+
+- [#67](https://github.com/jonathan-fielding/batonstand/pull/67) [`5bc23f9`](https://github.com/jonathan-fielding/batonstand/commit/5bc23f9143180467587ec07aade5c93c90a4eb99) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Plugins can now count how you use Batonstand, if they ask to: chats, messages, turns, tools, approvals, errors and parts of the app used, as counts and timings with none of your messages, code or file names. Each MCP server has a "Usage logging" setting, and plugins can declare database tables of their own. The new official plugin `@batonstand/analytics` shows your usage on a page, and keeps it on your Mac.
+
+### Patch Changes
+
+- [#65](https://github.com/jonathan-fielding/batonstand/pull/65) [`9c169b6`](https://github.com/jonathan-fielding/batonstand/commit/9c169b64f08a07b4c768d3d811a03b84f7be4ebc) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - When Claude Code can’t sign in, say so plainly and offer to sign in, use an API key or try again from the chat. Queued messages are held until a turn gets through.
+
+- [#69](https://github.com/jonathan-fielding/batonstand/pull/69) [`e154877`](https://github.com/jonathan-fielding/batonstand/commit/e1548775d9ca302aa41cbefa0a3e5b56b5186805) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Long chats are quicker to send to and finish turns in, as the backend reads less of their history each time. When the app quits, Claude Code is always stopped and the database closed, even if an earlier step fails, and one stray error no longer restarts the backend in the middle of a turn.
+
 ## 0.11.0
 
 ### Minor Changes
