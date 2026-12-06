@@ -43,9 +43,10 @@ const TOKEN_HELP = `Make a classic token at ${NEW_TOKEN_URL} — that page has t
 
 A fine-grained token works for an organisation's projects, given Projects (read and write) for the organisation, and Issues (read and write) and Pull requests (read) for its repositories, but may not reach your own.`
 
-const SIGNED_OUT = `Batonstand isn’t signed in to GitHub. Sign in under Settings → GitHub, with the GitHub CLI or a token, and GitHub Projects uses that sign-in too: leave this empty and press Connect.
+/** Batonstand has no GitHub sign-in to lend: signed out, needing to sign in again, or offline. */
+const SIGNED_OUT = `GitHub Projects can use Batonstand’s GitHub sign-in, from Settings → GitHub, to access your organisations’ projects.
 
-Or give GitHub Projects a token of its own. ${TOKEN_HELP}`
+To give it access to your personal projects, though, you’ll need to set up a token just for GitHub Projects. ${TOKEN_HELP}`
 
 /** `https://github.com/orgs/acme/projects/5`, or `/users/sam/projects/2`. */
 const PROJECT_ADDRESS =
@@ -152,7 +153,7 @@ export function createConnection(ctx: ExtensionContext) {
         return true
       }
       problem =
-        'Batonstand still isn’t signed in to GitHub. Sign in under Settings → GitHub, or give a token.'
+        'Batonstand isn’t signed in to GitHub yet. Sign in under Settings → GitHub, or give a token.'
     }
   }
 

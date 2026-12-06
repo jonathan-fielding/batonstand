@@ -228,7 +228,12 @@ const ALL = [
 ]
 
 /** The app's GitHub sign-in, as the tests set it, and what GitHub was sent. */
-const gitHub = { token: 'gho_app' as string | undefined, unauthorized: 0 }
+/** The app's sign-in; like the app's, its status says "signed out" until GitHub's been asked. */
+const gitHub = { token: 'gho_app' as string | undefined, unauthorized: 0, checked: false }
+const gitHubStatus = () =>
+  gitHub.checked && gitHub.token
+    ? { state: 'connected', source: 'app' as const, login: 'sam' }
+    : { state: 'signed_out', source: 'app' as const }
 const toGitHub: { url: string; authorization: string | null; body: unknown }[] = []
 const gitHubFetch = (async (url: string, init: RequestInit) => {
   const headers = new Headers(init.headers)
@@ -341,10 +346,11 @@ beforeAll(async () => {
     fetch: gitHubFetch,
     github: {
       token: async () => gitHub.token,
-      status: () =>
-        gitHub.token
-          ? { state: 'connected', source: 'app', login: 'sam' }
-          : { state: 'signed_out', source: 'app' },
+      status: gitHubStatus,
+      check: async () => {
+        gitHub.checked = true
+        return gitHubStatus()
+      },
       reportUnauthorized: () => {
         gitHub.unauthorized += 1
       },
@@ -401,6 +407,8 @@ describe('asking GitHub', () => {
   const query = 'query Me { viewer { login } }'
 
   it('signs in as the app does, for an extension that was allowed to, and no other', async () => {
+    // Nothing's asked GitHub yet: asking who's signed in does.
+    expect(gitHub.checked).toBe(false)
     expect((await probe('tracker')('githubUser')).value).toEqual({ login: 'sam', source: 'app' })
     expect((await probe('tracker')('graphql', query, { a: 1 })).value).toEqual({
       data: { viewer: { login: 'sam' } },

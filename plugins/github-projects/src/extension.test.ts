@@ -268,7 +268,7 @@ describe('the GitHub Projects extension', () => {
     expect(await board.getColumns()).toHaveLength(5)
   })
 
-  it('without Batonstand signed in, asks it to be, or for a token, and shows the board', async () => {
+  it('without Batonstand’s sign-in to use, asks for it, or for a token, and shows the board', async () => {
     appSignedIn = false
     answers.push(
       { token: ' ' },
@@ -280,8 +280,8 @@ describe('the GitHub Projects extension', () => {
     )
     await run('github.connect')
     expect(dialogs.map((dialog) => dialog.message)).toEqual([
-      expect.stringContaining('Sign in under Settings → GitHub'),
-      expect.stringContaining('still isn’t signed in'),
+      expect.stringContaining('to access your organisations’ projects'),
+      expect.stringContaining('isn’t signed in to GitHub yet'),
       expect.stringContaining('didn’t accept the token'),
       expect.stringContaining('Projects you add'),
     ])

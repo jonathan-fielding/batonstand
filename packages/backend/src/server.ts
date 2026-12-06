@@ -239,6 +239,7 @@ export function startBackend(transport: Transport, options: StartBackendOptions)
       github: {
         token: () => github.token(),
         status: () => github.status(),
+        check: () => github.check(),
         reportUnauthorized: () => github.reportUnauthorized(),
         api: options.githubUrls?.api,
       },
