@@ -32,6 +32,7 @@ export {
 } from './attachments.ts'
 export {
   ENVIRONMENT_SETTING,
+  type EnvironmentSettingKey,
   EnvironmentVariables,
   MAX_VARIABLE_LENGTH,
   parseEnvironmentVariables,
@@ -188,6 +189,7 @@ export {
   MERGE_METHODS,
   MergeMethod,
   MergeOptions,
+  mergeMethodSetting,
   PullRequest,
   PullRequestCheck,
   PullRequestChoice,
@@ -302,6 +304,16 @@ export {
   type SessionToolName,
   sessionToolInputs,
 } from './session-tools.ts'
+export {
+  readSetting,
+  SETTING_DEFINITIONS,
+  type SettingKey,
+  type SettingKeyOf,
+  type SettingType,
+  SIDEBAR_LAYOUT_SETTING,
+  SidebarLayout,
+  settingDefinition,
+} from './settings.ts'
 export {
   COMMAND_SHORTCUTS,
   FIXED_SHORTCUTS,

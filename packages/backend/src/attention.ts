@@ -1,7 +1,5 @@
 import {
   type ApprovalRequest,
-  CompletionSound,
-  DEFAULT_SOUND,
   type HostCallInput,
   NOTIFICATIONS_SETTING,
   type SessionStatus,
@@ -72,14 +70,14 @@ export function createAttention({
       const workspace = session && db.reads.getWorkspace(session.workspaceId)
       const repo = workspace && db.reads.getRepo(workspace.repoId)
       if (!workspace || !repo) return
-      const sound = CompletionSound.safeParse(db.reads.getSetting(SOUND_SETTING)?.value)
+      const sound = db.reads.getSetting(SOUND_SETTING)
       const input: HostCallInput<'attention.notify'> = {
         workspaceId: workspace.id,
         sessionId: event.sessionId,
         title: `${repo.name} · ${shownName(workspace)}`.slice(0, 200),
         body: describe(event),
-        notification: db.reads.getSetting(NOTIFICATIONS_SETTING)?.value !== false,
-        sound: sound.success ? sound.data : DEFAULT_SOUND,
+        notification: db.reads.getSetting(NOTIFICATIONS_SETTING),
+        sound,
       }
       void host.call('attention.notify', input).catch(failed)
     },

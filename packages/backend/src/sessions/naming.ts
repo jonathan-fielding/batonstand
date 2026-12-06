@@ -110,13 +110,12 @@ export async function nameAfterFirstMessage({
   generate: GenerateText
   log?: Logger
 }): Promise<void> {
-  const setting = db.reads.getSetting(AUTO_RENAME_SETTING)?.value
-  const renameBranch = setting !== false && isPlaceholderBranch(workspace)
+  const renameBranch = db.reads.getSetting(AUTO_RENAME_SETTING) && isPlaceholderBranch(workspace)
   if (!renameBranch && session.title) return
   try {
-    const preferences = db.reads.getSetting(BRANCH_RENAME_PROMPT_SETTING)?.value
+    const preferences = db.reads.getSetting(BRANCH_RENAME_PROMPT_SETTING)
     const answer = await generate({
-      prompt: namingPrompt(message, typeof preferences === 'string' ? preferences : undefined),
+      prompt: namingPrompt(message, preferences),
       systemPrompt: NAMING_SYSTEM_PROMPT,
       cwd: workspace.directoryPath,
     })

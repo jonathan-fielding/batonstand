@@ -9,6 +9,7 @@ import {
   TemplateFile,
 } from '@batonstand/protocol'
 import type { Database } from '../db/index.ts'
+import { settingWrite } from '../db/writes.ts'
 import { BUILT_IN_TEMPLATES } from './built-in.ts'
 
 export interface TemplateContent {
@@ -52,10 +53,7 @@ export function createTemplates(db: Database) {
   const isBuiltIn = (id: string) => builtIn.some((template) => template.id === id)
 
   /** The ids of the templates turned off. */
-  function turnedOff(): string[] {
-    const value = db.reads.getSetting(DISABLED_TEMPLATES_SETTING)?.value
-    return Array.isArray(value) ? value.filter((id) => typeof id === 'string') : []
-  }
+  const turnedOff = () => db.reads.getSetting(DISABLED_TEMPLATES_SETTING)
 
   function get(id: string, version?: number): Template {
     const own = builtIn.find((template) => template.id === id)
@@ -141,10 +139,10 @@ export function createTemplates(db: Database) {
 
   async function setEnabled(id: string, enabled: boolean): Promise<void> {
     const others = turnedOff().filter((off) => off !== id)
-    await db.write('setSetting', {
-      key: DISABLED_TEMPLATES_SETTING,
-      value: enabled ? others : [...others, id],
-    })
+    await db.write(
+      'setSetting',
+      settingWrite(DISABLED_TEMPLATES_SETTING, enabled ? others : [...others, id]),
+    )
   }
 
   return {

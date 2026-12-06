@@ -24,7 +24,7 @@ export function createArchiveOnMerge({
     const workspace = db.reads.getWorkspace(pullRequest.workspaceId)
     const repo = workspace && db.reads.getRepo(workspace.repoId)
     if (!workspace || !repo || workspace.state !== 'ready') return
-    const on = repo.archiveOnMerge ?? db.reads.getSetting(ARCHIVE_ON_MERGE_SETTING)?.value === true
+    const on = repo.archiveOnMerge ?? db.reads.getSetting(ARCHIVE_ON_MERGE_SETTING)
     if (!on) return
     const pr = `PR #${pullRequest.number}`
     const open = db.reads

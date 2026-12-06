@@ -121,8 +121,7 @@ export function ChatView({
   const retry = useRetryAfterSignIn()
   const limitError =
     limitActions.resume.error ?? limitActions.schedule.error ?? limitActions.dismiss.error
-  const followUpSetting = useSetting(FOLLOW_UP_SETTING).data
-  const followUpMode: FollowUpMode = followUpSetting === 'steer' ? 'steer' : 'queue'
+  const followUpMode = useSetting(FOLLOW_UP_SETTING).value
   const ready = workspace.state === 'ready'
   const archived = workspace.state === 'archived'
   // Messages sent while it's set up wait for setup (once there's a chat to queue them in).
@@ -131,7 +130,7 @@ export function ChatView({
   const expandSetting = useSetting(EXPAND_TOOL_CALLS_SETTING).data
   const { mutate: setExpandSetting } = useSetSetting(EXPAND_TOOL_CALLS_SETTING)
   useEffect(() => {
-    if (expandSetting !== undefined) useExpanded.getState().setExpandAll(expandSetting === true)
+    if (expandSetting !== undefined) useExpanded.getState().setExpandAll(expandSetting)
   }, [expandSetting])
   /** Find in chat: which chat it's open on, and how often it's been asked for. */
   const [finding, setFinding] = useState<{ chat: string; asked: number }>()

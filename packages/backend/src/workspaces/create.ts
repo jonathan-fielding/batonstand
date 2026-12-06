@@ -112,7 +112,7 @@ export async function createWorkspace(
 
   const branchPrefix = await validBranchPrefix(
     first.rootPath,
-    db.reads.getSetting(BRANCH_PREFIX_SETTING)?.value,
+    db.reads.getSetting(BRANCH_PREFIX_SETTING),
   )
   const parentDir = join(paths.workspacesDir, repo.name)
   // A branch is taken if any of the repositories has it.
@@ -168,8 +168,8 @@ export async function createWorkspace(
 }
 
 /** A prefix git accepts in a branch name (`alex/` is fine, `bad..name` isn't); else none. */
-export async function validBranchPrefix(root: string, setting: unknown): Promise<string> {
-  if (typeof setting !== 'string' || setting === '') return ''
+export async function validBranchPrefix(root: string, setting: string): Promise<string> {
+  if (setting === '') return ''
   const check = await git(root, ['check-ref-format', '--branch', `${setting}x`])
   return check.ok ? setting : ''
 }

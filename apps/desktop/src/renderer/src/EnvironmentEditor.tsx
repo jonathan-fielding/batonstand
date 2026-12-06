@@ -1,6 +1,6 @@
 import {
+  type EnvironmentSettingKey,
   type EnvironmentVariables,
-  parseEnvironmentVariables,
   problemWithVariableName,
   problemWithVariableValue,
 } from '@batonstand/protocol'
@@ -23,14 +23,14 @@ export function EnvironmentEditor({
   inheritedKey,
   inheritedFrom = 'your Environment settings',
 }: {
-  settingKey: string
-  inheritedKey?: string
+  settingKey: EnvironmentSettingKey
+  inheritedKey?: EnvironmentSettingKey
   inheritedFrom?: string
 }) {
   const stored = useSetting(settingKey)
   const inherited = useSetting(inheritedKey ?? settingKey)
   const set = useSetSetting(settingKey)
-  const variables = parseEnvironmentVariables(stored.data)
+  const variables = stored.value
   const names = Object.keys(variables).sort()
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set())
   const [editing, setEditing] = useState<{ name: string; value: string } | null>(null)
@@ -63,7 +63,7 @@ export function EnvironmentEditor({
       return next
     })
 
-  const theirs = inheritedKey ? parseEnvironmentVariables(inherited.data) : {}
+  const theirs = inheritedKey ? inherited.value : {}
   const passedDown = Object.keys(theirs)
     .filter((one) => !(one in variables))
     .sort()

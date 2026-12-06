@@ -10,6 +10,7 @@ import {
 import type { ArtifactService } from './artifacts/service.ts'
 import type { Changes } from './changes.ts'
 import type { Database } from './db/index.ts'
+import { settingWrite } from './db/writes.ts'
 import { createExtensionApp, type ExtensionApp } from './extensions/app.ts'
 import { offIn, offInWorkspace } from './extensions/enabled.ts'
 import { createAppEvents } from './extensions/events.ts'
@@ -136,10 +137,9 @@ function createPlugins(
   const plugins = createPluginService({
     dir,
     registry: () => {
-      const chosen = db.reads.getSetting(NPM_REGISTRY_SETTING)?.value
-      return typeof chosen === 'string' && chosen.trim() ? chosen.trim() : DEFAULT_NPM_REGISTRY
+      return db.reads.getSetting(NPM_REGISTRY_SETTING).trim() || DEFAULT_NPM_REGISTRY
     },
-    requireProvenance: () => db.reads.getSetting(REQUIRE_PROVENANCE_SETTING)?.value === true,
+    requireProvenance: () => db.reads.getSetting(REQUIRE_PROVENANCE_SETTING),
     reserved: themes.builtInPackages,
     notices,
     onChange,
@@ -163,9 +163,9 @@ export function startBackend(transport: Transport, options: StartBackendOptions)
     options.github ??
     createGitHubAuth({
       secrets,
-      getSetting: (key) => db.reads.getSetting(key)?.value,
+      getSetting: (key) => db.reads.getSetting(key),
       setSetting: async (key, value) => {
-        await db.write('setSetting', { key, value: value as never })
+        await db.write('setSetting', settingWrite(key, value))
       },
       listRepos: () => db.reads.listRepos(),
       ghToken: ghAuthToken,
@@ -211,7 +211,7 @@ export function startBackend(transport: Transport, options: StartBackendOptions)
   if (plugins && options.extensionDataDir !== undefined) {
     extensions = createExtensionManager({
       installed: async () =>
-        options.safeMode || db.reads.getSetting(DISABLE_EXTENSIONS_SETTING)?.value === true
+        options.safeMode || db.reads.getSetting(DISABLE_EXTENSIONS_SETTING)
           ? []
           : plugins.extensions(),
       offIn: (name, repoId) => offIn(db, name, repoId),

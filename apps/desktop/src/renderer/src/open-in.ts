@@ -32,7 +32,7 @@ export function useOpenIn(workspaceId: string) {
     queryKey: ['apps'],
     queryFn: async () => unwrap(await window.api.invoke('apps.list', {})).apps,
   })
-  const chosen = useSetting(OPEN_IN_SETTING).data
+  const chosen = useSetting(OPEN_IN_SETTING).value
   const choose = useSetSetting(OPEN_IN_SETTING)
   const apps = query.data ?? []
   const preferred =

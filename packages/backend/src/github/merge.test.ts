@@ -57,7 +57,7 @@ describe('merge settings', () => {
     const allowed = { ...settings, methods: [...settings.methods] }
     expect(chooseMethod(allowed, 'rebase')).toBe('rebase')
     expect(chooseMethod(allowed, 'merge')).toBe('squash')
-    expect(chooseMethod(allowed, undefined)).toBe('squash')
+    expect(chooseMethod(allowed, null)).toBe('squash')
     expect(chooseMethod({ methods: [], autoMergeAllowed: false }, 'squash')).toBeNull()
   })
 })

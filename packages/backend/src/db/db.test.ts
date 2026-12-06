@@ -67,7 +67,7 @@ describe('migrations', { timeout: 20_000 }, () => {
     await first.close()
 
     const second = await openDatabase({ path, migrationsFolder, workerPath })
-    expect(second.reads.getSetting('theme')).toEqual({ value: 'dark', version: 1 })
+    expect(second.reads.getStoredSetting('theme')).toEqual({ value: 'dark', version: 1 })
     await second.close()
     // Two writer-thread start-ups: slow on a busy CI runner (over 5 s seen).
   }, 20_000)
@@ -254,8 +254,8 @@ describe('database', () => {
   it('bumps a setting’s version on every write', async () => {
     expect(await db.write('setSetting', { key: 'k', value: { a: 1 } })).toEqual({ version: 1 })
     expect(await db.write('setSetting', { key: 'k', value: { a: 2 } })).toEqual({ version: 2 })
-    expect(db.reads.getSetting('k')).toEqual({ value: { a: 2 }, version: 2 })
-    expect(db.reads.getSetting('missing')).toBeUndefined()
+    expect(db.reads.getStoredSetting('k')).toEqual({ value: { a: 2 }, version: 2 })
+    expect(db.reads.getStoredSetting('missing')).toBeUndefined()
   })
 
   it('reports constraint failures with SQLite’s code', async () => {

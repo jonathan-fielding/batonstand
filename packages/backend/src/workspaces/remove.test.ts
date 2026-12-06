@@ -83,7 +83,7 @@ describe('removing a repository', () => {
     expect(db.reads.getWorkspace(open.id)).toBeUndefined()
     expect(db.reads.getWorkspace(gone.id)).toBeUndefined()
     expect(db.reads.getSession(session.id)).toBeUndefined()
-    expect(db.reads.getSetting(repoEnvironmentSetting(repo.id))).toBeUndefined()
+    expect(db.reads.getStoredSetting(repoEnvironmentSetting(repo.id))).toBeUndefined()
     expect(stopped).toContain(open.id)
     expect(existsSync(open.directoryPath)).toBe(false)
     expect(existsSync(join(root, 'file.txt'))).toBe(true)

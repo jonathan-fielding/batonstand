@@ -90,7 +90,7 @@ export function themeFor(themes: readonly Theme[], appearance: Appearance, id: u
   return fits(id) ?? fits(DEFAULT_THEME_IDS[appearance])
 }
 
-const SETTINGS = { light: LIGHT_THEME_SETTING, dark: DARK_THEME_SETTING }
+const THEME_SETTINGS = { light: LIGHT_THEME_SETTING, dark: DARK_THEME_SETTING } as const
 
 /**
  * Keeps the page in the chosen theme: its colours, its code highlighting, and light or dark as
@@ -104,10 +104,7 @@ export function useAppliedTheme(): void {
   const themes = useThemes().data?.themes
   const systemDark = useSystemDark()
 
-  const shownMode =
-    mode.data === undefined
-      ? (last?.mode ?? 'system')
-      : AppearanceMode.catch('system').parse(mode.data)
+  const shownMode = mode.data ?? last?.mode ?? 'system'
   const appearance = appearanceFor(shownMode, systemDark)
   const known = themes !== undefined && mode.data !== undefined
   const choose = (of: Appearance, id: unknown): Chosen =>
@@ -151,13 +148,13 @@ export function useAppliedTheme(): void {
 /** Chooses light, dark or the system's, and a theme for each. */
 export function useThemeChoice() {
   const mode = useSetting(APPEARANCE_MODE_SETTING)
-  const light = useSetting(SETTINGS.light)
-  const dark = useSetting(SETTINGS.dark)
+  const light = useSetting(THEME_SETTINGS.light)
+  const dark = useSetting(THEME_SETTINGS.dark)
   const setMode = useSetSetting(APPEARANCE_MODE_SETTING)
-  const setLight = useSetSetting(SETTINGS.light)
-  const setDark = useSetSetting(SETTINGS.dark)
+  const setLight = useSetSetting(THEME_SETTINGS.light)
+  const setDark = useSetSetting(THEME_SETTINGS.dark)
   const systemDark = useSystemDark()
-  const shownMode = AppearanceMode.catch('system').parse(mode.data)
+  const shownMode = mode.value
   return {
     /** Light or dark, as the app is now. */
     appearance: appearanceFor(shownMode, systemDark),

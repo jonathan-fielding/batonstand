@@ -1,3 +1,4 @@
+import { readSetting, type SettingKey, type SettingType } from '@batonstand/protocol'
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm'
 import type { Db } from './connection.ts'
 import {
@@ -27,13 +28,20 @@ type SessionEventType = (typeof SESSION_EVENT_TYPES)[number]
 
 /** Queries for the backend thread's read-only connection. */
 export function createReads(db: Db) {
+  const getStoredSetting = (key: string): { value: unknown; version: number } | undefined =>
+    db
+      .select({ value: settings.value, version: settings.version })
+      .from(settings)
+      .where(eq(settings.key, key))
+      .get()
+
   return {
-    getSetting(key: string): { value: unknown; version: number } | undefined {
-      return db
-        .select({ value: settings.value, version: settings.version })
-        .from(settings)
-        .where(eq(settings.key, key))
-        .get()
+    /** A setting as it's stored, whatever it is; undefined if it never was. */
+    getStoredSetting,
+
+    /** A setting's value, or its default. */
+    getSetting<K extends SettingKey>(key: K): SettingType<K> {
+      return readSetting(key, getStoredSetting(key)?.value)
     },
 
     /** Repositories in sidebar order, leaving out hidden ones. */

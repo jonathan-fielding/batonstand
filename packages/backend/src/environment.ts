@@ -1,8 +1,4 @@
-import {
-  ENVIRONMENT_SETTING,
-  parseEnvironmentVariables,
-  repoEnvironmentSetting,
-} from '@batonstand/protocol'
+import { ENVIRONMENT_SETTING, repoEnvironmentSetting } from '@batonstand/protocol'
 import type { Database } from './db/index.ts'
 import type { Env } from './workspaces/shell-env.ts'
 
@@ -12,7 +8,7 @@ import type { Env } from './workspaces/shell-env.ts'
  */
 export function environmentFor(db: Database, repoId: string): Env {
   return {
-    ...parseEnvironmentVariables(db.reads.getSetting(ENVIRONMENT_SETTING)?.value),
-    ...parseEnvironmentVariables(db.reads.getSetting(repoEnvironmentSetting(repoId))?.value),
+    ...db.reads.getSetting(ENVIRONMENT_SETTING),
+    ...db.reads.getSetting(repoEnvironmentSetting(repoId)),
   }
 }

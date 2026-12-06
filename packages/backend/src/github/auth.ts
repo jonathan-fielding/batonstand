@@ -8,9 +8,12 @@ import {
   GITHUB_SOURCE_SETTING,
   type GitHubRepoAccess,
   type GitHubSignIn,
-  GitHubSource,
+  type GitHubSource,
   type GitHubStatus,
   ProtocolError,
+  type SettingKey,
+  type SettingKeyOf,
+  type SettingType,
 } from '@batonstand/protocol'
 import { z } from 'zod'
 import { githubRepo } from '../git/repository.ts'
@@ -28,8 +31,8 @@ export const GITHUB_URLS: GitHubUrls = { api: 'https://api.github.com', web: 'ht
 
 export interface GitHubAuthOptions {
   secrets: Pick<Secrets, 'get' | 'set' | 'delete'>
-  getSetting: (key: string) => unknown
-  setSetting: (key: string, value: unknown) => Promise<void>
+  getSetting: <K extends SettingKey>(key: K) => SettingType<K>
+  setSetting: <K extends SettingKey>(key: K, value: SettingType<K>) => Promise<void>
   /** Added repositories, for the installation check. */
   listRepos: () => { id: string; remoteUrl: string | null }[]
   /** The user's `gh` token (`gh auth token`), or undefined when gh is missing or signed out. */
@@ -123,14 +126,9 @@ export function createGitHubAuth(options: GitHubAuthOptions): GitHubAuth {
   const pollScale = options.pollScale ?? 1000
   const listeners = new Set<(status: GitHubStatus) => void>()
 
-  const source = (): GitHubSource => {
-    const parsed = GitHubSource.safeParse(options.getSetting(GITHUB_SOURCE_SETTING))
-    return parsed.success ? parsed.data : 'app'
-  }
-  const setting = (key: string, fallback: string) => {
-    const value = options.getSetting(key)
-    return typeof value === 'string' && value.trim() ? value.trim() : fallback
-  }
+  const source = (): GitHubSource => options.getSetting(GITHUB_SOURCE_SETTING)
+  const setting = (key: SettingKeyOf<string>, fallback: string) =>
+    options.getSetting(key).trim() || fallback
   const clientId = () => setting(GITHUB_CLIENT_ID_SETTING, DEFAULT_GITHUB_CLIENT_ID)
   const installUrl = () =>
     `${urls.web}/apps/${encodeURIComponent(setting(GITHUB_APP_SLUG_SETTING, DEFAULT_GITHUB_APP_SLUG))}/installations/new`

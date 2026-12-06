@@ -150,10 +150,9 @@ const workspaceShellEnv = async () => githubEnv.forProcess(await loginShellEnv()
 let secrets: Secrets | undefined
 const agentOptions = {
   environment: (repoId: string) => environmentFor(db, repoId),
-  claudeExecutable: () =>
-    parseClaudeExecutable(db.reads.getSetting(CLAUDE_EXECUTABLE_SETTING)?.value),
+  claudeExecutable: () => parseClaudeExecutable(db.reads.getSetting(CLAUDE_EXECUTABLE_SETTING)),
   agentLog,
-  toolApprovals: () => db.reads.getSetting(CLAUDE_TOOL_APPROVALS_SETTING)?.value === true,
+  toolApprovals: () => db.reads.getSetting(CLAUDE_TOOL_APPROVALS_SETTING),
   secrets: { get: async (key: string) => secrets?.get(key) },
   testRecording: testRecording
     ? { path: testRecording, delayMs: Number(testDelay ?? 150) }
@@ -162,14 +161,13 @@ const agentOptions = {
   sessionTools: () => sessionTools,
   artifactTools: () => artifactTools,
   artifactsEnabled: () => artifacts.enabled(),
-  diffCommentsTool: () => db.reads.getSetting(DIFF_COMMENTS_TOOL_SETTING)?.value !== false,
-  controlTools: () =>
-    db.reads.getSetting(AGENT_CONTROL_SETTING)?.value === true ? controlTools : undefined,
+  diffCommentsTool: () => db.reads.getSetting(DIFF_COMMENTS_TOOL_SETTING),
+  controlTools: () => (db.reads.getSetting(AGENT_CONTROL_SETTING) ? controlTools : undefined),
   browser: () => (previewsAllowed() ? browser : undefined),
   userMcpServers: async (repoId: string) => mcp.forSession(repoId),
   extensionTools: async (repoId: string) => (await extensions?.agentTools(repoId)) ?? [],
 }
-const previewsAllowed = () => db.reads.getSetting(AGENT_PREVIEW_SETTING)?.value !== false
+const previewsAllowed = () => db.reads.getSetting(AGENT_PREVIEW_SETTING)
 /** Main, which drives the preview's pages; there once it's connected. */
 let mainHost: HostClient | undefined
 const browser = createBrowser({ db, host: () => mainHost, enabled: previewsAllowed })

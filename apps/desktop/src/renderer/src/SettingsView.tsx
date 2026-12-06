@@ -18,7 +18,6 @@ import {
   DEFAULT_GITHUB_APP_SLUG,
   DEFAULT_GITHUB_CLIENT_ID,
   DEFAULT_SCROLLBACK,
-  DEFAULT_SOUND,
   DELETE_BRANCH_SETTING,
   DIFF_COMMENTS_TOOL_SETTING,
   EFFORT_LEVELS,
@@ -41,11 +40,13 @@ import {
   REVIEW_MODEL_SETTING,
   REVIEW_PREFERENCES_SETTING,
   type SecretStatus,
+  type SettingKeyOf,
   SKIPPED_VERSION_SETTING,
   SOUND_SETTING,
   TERMINAL_SCROLLBACK_SETTING,
   UPDATE_CHANNEL_SETTING,
   UPDATE_CHECKS_SETTING,
+  UpdateChannel,
   unwrap,
 } from '@batonstand/protocol'
 import { EFFORT_LABELS } from '@batonstand/ui/composer'
@@ -268,10 +269,9 @@ const SOUND_NAMES: Record<CompletionSound, string> = {
 
 /** General → Notifications. */
 function NotificationsPage() {
-  const notify = useSetting(NOTIFICATIONS_SETTING).data !== false
+  const notify = useSetting(NOTIFICATIONS_SETTING).value
   const setNotify = useSetSetting(NOTIFICATIONS_SETTING)
-  const stored = CompletionSound.safeParse(useSetting(SOUND_SETTING).data)
-  const sound = stored.success ? stored.data : DEFAULT_SOUND
+  const sound = useSetting(SOUND_SETTING).value
   const setSound = useSetSetting(SOUND_SETTING)
   return (
     <>
@@ -322,12 +322,12 @@ function ArtifactSwitch({
   description,
   disabled,
 }: {
-  setting: string
+  setting: SettingKeyOf<boolean>
   title: string
   description: string
   disabled?: boolean
 }) {
-  const on = useSetting(setting).data !== false
+  const on = useSetting(setting).value
   const set = useSetSetting(setting)
   return (
     <Row title={title} description={description}>
@@ -370,12 +370,12 @@ function ArtifactsSettingsPage() {
 
 /** The AI review's model; the first choice leaves it to Claude Code. */
 function ReviewModel() {
-  const stored = useSetting(REVIEW_MODEL_SETTING).data
+  const stored = useSetting(REVIEW_MODEL_SETTING).value
   const set = useSetSetting(REVIEW_MODEL_SETTING)
   return (
     <select
       aria-label="Review model"
-      value={typeof stored === 'string' ? stored : ''}
+      value={stored}
       onChange={(event) => set.mutate(event.target.value)}
       className="rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm"
     >
@@ -397,7 +397,7 @@ function TextSetting({
   rows,
   problem,
 }: {
-  settingKey: string
+  settingKey: SettingKeyOf<string>
   label: string
   placeholder: string
   /** More than one: a text area. */
@@ -407,7 +407,7 @@ function TextSetting({
 }) {
   const query = useSetting(settingKey)
   const set = useSetSetting(settingKey)
-  const stored = typeof query.data === 'string' ? query.data : ''
+  const stored = query.value
   /** What's being typed; null shows the stored value. */
   const [draft, setDraft] = useState<string | null>(null)
   const value = draft ?? stored
@@ -453,25 +453,10 @@ function TextSetting({
 }
 
 /** A setting that's on or off. */
-function Toggle({
-  settingKey,
-  label,
-  fallback,
-}: {
-  settingKey: string
-  label: string
-  /** When never set. */
-  fallback: boolean
-}) {
-  const stored = useSetting(settingKey).data
+function Toggle({ settingKey, label }: { settingKey: SettingKeyOf<boolean>; label: string }) {
+  const on = useSetting(settingKey).value
   const set = useSetSetting(settingKey)
-  return (
-    <Switch
-      label={label}
-      checked={typeof stored === 'boolean' ? stored : fallback}
-      onChange={(on) => set.mutate(on)}
-    />
-  )
+  return <Switch label={label} checked={on} onChange={(on) => set.mutate(on)} />
 }
 
 /** Personal → Git: how workspaces' branches are named and tidied away. */
@@ -495,11 +480,7 @@ function GitPage() {
         title="Automatically rename new branches"
         description="After a workspace’s first message, give its branch a name that says what the work is."
       >
-        <Toggle
-          settingKey={AUTO_RENAME_SETTING}
-          label="Automatically rename new branches"
-          fallback={true}
-        />
+        <Toggle settingKey={AUTO_RENAME_SETTING} label="Automatically rename new branches" />
       </Row>
       <Row
         title="Branch rename preferences"
@@ -516,17 +497,13 @@ function GitPage() {
         title="Delete branch on archive"
         description="Delete a workspace’s local branch when you archive it. Its commits are kept, and unarchiving restores them to a new branch. A repository can choose differently."
       >
-        <Toggle
-          settingKey={DELETE_BRANCH_SETTING}
-          label="Delete branch on archive"
-          fallback={false}
-        />
+        <Toggle settingKey={DELETE_BRANCH_SETTING} label="Delete branch on archive" />
       </Row>
       <Row
         title="Archive on merge"
         description="Archive a workspace once its pull request is merged, here or on GitHub. Not while agents are running in it, or while it has other pull requests open. A repository can choose differently."
       >
-        <Toggle settingKey={ARCHIVE_ON_MERGE_SETTING} label="Archive on merge" fallback={false} />
+        <Toggle settingKey={ARCHIVE_ON_MERGE_SETTING} label="Archive on merge" />
       </Row>
     </>
   )
@@ -571,7 +548,7 @@ function ClaudeCodePage() {
     onSuccess: () => void refresh(),
   })
 
-  const approvals = useSetting(CLAUDE_TOOL_APPROVALS_SETTING).data === true
+  const approvals = useSetting(CLAUDE_TOOL_APPROVALS_SETTING).value
   const setApprovals = useSetSetting(CLAUDE_TOOL_APPROVALS_SETTING)
   const hasKey = status.data === 'set'
   const editing = status.data === 'unset' || replacing
@@ -657,31 +634,19 @@ function ClaudeCodePage() {
         title="Agents read review comments"
         description="Let Claude read the open review comments on a workspace’s diff whenever it wants. Off, it only sees the comments you add to a message. Applies to chats started or resumed afterwards."
       >
-        <Toggle
-          settingKey={DIFF_COMMENTS_TOOL_SETTING}
-          label="Agents read review comments"
-          fallback={true}
-        />
+        <Toggle settingKey={DIFF_COMMENTS_TOOL_SETTING} label="Agents read review comments" />
       </Row>
       <Row
         title="Allow agents to use previews"
         description="Let Claude open pages in a workspace’s browser preview, read them, click and type in them, run scripts there and take pictures. On this Mac it does so without asking; on a site in a repository’s preview URLs, where you may be signed in, it asks you each time. Applies to chats started or resumed afterwards."
       >
-        <Toggle
-          settingKey={AGENT_PREVIEW_SETTING}
-          label="Allow agents to use previews"
-          fallback={true}
-        />
+        <Toggle settingKey={AGENT_PREVIEW_SETTING} label="Allow agents to use previews" />
       </Row>
       <Row
         title="Allow agents to edit workspaces"
         description="Let Claude create and archive workspaces, start other chats and send them messages, add repositories and organise the sidebar. It asks you before changing a repository’s scripts. Applies to chats started or resumed afterwards."
       >
-        <Toggle
-          settingKey={AGENT_CONTROL_SETTING}
-          label="Allow agents to edit workspaces"
-          fallback={false}
-        />
+        <Toggle settingKey={AGENT_CONTROL_SETTING} label="Allow agents to edit workspaces" />
       </Row>
       <Row
         title="General preferences"
@@ -986,21 +951,13 @@ function UpdatesPage() {
         title="Check for updates automatically"
         description="Look for a new version when Batonstand starts and every six hours. Only GitHub is asked, without signing in, and all it’s told is the version you have."
       >
-        <Toggle
-          settingKey={UPDATE_CHECKS_SETTING}
-          label="Check for updates automatically"
-          fallback={true}
-        />
+        <Toggle settingKey={UPDATE_CHECKS_SETTING} label="Check for updates automatically" />
       </Row>
       <Row
         title="Download updates automatically"
         description="Download a new version as soon as it’s found, ready to install when Batonstand restarts. Otherwise you’re asked first."
       >
-        <Toggle
-          settingKey={AUTO_DOWNLOAD_SETTING}
-          label="Download updates automatically"
-          fallback={true}
-        />
+        <Toggle settingKey={AUTO_DOWNLOAD_SETTING} label="Download updates automatically" />
       </Row>
       <Row
         title="Update channel"
@@ -1009,7 +966,7 @@ function UpdatesPage() {
         <select
           aria-label="Update channel"
           value={preferences?.channel ?? 'stable'}
-          onChange={(event) => setChannel.mutate(event.target.value)}
+          onChange={(event) => setChannel.mutate(UpdateChannel.parse(event.target.value))}
           className="rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm"
         >
           <option value="stable">Stable</option>
@@ -1031,13 +988,13 @@ function UpdatesPage() {
 }
 
 function NewChatModel() {
-  const stored = useSetting(NEW_CHAT_MODEL_SETTING).data
+  const stored = useSetting(NEW_CHAT_MODEL_SETTING).value
   const set = useSetSetting(NEW_CHAT_MODEL_SETTING)
   const defaultModel = useDefaultModel()
   return (
     <select
       aria-label="Model for new chats"
-      value={typeof stored === 'string' ? stored : ''}
+      value={stored}
       onChange={(event) => set.mutate(event.target.value)}
       className="rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm"
     >
@@ -1054,13 +1011,15 @@ function NewChatModel() {
 }
 
 function NewChatEffort() {
-  const stored = useSetting(NEW_CHAT_EFFORT_SETTING).data
+  const stored = useSetting(NEW_CHAT_EFFORT_SETTING).value
   const set = useSetSetting(NEW_CHAT_EFFORT_SETTING)
   return (
     <select
       aria-label="Effort for new chats"
-      value={typeof stored === 'string' ? stored : ''}
-      onChange={(event) => set.mutate(event.target.value)}
+      value={stored}
+      onChange={(event) =>
+        set.mutate(EFFORT_LEVELS.find((level) => level === event.target.value) ?? '')
+      }
       className="rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm"
     >
       <option value="">Claude Code’s default</option>
@@ -1075,9 +1034,9 @@ function NewChatEffort() {
 
 /** General → Chat: what new chats start with, what a message sent while the agent works does, and how chats read. */
 function ChatPage() {
-  const value = useSetting(FOLLOW_UP_SETTING).data
+  const value = useSetting(FOLLOW_UP_SETTING).value
   const set = useSetSetting(FOLLOW_UP_SETTING)
-  const expand = useSetting(EXPAND_TOOL_CALLS_SETTING).data === true
+  const expand = useSetting(EXPAND_TOOL_CALLS_SETTING).value
   const setExpand = useSetSetting(EXPAND_TOOL_CALLS_SETTING)
   return (
     <>
@@ -1096,8 +1055,8 @@ function ChatPage() {
       >
         <select
           aria-label="Follow-up behavior"
-          value={value === 'steer' ? 'steer' : 'queue'}
-          onChange={(event) => set.mutate(event.target.value)}
+          value={value}
+          onChange={(event) => set.mutate(event.target.value === 'steer' ? 'steer' : 'queue')}
           className="rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm"
         >
           <option value="queue">Queue it until Claude finishes</option>

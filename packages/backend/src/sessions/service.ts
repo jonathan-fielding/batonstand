@@ -48,6 +48,7 @@ import {
 } from '../checkpoints/checkpointer.ts'
 import type { TurnCheckpointer } from '../checkpoints/turns.ts'
 import type { Database } from '../db/index.ts'
+import { settingWrite } from '../db/writes.ts'
 import { requireGitIdle } from '../git/busy.ts'
 import { findRemote, githubRepo } from '../git/repository.ts'
 import type { ApprovalAnswer, Usage } from '../usage/usage.ts'
@@ -270,8 +271,8 @@ export function createSessionService({
   /** Claude Code being asked for its default model: once per launch, or per sign-in change. */
   let probing: Promise<void> | undefined
   const saveDefaultModel = async (model: string) => {
-    if (db.reads.getSetting(CLAUDE_DEFAULT_MODEL_SETTING)?.value === model) return
-    await db.write('setSetting', { key: CLAUDE_DEFAULT_MODEL_SETTING, value: model })
+    if (db.reads.getSetting(CLAUDE_DEFAULT_MODEL_SETTING) === model) return
+    await db.write('setSetting', settingWrite(CLAUDE_DEFAULT_MODEL_SETTING, model))
   }
   /** Per session, the drain in progress. */
   const draining = new Map<string, Promise<boolean>>()
@@ -890,8 +891,8 @@ export function createSessionService({
       const events = log.read(sessionId, { types: ['userMessage'] })
       if (events.some((e) => e.type === 'userMessage')) return {}
       const forNew = newChatChoice(
-        db.reads.getSetting(NEW_CHAT_MODEL_SETTING)?.value,
-        db.reads.getSetting(NEW_CHAT_EFFORT_SETTING)?.value,
+        db.reads.getSetting(NEW_CHAT_MODEL_SETTING),
+        db.reads.getSetting(NEW_CHAT_EFFORT_SETTING),
       )
       return chatChoice(events, db.reads.getSession(sessionId)?.model, forNew)
     },
@@ -963,8 +964,7 @@ export function createSessionService({
           return { ...queued, state: 'queued' }
         }
         if (isBusy(session.status) && !queuedId) {
-          const setting = db.reads.getSetting(FOLLOW_UP_SETTING)?.value
-          const chosen = mode ?? (setting === 'steer' ? 'steer' : 'queue')
+          const chosen = mode ?? db.reads.getSetting(FOLLOW_UP_SETTING)
           if (chosen === 'steer') {
             const steered = await service.steer(
               sessionId,
@@ -1003,12 +1003,12 @@ export function createSessionService({
         // The agent knows nothing of the workspace at the start, or once it has cleared.
         const unaware =
           first || (lastSent?.type === 'userMessage' && clearsConversation(lastSent.message))
-        const preferences = db.reads.getSetting(GENERAL_PROMPT_SETTING)?.value
+        const preferences = db.reads.getSetting(GENERAL_PROMPT_SETTING)
         const enriched = await enrichMessage({
           message,
           first: unaware,
           workspace: await workspaceContext(db, workspace, repo),
-          preferences: typeof preferences === 'string' ? preferences : undefined,
+          preferences,
           attachments,
           revertedFiles: revertedSinceLastMessage(events),
           template: artifactTemplate,
@@ -1669,8 +1669,7 @@ export function createSessionService({
         console.warn('[sessions] couldn’t ask Claude Code for its default model:', error)
       })
       await probing
-      const stored = db.reads.getSetting(CLAUDE_DEFAULT_MODEL_SETTING)?.value
-      return typeof stored === 'string' ? stored : null
+      return db.reads.getSetting(CLAUDE_DEFAULT_MODEL_SETTING) || null
     },
 
     /** The `/` commands of a workspace's chats, or of those a repository's new one would have. */
