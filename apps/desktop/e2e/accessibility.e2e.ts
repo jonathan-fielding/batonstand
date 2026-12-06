@@ -142,6 +142,10 @@ describe('accessibility', () => {
     await page.keyboard.type('Create a file')
     await page.keyboard.press('Enter')
     await page.getByTestId('turn-meta').waitFor()
+    // Find plugins asks the registry as it opens: nothing outside this Mac is to be asked.
+    await page.evaluate(() =>
+      window.api.invoke('settings.set', { key: 'plugins.registry', value: 'http://127.0.0.1:9' }),
+    )
     for (const mode of ['light', 'dark']) {
       await page.evaluate(
         (value) => window.api.invoke('settings.set', { key: 'appearance.mode', value }),

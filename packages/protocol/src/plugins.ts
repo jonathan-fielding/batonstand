@@ -120,6 +120,14 @@ export const pluginCommands = {
     input: z.object({ query: z.string().max(200) }),
     output: z.object({ results: z.array(PluginListing) }),
   },
+  /**
+   * A version's picture (`docs/images/default.png` in the package) as a `data:` address; null
+   * if it has none. The package is downloaded for it, and nothing of it is installed.
+   */
+  image: {
+    input: z.object({ name: NpmName, version: z.string().max(100) }),
+    output: z.object({ image: z.string().nullable() }),
+  },
   /** Downloads and checks a package; nothing is installed until it's confirmed. */
   prepare: {
     input: z.object({

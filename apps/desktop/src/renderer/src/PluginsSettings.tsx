@@ -15,11 +15,18 @@ import {
   registryAllowed,
   type SettingValue,
 } from '@batonstand/protocol'
-import { ShieldCheck, TriangleAlert } from 'lucide-react'
+import { Puzzle, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { useExtensionActions, useExtensions } from './extensions.ts'
-import { useInstall, useInstalledPlugins, usePluginActions, usePluginSearch } from './plugins.ts'
+import {
+  useInstall,
+  useInstalledPlugins,
+  usePluginActions,
+  usePluginGallery,
+  usePluginImage,
+  usePluginSearch,
+} from './plugins.ts'
 import { useSetSetting, useSetting } from './settings.ts'
 import { BUTTON, PRIMARY, Switch } from './ui.tsx'
 
@@ -216,65 +223,123 @@ function Item({
 
 type Install = ReturnType<typeof useInstall>
 
-/** One of an extension's settings, saved as it's switched or with its button. */
-function ExtensionSetting({
-  name,
+type Setting = ExtensionInfo['settings'][number]
+
+/** A setting's field. Text left empty shows, and means, the default. */
+function SettingField({
   setting,
+  value,
+  onChange,
 }: {
-  name: string
-  setting: ExtensionInfo['settings'][number]
+  setting: Setting
+  value: string | boolean
+  onChange: (value: string | boolean) => void
 }) {
-  const { setSetting } = useExtensionActions()
-  /** What's being typed; null shows the stored value. */
-  const [draft, setDraft] = useState<string | null>(null)
-  const { key, type, title, description, value } = setting
-  const save = (next: SettingValue | null) =>
-    setSetting.mutate({ name, key, value: next }, { onSuccess: () => setDraft(null) })
-  const shown = draft ?? (value === null ? '' : String(value))
-  const wrong = type === 'number' && shown.trim() !== '' && !Number.isFinite(Number(shown))
+  const { type, title, description } = setting
   return (
-    <div className="flex w-full flex-wrap items-start gap-3">
+    <div className="flex flex-wrap items-start gap-3">
       <div className="min-w-40 flex-1">
-        <p className="text-fg">{title}</p>
-        {description && <p>{description}</p>}
-        {setSetting.error && (
-          <p role="alert" className="text-danger">
-            {setSetting.error.message}
-          </p>
-        )}
+        <p>{title}</p>
+        {description && <p className="text-fg-muted">{description}</p>}
       </div>
       {type === 'boolean' ? (
-        <Switch label={title} checked={(value ?? setting.default) === true} onChange={save} />
+        <Switch label={title} checked={value === true} onChange={onChange} />
       ) : (
-        <form
-          className="flex gap-2"
-          onSubmit={(event) => {
-            event.preventDefault()
-            if (wrong) return
-            // Emptied: back to the default.
-            if (shown.trim() === '') save(null)
-            else save(type === 'number' ? Number(shown) : shown)
-          }}
-        >
-          <input
-            aria-label={title}
-            inputMode={type === 'number' ? 'decimal' : undefined}
-            value={shown}
-            onChange={(event) => setDraft(event.target.value)}
-            placeholder={setting.default === null ? '' : String(setting.default)}
-            spellCheck={false}
-            className={`w-56 ${field}`}
-          />
-          <button type="submit" disabled={wrong || draft === null} className={BUTTON}>
-            Save
-          </button>
-        </form>
+        <input
+          aria-label={title}
+          inputMode={type === 'number' ? 'decimal' : undefined}
+          value={String(value)}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder={setting.default === null ? '' : String(setting.default)}
+          spellCheck={false}
+          className={`w-56 ${field}`}
+        />
       )}
     </div>
   )
 }
 
-/** What an installed extension may do, how it's doing, and its settings. */
+const storedValue = ({ type, value, default: fallback }: Setting): string | boolean =>
+  type === 'boolean' ? (value ?? fallback) === true : value === null ? '' : String(value)
+
+/** A plugin's own settings, kept when Save is pressed and left as they were by Cancel. */
+function OptionsDialog({
+  name,
+  settings,
+  onClose,
+}: {
+  name: string
+  settings: Setting[]
+  onClose: () => void
+}) {
+  const { setSetting } = useExtensionActions()
+  /** Only what has been changed here. */
+  const [drafts, setDrafts] = useState<Record<string, string | boolean>>({})
+  const [saving, setSaving] = useState(false)
+  const shown = (setting: Setting) => drafts[setting.key] ?? storedValue(setting)
+  const wrong = settings.find((setting) => {
+    const value = String(shown(setting)).trim()
+    return setting.type === 'number' && value !== '' && !Number.isFinite(Number(value))
+  })
+  const save = async () => {
+    if (wrong || saving) return
+    setSaving(true)
+    try {
+      for (const setting of settings) {
+        const draft = drafts[setting.key]
+        if (draft === undefined || draft === storedValue(setting)) continue
+        // Emptied: back to the default.
+        const value: SettingValue | null =
+          typeof draft === 'boolean'
+            ? draft
+            : draft.trim() === ''
+              ? null
+              : setting.type === 'number'
+                ? Number(draft)
+                : draft
+        await setSetting.mutateAsync({ name, key: setting.key, value })
+      }
+      onClose()
+    } catch {
+      // Said in the dialog, which stays open with what was typed.
+      setSaving(false)
+    }
+  }
+  return (
+    <ConfirmDialog
+      title={`${name} options`}
+      confirmLabel="Save"
+      busy={saving}
+      disabled={wrong !== undefined}
+      error={wrong ? `${wrong.title} needs a number.` : setSetting.error?.message}
+      fields
+      wide
+      onConfirm={save}
+      onCancel={onClose}
+    >
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void save()
+        }}
+      >
+        {settings.map((setting) => (
+          <SettingField
+            key={setting.key}
+            setting={setting}
+            value={shown(setting)}
+            onChange={(value) => setDrafts((all) => ({ ...all, [setting.key]: value }))}
+          />
+        ))}
+        {/* So that ↵ in a field saves. */}
+        <button type="submit" hidden />
+      </form>
+    </ConfirmDialog>
+  )
+}
+
+/** What an installed extension may do, and how it's doing. */
 function ExtensionDetails({
   plugin,
   extension,
@@ -324,14 +389,6 @@ function ExtensionDetails({
           </button>
         </div>
       )}
-      {extension && extension.settings.length > 0 && (
-        <fieldset className="flex w-full flex-col gap-2">
-          <legend className="sr-only">Settings of {plugin.name}</legend>
-          {extension.settings.map((setting) => (
-            <ExtensionSetting key={setting.key} name={plugin.name} setting={setting} />
-          ))}
-        </fieldset>
-      )}
     </>
   )
 }
@@ -343,13 +400,15 @@ function Installed({ install }: { install: Install }) {
   const allOff = disabled || list.data?.safeMode === true
   const { setEnabled, remove, checkUpdates } = usePluginActions()
   const [removing, setRemoving] = useState<InstalledPlugin>()
+  /** The name of the plugin whose options are open. */
+  const [options, setOptions] = useState<string>()
+  const settingsOf = (name: string) => extensions?.find((one) => one.name === name)?.settings ?? []
   const plugins = list.data?.plugins ?? []
   const error = list.error ?? setEnabled.error ?? checkUpdates.error
   const checked = list.data?.checkedAt
   return (
-    <section aria-label="Installed" className="border-b border-border py-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 className="flex-1 text-sm font-medium">Installed</h2>
+    <>
+      <div className="flex flex-wrap items-center justify-end gap-3">
         {plugins.length > 0 && (
           <>
             <span role="status" className="text-xs text-fg-muted">
@@ -411,6 +470,16 @@ function Installed({ install }: { install: Install }) {
                     Reload
                   </button>
                 )}
+                {settingsOf(plugin.name).length > 0 && (
+                  <button
+                    type="button"
+                    aria-label={`Options for ${plugin.name}`}
+                    onClick={() => setOptions(plugin.name)}
+                    className={BUTTON}
+                  >
+                    Options
+                  </button>
+                )}
                 <button type="button" onClick={() => setRemoving(plugin)} className={BUTTON}>
                   Remove
                 </button>
@@ -457,6 +526,13 @@ function Installed({ install }: { install: Install }) {
           </Item>
         ))}
       </ul>
+      {options && settingsOf(options).length > 0 && (
+        <OptionsDialog
+          name={options}
+          settings={settingsOf(options)}
+          onClose={() => setOptions(undefined)}
+        />
+      )}
       {removing && (
         <ConfirmDialog
           title={`Remove ${removing.name}?`}
@@ -479,27 +555,97 @@ function Installed({ install }: { install: Install }) {
           </p>
         </ConfirmDialog>
       )}
-    </section>
+    </>
+  )
+}
+
+/** Whether a listing can be installed over what's here, and the button that does it. */
+function InstallButton({ listing, install }: { listing: PluginListing; install: Install }) {
+  const installed = useInstalledPlugins().data?.plugins.find((p) => p.name === listing.name)
+  const current = installed?.version === listing.version
+  return (
+    <button
+      type="button"
+      disabled={listing.kind === null || current || install.prepare.isPending}
+      onClick={() => install.prepare.mutate({ name: listing.name, version: listing.version })}
+      className={BUTTON}
+    >
+      {current ? 'Installed' : installed ? 'Update' : 'Install'}
+    </button>
+  )
+}
+
+function Card({ listing, install }: { listing: PluginListing; install: Install }) {
+  const image = usePluginImage(listing.name, listing.version).data
+  return (
+    <li
+      data-plugin={listing.name}
+      className="flex flex-col overflow-hidden rounded-lg border border-border bg-bg-elevated"
+    >
+      <div className="flex aspect-video items-center justify-center border-b border-border bg-fg/5">
+        {image ? (
+          <img src={image} alt="" className="size-full object-cover object-top" />
+        ) : (
+          <Puzzle className="size-8 text-fg-muted" aria-hidden />
+        )}
+      </div>
+      <div className="flex flex-1 flex-col gap-2 p-3 text-sm text-fg-muted">
+        <h3 className="font-medium break-all text-fg select-text">
+          {listing.name} <span className="font-normal text-fg-muted">{listing.version}</span>
+        </h3>
+        <p className="line-clamp-3 flex-1 select-text">{listing.description}</p>
+        <div className="flex items-end justify-between gap-2">
+          <p className="min-w-0 text-xs break-words">
+            {listing.kind === 'theme' ? 'Theme' : 'Extension'} by {listing.publisher}
+          </p>
+          <InstallButton listing={listing} install={install} />
+        </div>
+      </div>
+    </li>
+  )
+}
+
+function Gallery({ install }: { install: Install }) {
+  const gallery = usePluginGallery()
+  const listings = gallery.data?.filter((listing) => listing.kind !== null)
+  return (
+    <div className="border-b border-border pb-4">
+      {gallery.isFetching && !listings && (
+        <p role="status" className="text-sm text-fg-muted">
+          Loading plugins…
+        </p>
+      )}
+      {gallery.error && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <p role="alert" className="text-danger select-text">
+            {gallery.error.message}
+          </p>
+          <button type="button" onClick={() => gallery.refetch()} className={BUTTON}>
+            Try again
+          </button>
+        </div>
+      )}
+      {listings?.length === 0 && <p className="text-sm text-fg-muted">No plugins to show.</p>}
+      {listings && listings.length > 0 && (
+        <ul
+          aria-label="Gallery"
+          className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-3"
+        >
+          {listings.map((listing) => (
+            <Card key={listing.name} listing={listing} install={install} />
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 
 function Result({ listing, install }: { listing: PluginListing; install: Install }) {
-  const installed = useInstalledPlugins().data?.plugins.find((p) => p.name === listing.name)
-  const current = installed?.version === listing.version
   return (
     <Item
       name={listing.name}
       version={listing.version}
-      actions={
-        <button
-          type="button"
-          disabled={listing.kind === null || current || install.prepare.isPending}
-          onClick={() => install.prepare.mutate({ name: listing.name, version: listing.version })}
-          className={BUTTON}
-        >
-          {current ? 'Installed' : installed ? 'Update' : 'Install'}
-        </button>
-      }
+      actions={<InstallButton listing={listing} install={install} />}
     >
       {listing.description && <p className="select-text">{listing.description}</p>}
       <p>
@@ -522,9 +668,13 @@ function Result({ listing, install }: { listing: PluginListing; install: Install
   )
 }
 
-function Find({ install }: { install: Install }) {
-  const search = usePluginSearch()
-  const error = install.prepare.error ?? install.prepareFolder.error ?? search.error
+function Find({
+  install,
+  search,
+}: {
+  install: Install
+  search: ReturnType<typeof usePluginSearch>
+}) {
   const [query, setQuery] = useState('')
   const [name, setName] = useState('')
   /** `name`, or `name@version`. */
@@ -534,10 +684,10 @@ function Find({ install }: { install: Install }) {
       ? { name: name.trim().slice(0, at), version: name.trim().slice(at + 1) }
       : { name: name.trim() }
   return (
-    <section aria-label="Find plugins" className="border-b border-border py-4">
-      <h2 className="text-sm font-medium">Find plugins</h2>
-      <p className="mt-1 text-sm text-fg-muted">
-        The npm registry is asked only when you search, install or check for updates.
+    <div className="py-4">
+      <p className="text-sm text-fg-muted">
+        The npm registry is asked only when you open this page, search, install or check for
+        updates.
       </p>
       <form
         className="mt-3 flex gap-2"
@@ -582,11 +732,6 @@ function Find({ install }: { install: Install }) {
           Install
         </button>
       </form>
-      {install.prepare.isPending && (
-        <p role="status" className="mt-2 text-sm text-fg-muted">
-          Downloading and checking {install.prepare.variables?.name}…
-        </p>
-      )}
       <div className="mt-2 flex flex-wrap items-center gap-3">
         <button
           type="button"
@@ -601,11 +746,6 @@ function Find({ install }: { install: Install }) {
         </button>
         <p className="text-sm text-fg-muted">For a plugin you’re developing.</p>
       </div>
-      {error && (
-        <p role="alert" className="mt-2 text-sm text-danger select-text">
-          {error.message}
-        </p>
-      )}
       {search.data && (
         <ul aria-label="Search results" className="mt-2">
           {search.data.map((listing) => (
@@ -616,7 +756,7 @@ function Find({ install }: { install: Install }) {
       {search.data?.length === 0 && (
         <p className="mt-2 text-sm text-fg-muted">No packages found.</p>
       )}
-    </section>
+    </div>
   )
 }
 
@@ -715,30 +855,82 @@ function Options() {
   )
 }
 
-/** General → Plugins: themes and extensions installed from npm. */
-export function PluginsPage() {
+function SafeModeNote() {
+  if (useInstalledPlugins().data?.safeMode !== true) return null
+  return (
+    <p role="note" className="mb-4 rounded-md border border-warning p-3 text-sm">
+      Safe mode: no extension runs, and only the app’s own themes are offered. Quit Batonstand and
+      open it again to leave safe mode. You can turn off or remove a plugin under Installed plugins
+      first.
+    </p>
+  )
+}
+
+function Confirming({ install }: { install: Install }) {
+  if (!install.preview) return null
+  return (
+    <InstallDialog
+      preview={install.preview}
+      busy={install.confirm.isPending}
+      error={install.confirm.error?.message}
+      onConfirm={() => install.preview && install.confirm.mutate(install.preview.token)}
+      onCancel={install.cancel}
+    />
+  )
+}
+
+/** Plugins → Find plugins: a gallery of what npm has, then searching it. */
+export function FindPluginsPage() {
   const install = useInstall()
-  const safeMode = useInstalledPlugins().data?.safeMode === true
+  const search = usePluginSearch()
+  const error = install.prepare.error ?? install.prepareFolder.error ?? search.error
   return (
     <>
-      {safeMode && (
-        <p role="note" className="mt-4 rounded-md border border-warning p-3 text-sm">
-          Safe mode: no extension runs, and only the app’s own themes are offered. Quit Batonstand
-          and open it again to leave safe mode. You can turn off or remove a plugin here first.
+      <SafeModeNote />
+      {/* In view wherever on the page Install was pressed. */}
+      <div className="sticky top-0 z-10 bg-bg">
+        {install.prepare.isPending && (
+          <p role="status" className="py-2 text-sm text-fg-muted">
+            Downloading and checking {install.prepare.variables?.name}…
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="py-2 text-sm text-danger select-text">
+            {error.message}
+          </p>
+        )}
+      </div>
+      <Gallery install={install} />
+      <Find install={install} search={search} />
+      <Confirming install={install} />
+    </>
+  )
+}
+
+/** Plugins → Installed plugins. */
+export function InstalledPluginsPage() {
+  const install = useInstall()
+  const error = install.prepare.error ?? install.prepareFolder.error
+  return (
+    <>
+      <SafeModeNote />
+      {error && (
+        <p role="alert" className="mb-2 text-sm text-danger select-text">
+          {error.message}
         </p>
       )}
       <Installed install={install} />
-      <Find install={install} />
+      <Confirming install={install} />
+    </>
+  )
+}
+
+/** Plugins → Plugin options. */
+export function PluginOptionsPage() {
+  return (
+    <>
+      <SafeModeNote />
       <Options />
-      {install.preview && (
-        <InstallDialog
-          preview={install.preview}
-          busy={install.confirm.isPending}
-          error={install.confirm.error?.message}
-          onConfirm={() => install.preview && install.confirm.mutate(install.preview.token)}
-          onCancel={install.cancel}
-        />
-      )}
     </>
   )
 }

@@ -7,7 +7,7 @@ for Claude to work on.
 
 ## Set up
 
-1. In Batonstand, open **Settings → Plugins**, enter `@batonstand/jira` and install it. Until
+1. In Batonstand, open **Settings → Find plugins**, enter `@batonstand/jira` and install it. Until
    it's published, build it (`pnpm --filter @batonstand/jira build`) and use **Load from
    folder** on this folder.
 2. Make a token (below).
@@ -42,7 +42,7 @@ including any path such as `/jira`, and leave the email empty.
 ### Other addresses
 
 For any address that isn't Atlassian's, Batonstand asks you before the extension may connect to
-it. Take that back under **Settings → Plugins**. It must be https (or on this Mac).
+it. Take that back under **Settings → Installed plugins**. It must be https (or on this Mac).
 
 ## What it does
 
@@ -74,7 +74,7 @@ it. Take that back under **Settings → Plugins**. It must be https (or on this 
 - **Assign to Claude** (a card's menu): choose the repository and base branch, and edit the
   first message. A workspace named after the ticket starts on a branch `jira/KEY-summary`, with
   the ticket (description, acceptance criteria, subtasks and latest comments) as a file Claude
-  reads. Claude plans first, and waits for your approval (Settings → Plugins → **Plan first
+  reads. Claude plans first, and waits for your approval (Settings → Plugin options → **Plan first
   for extensions**).
 - **The ticket follows.** It's moved to “In Progress” and told of the workspace and branch; when
   the workspace's pull request is opened it's moved to “In Review” and given the link, and when
@@ -87,7 +87,7 @@ it. Take that back under **Settings → Plugins**. It must be https (or on this 
 
 Turn Jira off for one repository in the repository's settings, under **Extensions**.
 
-Under **Settings → Plugins** you can turn off moving or commenting, and name your workflow's
+Under **Settings → Installed plugins → Options** you can turn off moving or commenting, and name your workflow's
 statuses.
 
 ## What leaves your Mac

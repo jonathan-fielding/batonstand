@@ -114,7 +114,7 @@ beforeAll(async () => {
   page = app.page
   await page.waitForSelector('nav[aria-label="Repositories"]')
   await app.clickMenuItem('open-settings')
-  await openSettingsPage('Plugins')
+  await openSettingsPage('Plugin options')
   const address = settings().getByRole('textbox', { name: 'Registry address' })
   await address.fill(npm.url)
   await settings().getByRole('button', { name: 'Save' }).click()
@@ -134,7 +134,8 @@ const shot = (name: string) =>
     ? page.screenshot({ path: join(process.env.BATON_SCREENSHOTS, `${name}.png`) })
     : undefined
 
-const settings = () => page.getByRole('region', { name: 'Plugins' })
+const settings = () =>
+  page.getByRole('region', { name: /^(Find plugins|Installed plugins|Plugin options)$/ })
 const dialog = () => page.getByRole('dialog')
 const installed = (name: string) =>
   page.getByRole('region', { name: 'Installed' }).locator(`[data-plugin="${name}"]`)
@@ -166,6 +167,7 @@ const ask = (message: Record<string, unknown>) =>
     ) as Promise<Answer>
 
 async function installByName(name: string) {
+  await app.clickMenuItem('find-plugins')
   const field = settings().getByRole('textbox', { name: 'Package name' })
   await field.fill(name)
   await field.press('Enter')
@@ -202,6 +204,7 @@ describe('extensions, end to end in the packaged app', () => {
     await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe('Cancel')
     await shot('extension-install')
     await dialog().getByRole('button', { name: 'Install' }).click()
+    await app.clickMenuItem('update-plugins')
     await installed('offline').waitFor()
     await sidebar('Offline').waitFor()
 
@@ -212,6 +215,7 @@ describe('extensions, end to end in the packaged app', () => {
     await shot('extension-install-permissions')
     await dialog().getByRole('button', { name: 'Install' }).click()
     await sidebar('Online').waitFor()
+    await app.clickMenuItem('update-plugins')
     expect(await installed('online').textContent()).toContain(`Allowed: Connect to ${origin}`)
   })
 
@@ -317,10 +321,19 @@ describe('extensions, end to end in the packaged app', () => {
 
   it('runs a command from the palette, with the setting the user gave', async () => {
     await app.clickMenuItem('open-settings')
-    await openSettingsPage('Plugins')
-    const field = installed('online').getByRole('textbox', { name: 'Online greets' })
+    await openSettingsPage('Installed plugins')
+    const open = installed('online').getByRole('button', { name: 'Options for online' })
+    const field = dialog().getByRole('textbox', { name: 'Online greets' })
+    // Cancel keeps nothing.
+    await open.click()
+    await field.fill('Bob')
+    await dialog().getByRole('button', { name: 'Cancel' }).click()
+    await open.click()
+    expect(await field.inputValue()).toBe('')
     await field.fill('Ada')
-    await installed('online').getByRole('button', { name: 'Save' }).click()
+    await shot('extension-options')
+    await field.press('Enter')
+    await expect.poll(() => dialog().count()).toBe(0)
     await expect.poll(() => state('online').settings).toEqual({ who: 'Ada' })
 
     const run = async (title: string) => {
@@ -365,7 +378,7 @@ describe('extensions, end to end in the packaged app', () => {
   it('removes an extension with everything it stored', async () => {
     const { pid } = (await ask({ op: 'who' })) as Required<Answer>
     await app.clickMenuItem('open-settings')
-    await openSettingsPage('Plugins')
+    await openSettingsPage('Installed plugins')
     await installed('online').getByRole('button', { name: 'Remove' }).click()
     expect(await dialog().textContent()).toContain('secrets are deleted')
     await dialog().getByRole('button', { name: 'Remove' }).click()

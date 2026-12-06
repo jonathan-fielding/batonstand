@@ -1,4 +1,4 @@
-import type { MenuCommand, Repo, Session, Workspace } from '@batonstand/protocol'
+import type { MenuAction, Repo, Session, Workspace } from '@batonstand/protocol'
 import { tabListKeys } from '@batonstand/ui'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { ScrollText, TriangleAlert, X } from 'lucide-react'
@@ -227,7 +227,7 @@ export function WorkspaceView({ workspace, repos }: { workspace: Workspace; repo
   const interrupt = useInterrupt()
   const shortcut = useShortcuts()
   // The menu's commands for this workspace's tabs and chat.
-  const command = (name: MenuCommand) => {
+  const command = (name: MenuAction) => {
     // A dialog in front takes the keyboard.
     if (document.querySelector('dialog[open]')) return
     if (name === 'next-tab' || name === 'previous-tab') step(name === 'next-tab' ? 1 : -1)

@@ -221,6 +221,12 @@ function useMenuCommands(
           useSelection.getState().select({ kind: 'home' })
         }
         break
+      case 'find-plugins':
+      case 'update-plugins': {
+        const id = command === 'find-plugins' ? 'plugins-find' : 'plugins-installed'
+        useSelection.getState().select({ kind: 'settings', id })
+        break
+      }
       case 'shortcuts-help':
         useSelection.getState().select({ kind: 'settings', id: 'shortcuts' })
         break

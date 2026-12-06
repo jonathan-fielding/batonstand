@@ -1,6 +1,6 @@
 # Writing a plugin
 
-A plugin is an npm package that people install from **Settings → Plugins**. Two kinds exist:
+A plugin is an npm package that people install from **Settings → Find plugins**. Two kinds exist:
 
 - a **theme**: colours for the app, the code, the terminal and diffs. Data only, no code runs;
 - an **extension**: pages, commands, boards, mentions and tools for agents. It runs in its own
@@ -24,7 +24,7 @@ Start from a folder in [`themes/`](../themes). A theme package looks like this:
   "version": "1.0.0",
   "keywords": ["batonstand-plugin", "batonstand-theme"],
   "engines": { "batonstand": "^1.0.0" },
-  "files": ["*.json"],
+  "files": ["*.json", "docs/images/default.png"],
   "batonstand": {
     "kind": "theme",
     "themes": [
@@ -40,7 +40,7 @@ what each is for are in [`packages/theme-schema`](../packages/theme-schema/src/t
 enough with its background, so check yours reads well. Include the licence of
 whoever's palette you used.
 
-Try it before publishing: **Settings → Plugins → Load from folder**, choose your folder, then
+Try it before publishing: **Settings → Find plugins → Load from folder**, choose your folder, then
 pick the theme in **Settings → Appearance**. **Reload** picks up a change.
 
 ## An extension
@@ -60,7 +60,7 @@ The short version:
 4. Tools you give agents are asked about before each use unless you mark them `readOnly`.
 
 Build it, then **Load from folder** to run it in the app and press **Reload** after each build.
-**Settings → Plugins** has a Restart button for one that has stopped. Holding ⌥ while the app opens starts in
+**Settings → Installed plugins** has a Restart button for one that has stopped. Holding ⌥ while the app opens starts in
 safe mode, with every extension and theme off, which helps if one stops the app from working.
 
 ## Publishing
@@ -70,7 +70,10 @@ safe mode, with every extension and theme off, which helps if one stops the app 
 2. Publish from CI so it gets provenance: with npm's trusted publishing, or
    `npm publish --provenance` from a GitHub Actions workflow. The first release of a new name
    needs a token; after that, trusted publishing needs none.
-3. Raise the version for each release. People are offered updates; ones that ask for no new
+3. Include a picture at `docs/images/default.png` (a PNG of up to 2 MB; 1360 × 850 looks right),
+   and list it in `files`. **Find plugins** shows it in its gallery, with the `description` and
+   `version` from your `package.json`.
+4. Raise the version for each release. People are offered updates; ones that ask for no new
    permissions can install themselves.
 
 For the official packages in this repository, publishing is the **Publish plugins** workflow, as

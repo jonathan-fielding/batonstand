@@ -310,6 +310,7 @@ export {
   KEYBOARD_SHORTCUTS_SETTING,
   type KeyPress,
   MENU_COMMANDS,
+  type MenuAction,
   type MenuCommand,
   readOverrides,
   SHORTCUT_CATEGORIES,

@@ -35,7 +35,8 @@ async function launch(options: LaunchOptions = {}) {
 }
 
 const starts = () => readFileSync(marker, 'utf8').split('\n').filter(Boolean).length
-const settings = () => page.getByRole('region', { name: 'Plugins' })
+const settings = () =>
+  page.getByRole('region', { name: /^(Find plugins|Installed plugins|Plugin options)$/ })
 const dialog = () => page.getByRole('dialog')
 const installed = (name: string) =>
   page.getByRole('region', { name: 'Installed' }).locator(`[data-plugin="${name}"]`)
@@ -80,16 +81,18 @@ beforeAll(async () => {
     }),
   )
   await launch()
-  await openSettingsPage('Plugins')
+  await openSettingsPage('Plugin options')
   const address = settings().getByRole('textbox', { name: 'Registry address' })
   await address.fill(npm.url)
   await settings().getByRole('button', { name: 'Save' }).click()
   await settings().locator('button:disabled', { hasText: 'Save' }).waitFor()
   for (const name of ['midnight', 'beacon']) {
+    await openSettingsPage('Find plugins')
     const field = settings().getByRole('textbox', { name: 'Package name' })
     await field.fill(name)
     await field.press('Enter')
     await dialog().getByRole('button', { name: 'Install' }).click()
+    await openSettingsPage('Installed plugins')
     await installed(name).waitFor()
   }
   await openSettingsPage('Appearance')
@@ -120,7 +123,7 @@ describe('turning every extension off', () => {
     expect(await beacon().count()).toBe(0)
     expect(await background()).not.toBe(MIDNIGHT)
     await shot('safe-mode')
-    await openSettingsPage('Plugins')
+    await openSettingsPage('Installed plugins')
     expect(await settings().getByRole('note').textContent()).toContain('Safe mode: no extension')
     await expect
       .poll(() => installed('beacon').textContent())
@@ -149,11 +152,12 @@ describe('turning every extension off', () => {
   }, 60_000)
 
   it('disables every extension from Settings, until switched back', async () => {
-    await openSettingsPage('Plugins')
+    await openSettingsPage('Plugin options')
     const all = settings().getByRole('checkbox', { name: 'Disable all extensions' })
     await all.click()
     await beacon().waitFor({ state: 'detached' })
     await expect.poll(asked).toEqual({ extensions: [], midnight: true })
+    await openSettingsPage('Installed plugins')
     await expect
       .poll(() => installed('beacon').textContent())
       .toContain('Not running: extensions are off.')
@@ -165,7 +169,7 @@ describe('turning every extension off', () => {
     expect(await beacon().count()).toBe(0)
     expect(starts()).toBe(3)
 
-    await openSettingsPage('Plugins')
+    await openSettingsPage('Plugin options')
     await settings().getByRole('checkbox', { name: 'Disable all extensions' }).click()
     await beacon().waitFor({ timeout: 15_000 })
     await expect.poll(starts).toBe(4)

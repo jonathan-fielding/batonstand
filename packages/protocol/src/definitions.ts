@@ -685,6 +685,7 @@ export const commands = {
   }),
   'plugins.list': defineCommand(pluginCommands.list),
   'plugins.search': defineCommand(pluginCommands.search),
+  'plugins.image': defineCommand(pluginCommands.image),
   'plugins.prepareFolder': defineCommand(pluginCommands.prepareFolder),
   'plugins.prepare': defineCommand(pluginCommands.prepare),
   'plugins.confirm': defineCommand(pluginCommands.confirm),

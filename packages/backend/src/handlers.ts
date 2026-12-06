@@ -1135,6 +1135,7 @@ export function createCommandHandlers({
     },
     'plugins.list': async () => ({ ...(await requirePlugins(plugins).list()), safeMode }),
     'plugins.search': ({ query }) => requirePlugins(plugins).search(query),
+    'plugins.image': ({ name, version }) => requirePlugins(plugins).image(name, version),
     'plugins.prepare': ({ name, version }) => requirePlugins(plugins).prepare(name, version),
     'plugins.prepareFolder': ({ path }) => requirePlugins(plugins).prepareFolder(path),
     'plugins.confirm': async ({ token }) => {

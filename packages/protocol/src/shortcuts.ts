@@ -101,6 +101,8 @@ export const COMMAND_SHORTCUTS = {
 /** Menu items whose work happens in the window. */
 export type MenuCommand = keyof typeof COMMAND_SHORTCUTS
 export const MENU_COMMANDS = Object.keys(COMMAND_SHORTCUTS) as MenuCommand[]
+/** Anything the menu asks of the window: some items have no shortcut. */
+export type MenuAction = MenuCommand | 'find-plugins' | 'update-plugins'
 
 /** Keys a part of the window, or macOS, takes for itself: listed, not changeable. */
 export const FIXED_SHORTCUTS: readonly CommandShortcut[] = [
