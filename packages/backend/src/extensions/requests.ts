@@ -39,6 +39,8 @@ export interface ExtensionGitHub {
   /** The token for whichever sign-in the user chose; undefined when signed out. */
   token(): Promise<string | undefined>
   status(): { state: string; source: 'app' | 'gh' | 'token'; login?: string }
+  /** Asks GitHub about the sign-in: until something does, the status is "signed out". */
+  check(): Promise<{ state: string; source: 'app' | 'gh' | 'token'; login?: string }>
   /** GitHub refused the token: the app checks it again, and asks the user to sign in if so. */
   reportUnauthorized(): void
   /** `https://api.github.com`; tests point it elsewhere. */
@@ -379,9 +381,13 @@ export function createRequestHandler(context: RequestContext) {
         }
         return { data: body.data ?? null, ...(body.errors ? { errors: body.errors } : {}) }
       },
-      'github.user': () => {
+      'github.user': async () => {
         needs('github')
-        const { state, login, source } = signedIn().status()
+        const github = signedIn()
+        // Nothing may have asked GitHub yet, since the app started or since it went offline.
+        const status =
+          github.status().state === 'connected' ? github.status() : await github.check()
+        const { state, login, source } = status
         return state === 'connected' && login ? { login, source } : null
       },
     }
