@@ -166,10 +166,10 @@ const MAX_PREVIEW_BYTES = 256 * 1024
 
 const VIEW = 'rounded px-2 py-0.5 text-xs text-fg-muted aria-pressed:bg-fg/10 aria-pressed:text-fg'
 
-const IMAGE = /\.(png|jpe?g|gif|webp)$/i
+export const IMAGE = /\.(png|jpe?g|gif|webp)$/i
 
 /** A picture of the workspace, as large as fits. */
-function FileImage({ workspaceId, path }: { workspaceId: string; path: string }) {
+export function FileImage({ workspaceId, path }: { workspaceId: string; path: string }) {
   const image = useQuery({
     queryKey: ['file-image', workspaceId, path],
     staleTime: 0,

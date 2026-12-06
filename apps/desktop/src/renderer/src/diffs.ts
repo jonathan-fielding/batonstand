@@ -235,6 +235,7 @@ export function useDiffChanges(workspace: Workspace) {
       listKey(id),
       // The file tab, the folders of the file tree, and the list of artifacts.
       ['file', id],
+      ['file-image', id],
       ['tree', id],
       ['artifacts', id],
     ].map((queryKey) => refresher(queryClient, queryKey))
