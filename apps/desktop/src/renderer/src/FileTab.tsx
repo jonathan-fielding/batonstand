@@ -166,6 +166,33 @@ const MAX_PREVIEW_BYTES = 256 * 1024
 
 const VIEW = 'rounded px-2 py-0.5 text-xs text-fg-muted aria-pressed:bg-fg/10 aria-pressed:text-fg'
 
+const IMAGE = /\.(png|jpe?g|gif|webp)$/i
+
+/** A picture of the workspace, as large as fits. */
+function FileImage({ workspaceId, path }: { workspaceId: string; path: string }) {
+  const image = useQuery({
+    queryKey: ['file-image', workspaceId, path],
+    staleTime: 0,
+    retry: false,
+    queryFn: async () => {
+      const { image } = unwrap(await window.api.invoke('files.image', { workspaceId, path }))
+      return image ? `data:${image.type};base64,${image.data}` : null
+    },
+  })
+  if (image.isPending) return <p className="m-auto text-sm text-fg-muted">Loading…</p>
+  if (!image.data) {
+    return <p className="m-auto text-sm text-fg-muted">This picture can’t be shown.</p>
+  }
+  return (
+    <div
+      data-testid="file-image"
+      className="flex min-h-0 flex-1 items-center justify-center overflow-auto rounded-md border border-border bg-bg-elevated p-4"
+    >
+      <img src={image.data} alt={path} className="max-h-full max-w-full object-contain" />
+    </div>
+  )
+}
+
 const sizeText = (bytes: number) =>
   bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`
 
@@ -229,6 +256,8 @@ export function FileTab({
         </p>
       ) : !file.data ? (
         <p className="m-auto text-sm text-fg-muted">Loading…</p>
+      ) : file.data.binary && IMAGE.test(path) ? (
+        <FileImage workspaceId={workspace.id} path={path} />
       ) : file.data.binary ? (
         <p className="m-auto text-sm text-fg-muted">
           This file isn’t text ({sizeText(file.data.size)}).
