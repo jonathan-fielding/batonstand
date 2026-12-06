@@ -1,8 +1,8 @@
-import type { Http } from '@batonstand/extension-api'
+import type { GitHub as AppGitHub, Http, Json } from '@batonstand/extension-api'
 
 /**
- * The parts of GitHub's GraphQL API this uses, with a personal access token. Requests go
- * through the app, which allows only `api.github.com`.
+ * The parts of GitHub's GraphQL API this uses: through the app's own GitHub sign-in, or with a
+ * personal access token of the extension's own, which the app sends only to `api.github.com`.
  */
 
 export const API = 'https://api.github.com/graphql'
@@ -240,16 +240,27 @@ interface Page<T> {
   pageInfo: { hasNextPage: boolean; endCursor: string | null }
 }
 
-export function createGitHub(token: string, http: Http) {
-  /**
-   * GitHub's answer to a query. With `partial`, what it could answer is enough: parts the token
-   * may not see, such as another organisation's projects, come back null.
-   */
-  async function request<T>(
-    query: string,
-    variables: Record<string, unknown> = {},
-    partial = false,
-  ): Promise<T> {
+/** GraphQL's answer: data, errors, or some of both. */
+export interface Answer {
+  data?: unknown
+  errors?: { message?: string; type?: string }[]
+}
+
+/** Sends a query to GitHub, signed in one way or another. */
+export type Send = (query: string, variables: Record<string, unknown>) => Promise<Answer>
+
+/** Through the app, signed in as it is under Settings → GitHub. */
+export const viaApp =
+  (github: AppGitHub): Send =>
+  (query, variables) =>
+    github.graphql(query, variables as Record<string, Json>).catch((error: Error) => {
+      throw new GitHubError(error.message, 401)
+    })
+
+/** With a token of the extension's own. */
+export const viaToken =
+  (token: string, http: Http): Send =>
+  async (query, variables) => {
     const response = await http.fetch(API, {
       method: 'POST',
       headers: {
@@ -261,22 +272,45 @@ export function createGitHub(token: string, http: Http) {
       body: JSON.stringify({ query, variables }),
     })
     const text = await response.text()
-    let data: { data?: T; errors?: { message?: string; type?: string }[]; message?: string }
+    let data: Answer & { message?: string }
     try {
       data = JSON.parse(text)
     } catch {
       throw new GitHubError(`GitHub answered ${response.status}.`, response.status)
     }
-    if (!response.ok)
+    if (!response.ok) {
       throw new GitHubError(explain(response.status, data.message ?? ''), response.status)
-    const errors = data.errors ?? []
-    if (errors.length > 0 && !(partial && data.data)) {
+    }
+    return data
+  }
+
+/** What's said when Batonstand's own GitHub App may not reach projects. */
+export const APP_CANT =
+  'Batonstand’s GitHub App can’t reach projects. Under Settings → GitHub, sign in with the GitHub CLI or a token instead, or give GitHub Projects a token of its own (GitHub Projects: Connect).'
+
+export function createGitHub(send: Send) {
+  /**
+   * GitHub's answer to a query. With `partial`, what it could answer is enough: parts it may
+   * not see, such as another organisation's projects, come back null.
+   */
+  async function request<T>(
+    query: string,
+    variables: Record<string, unknown> = {},
+    partial = false,
+  ): Promise<T> {
+    const answer = await send(query, variables)
+    const errors = answer.errors ?? []
+    if (errors.length > 0 && !(partial && answer.data)) {
       const missing = errors.some((error) => error.type === 'NOT_FOUND')
       const said = errors.map((error) => error.message ?? '').join(' ')
+      const integration = /not accessible by integration/i.test(said) ? ` ${APP_CANT}` : ''
       // A missing thing is 404, as REST would say.
-      throw new GitHubError(explain(missing ? 404 : 400, said), missing ? 404 : 400)
+      throw new GitHubError(
+        `${explain(missing ? 404 : 400, said)}${integration}`,
+        missing ? 404 : 400,
+      )
     }
-    return data.data as T
+    return answer.data as T
   }
 
   /** Every page of a connection, up to `most`, and whether there were more. */

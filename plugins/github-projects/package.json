@@ -15,7 +15,7 @@
     "directory": "plugins/github-projects"
   },
   "engines": {
-    "batonstand": "^1.2.0"
+    "batonstand": "^1.4.0"
   },
   "files": [
     "dist/host.js"
@@ -44,6 +44,7 @@
       "network": [
         "https://api.github.com"
       ],
+      "github": true,
       "secrets": true,
       "workspaces": [
         "create"
@@ -86,6 +87,10 @@
         {
           "id": "github.removeProject",
           "title": "GitHub Projects: Remove a project"
+        },
+        {
+          "id": "github.chooseStatuses",
+          "title": "GitHub Projects: Choose where items move"
         },
         {
           "id": "github.open",
@@ -148,7 +153,7 @@
         "moveItems": {
           "type": "boolean",
           "title": "Move items",
-          "description": "Change an item's status when work starts on it, and when its pull request is opened or merged.",
+          "description": "Change an item's status when work starts on it, and when its pull request is opened or merged, to the statuses chosen for its project.",
           "default": true
         },
         "comment": {
@@ -156,28 +161,6 @@
           "title": "Comment on issues",
           "description": "Say on the issue which workspace and branch work on it, and link its pull request.",
           "default": true
-        },
-        "statusField": {
-          "type": "string",
-          "title": "Field that makes the columns",
-          "description": "A single select field of the project. The first one is used if there's none of this name.",
-          "default": "Status"
-        },
-        "inProgressStatus": {
-          "type": "string",
-          "title": "Status when work starts",
-          "default": "In Progress"
-        },
-        "inReviewStatus": {
-          "type": "string",
-          "title": "Status when a pull request is opened",
-          "description": "Empty to leave it where it is.",
-          "default": "In Review"
-        },
-        "doneStatus": {
-          "type": "string",
-          "title": "Status when it’s merged",
-          "default": "Done"
         }
       }
     }

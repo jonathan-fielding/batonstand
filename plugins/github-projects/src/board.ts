@@ -6,9 +6,10 @@ import type {
 } from '@batonstand/extension-api'
 import { type Connection, projectLabel } from './connection.ts'
 import { createFilters, filterOptions, isFilter, matching } from './filters.ts'
-import { type Field, type GitHub, type Item, MOST_ITEMS, type Project } from './github.ts'
+import { type GitHub, type Item, MOST_ITEMS, type Project } from './github.ts'
 import { itemReference, optionOf } from './issue.ts'
 import { type Grouping, groupings, swimlanes } from './lanes.ts'
+import { columnsField, type Statuses, selectFields } from './statuses.ts'
 import type { Work } from './work.ts'
 
 /**
@@ -17,8 +18,9 @@ import type { Work } from './work.ts'
  * which to leave out.
  */
 
-/** The choice of project that asks for another. */
+/** The choices of project that ask for another, and for where items move. */
 const ADD_PROJECT = 'add'
+const STATUSES = 'statuses'
 /** The column of items with no status. */
 export const NO_STATUS = 'none'
 
@@ -30,18 +32,14 @@ const OPEN_FOR_MS = 90_000
 const NOT_SET_UP =
   'No GitHub project yet. Run “GitHub Projects: Connect” from the command palette (⌘K).'
 
-/** The single select field whose choices are the columns: the one the settings name, or the first. */
-export function columnsField(project: Project, name: unknown): Field | undefined {
-  const selects = project.fields.filter((field) => field.options)
-  const wanted = String(name ?? '')
-    .trim()
-    .toLowerCase()
-  return selects.find((field) => field.name.toLowerCase() === wanted) ?? selects[0]
-}
-
 const TYPE_BADGE = { Issue: 'Issue', PullRequest: 'Pull request', DraftIssue: 'Draft' }
 
-export function createBoard(ctx: ExtensionContext, connection: Connection, work: Work) {
+export function createBoard(
+  ctx: ExtensionContext,
+  connection: Connection,
+  work: Work,
+  statuses: Statuses,
+) {
   let listener: (() => void) | undefined
   let lastRead = 0
   /** The user is asked to connect once a run, when the board is first opened. */
@@ -76,13 +74,15 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
   const known = async (current: Current) =>
     read?.id === current.project.id ? read.project : projectOf(current)
 
-  const statusField = (project: Project) => columnsField(project, ctx.settings.get('statusField'))
+  /** The single select field whose choices are the columns. */
+  const statusField = async (project: Project) =>
+    columnsField(project, await statuses.chosenField(project.id))
 
   /** How a project's cards are grouped. */
   const groupingKey = (projectId: string) => `swimlanes:${projectId}`
   async function groupingOf(project: Project): Promise<Grouping> {
     const saved = await ctx.storage.kv.get<string>(groupingKey(project.id))
-    const offered = groupings(project, statusField(project)?.id)
+    const offered = groupings(project, (await statusField(project))?.id)
     return offered.some((one) => one.value === saved) ? (saved as string) : 'none'
   }
 
@@ -136,7 +136,7 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
   const provider: BoardProvider = {
     async getColumns() {
       const project = await projectOf(await open())
-      const field = statusField(project)
+      const field = await statusField(project)
       if (!field)
         throw new Error(
           `${project.title} has no single select field, such as Status, to make columns of.`,
@@ -152,7 +152,7 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
     async getCards() {
       const current = await open()
       const project = await known(current)
-      const field = statusField(project)
+      const field = await statusField(project)
       const columns = new Set(field?.options?.map((option) => option.id))
       const chosen = await filters.of(project.id)
       // Only how they're shown changed: the same items, in other lanes or fewer.
@@ -184,7 +184,7 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
     async moveCard(itemId, columnId) {
       const current = await open()
       const project = await known(current)
-      const field = statusField(project)
+      const field = await statusField(project)
       const option = field?.options?.find((one) => one.id === columnId)
       if (!field || (!option && columnId !== NO_STATUS)) {
         throw new Error('The project has changed. Refresh it and try again.')
@@ -205,13 +205,27 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
           choices: [
             ...projects.map((one) => ({ value: one.id, label: projectLabel(one) })),
             { value: ADD_PROJECT, label: 'Add a project…' },
+            { value: STATUSES, label: 'Statuses items move to…' },
           ],
         },
+        // Only when there's a choice of field to make the columns of.
+        ...(selectFields(project).length > 1
+          ? [
+              {
+                id: 'columns',
+                title: 'Columns',
+                value: (await statusField(project))?.id ?? '',
+                choices: selectFields(project)
+                  .slice(0, 200)
+                  .map((field) => ({ value: field.id, label: field.name.slice(0, 200) })),
+              },
+            ]
+          : []),
         {
           id: 'swimlanes',
           title: 'Swimlanes',
           value: await groupingOf(project),
-          choices: groupings(project, statusField(project)?.id),
+          choices: groupings(project, (await statusField(project))?.id),
         },
         ...filterOptions(
           await filters.of(project.id),
@@ -222,7 +236,10 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
     async setOption(option, value) {
       if (option === 'project') {
         if (value === ADD_PROJECT) await connection.chooseProject()
-        else await connection.show(value)
+        else if (value === STATUSES) {
+          const current = await open()
+          await statuses.ask(await known(current))
+        } else await connection.show(value)
         return
       }
       const current = await connection.current()
@@ -234,7 +251,12 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
         return
       }
       const project = await known(current)
-      const offered = groupings(project, statusField(project)?.id)
+      if (option === 'columns') {
+        await statuses.chooseField(project, value)
+        redraw = true
+        return
+      }
+      const offered = groupings(project, (await statusField(project))?.id)
       if (option !== 'swimlanes' || !offered.some((one) => one.value === value)) {
         throw new Error('There’s no such choice.')
       }

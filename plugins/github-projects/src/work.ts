@@ -1,8 +1,8 @@
 import type { ExtensionContext, PullRequestEvent } from '@batonstand/extension-api'
-import { columnsField } from './board.ts'
 import type { ChosenProject, Connection } from './connection.ts'
 import type { GitHub, Project } from './github.ts'
 import { draftFile, issueFile, itemReference, slug } from './issue.ts'
+import type { Stage, Statuses } from './statuses.ts'
 
 /** Items handed to Claude, and moved along their project as the work goes. */
 
@@ -25,25 +25,21 @@ export function remoteName(url: string | null): string | undefined {
   return name?.toLowerCase()
 }
 
-export function createWork(ctx: ExtensionContext, connection: Connection) {
+export function createWork(ctx: ExtensionContext, connection: Connection, statuses: Statuses) {
   let changed = () => {}
   const warn = (text: string) => ctx.ui.toast(text.slice(0, 400), { tone: 'warning' })
   const on = (setting: string) => ctx.settings.get(setting) === true
 
-  /** Moves an item to the status a setting names, if items are to be moved. */
-  async function moveTo(github: GitHub, link: Link, setting: string): Promise<void> {
+  /**
+   * Moves an item to the status its project moves items to at this stage, of its own choices;
+   * nothing if it leaves them where they are, or items aren't to be moved.
+   */
+  async function moveTo(github: GitHub, link: Link, stage: Stage): Promise<void> {
     if (!on('moveItems')) return
-    const wanted = String(ctx.settings.get(setting) ?? '').trim()
-    if (!wanted) return
     const project = await github.project(link.projectId)
-    const field = columnsField(project, ctx.settings.get('statusField'))
-    const option = field?.options?.find((one) => one.name.toLowerCase() === wanted.toLowerCase())
-    if (!field || !option) {
-      throw new Error(
-        `${project.title} has no status “${wanted}”. Name one it has under Settings → Plugins, or leave it empty.`,
-      )
-    }
-    await github.setOption(project.id, link.itemId, field.id, option.id)
+    const { field, moves } = await statuses.movesOf(project)
+    const option = moves[stage]
+    if (field && option) await github.setOption(project.id, link.itemId, field.id, option)
   }
 
   /** Does each, and says which couldn't be done. */
@@ -121,12 +117,18 @@ export function createWork(ctx: ExtensionContext, connection: Connection) {
       const what = reference
         ? `the GitHub issue ${reference}`
         : `a draft issue of the project ${project.title}`
+      // The first time in a project, where its items move is asked too, from its own statuses.
+      const workflow = await statuses.movesOf(project)
+      const askMoves = on('moveItems') && !workflow.chosen && !!workflow.field
       const answer = await ctx.ui.showDialog({
         title: `Assign ${reference ?? 'a draft'} to Claude`,
         message: [
           file.title,
           'Claude gets it as a file, in a new workspace.',
           started ? 'A workspace was already started for this item; this makes another.' : '',
+          askMoves
+            ? `Below, where ${project.title}’s items move as the work goes. It’s kept for the project: change it from the Project menu above the board.`
+            : '',
         ]
           .filter(Boolean)
           .join('\n\n')
@@ -148,9 +150,11 @@ export function createWork(ctx: ExtensionContext, connection: Connection) {
             value: `Read ${ctx.workspaceContext.directory}/${file.name}, ${what}, and implement it.${closes}`,
             required: true,
           },
+          ...(askMoves ? statuses.fields(workflow.field, workflow.moves) : []),
         ],
       })
       if (!answer) return
+      if (askMoves) await statuses.keep(project, answer)
       const repository = repositories.find((one) => one.id === answer.repository)
       if (!repository) throw new Error('That repository is gone.')
       const end = slug(file.title)
@@ -188,7 +192,7 @@ export function createWork(ctx: ExtensionContext, connection: Connection) {
       const where = workspace.branch ? ` on the branch \`${workspace.branch}\`` : ''
       await attempt(
         `Started ${reference ?? file.title}, but not all of it reached GitHub.`,
-        () => moveTo(github, link, 'inProgressStatus'),
+        () => moveTo(github, link, 'start'),
         async () => {
           if (!on('comment') || !link.subject) return
           await github.comment(
@@ -211,7 +215,7 @@ export function createWork(ctx: ExtensionContext, connection: Connection) {
       if (!github) return
       const told = await attempt(
         `${link.reference ?? 'The draft'}’s pull request was ${what}, but not all of it reached GitHub.`,
-        () => moveTo(github, link, what === 'opened' ? 'inReviewStatus' : 'doneStatus'),
+        () => moveTo(github, link, what === 'opened' ? 'review' : 'done'),
         async () => {
           // GitHub links a pull request that says it closes the issue; this says so either way.
           if (what !== 'opened' || !on('comment') || !link.subject) return

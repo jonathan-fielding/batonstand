@@ -6,6 +6,8 @@ import type { FieldValue } from '../github.ts'
  */
 
 export const TOKEN = 'ghp_a-test-token'
+/** The token the app signs in with, which the extension never sees. */
+export const APP_TOKEN = 'ghu_the-apps-token'
 export const LOGIN = 'sam'
 
 const DAY = 24 * 60 * 60 * 1000
@@ -197,6 +199,8 @@ export function createFakeGitHub() {
   const settings = {
     /** How many items a page holds, however many are asked for. */
     pageSize: 100,
+    /** Whether the app's GitHub App may reach projects, as one without that permission can't. */
+    appReachesProjects: true,
   }
 
   const project = (id: unknown) => PROJECTS.find((one) => one.id === id)
@@ -411,6 +415,16 @@ export function createFakeGitHub() {
     const operation = /^\s*(?:query|mutation)\s+(\w+)/.exec(query)?.[1] ?? ''
     const authorization = request.headers.get('authorization')
     requests.push({ operation, variables, authorization })
+    if (authorization === `bearer ${APP_TOKEN}`) {
+      const ofProjects = ['Projects', 'ProjectAt', 'Project', 'Items', 'Item', 'SetOption']
+      if (!settings.appReachesProjects && ofProjects.includes(operation)) {
+        return json({
+          data: null,
+          errors: [{ type: 'FORBIDDEN', message: 'Resource not accessible by integration' }],
+        })
+      }
+      return answer(operation, variables)
+    }
     if (authorization !== `bearer ${TOKEN}`) {
       return json({ message: 'Bad credentials' }, 401)
     }

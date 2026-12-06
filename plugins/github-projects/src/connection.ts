@@ -7,11 +7,15 @@ import {
   GitHubError,
   MOST_PROJECTS,
   type ProjectSummary,
+  viaApp,
+  viaToken,
 } from './github.ts'
+import { WORKFLOW_PREFIX } from './statuses.ts'
 
 /**
- * The token, the projects added and the one shown, and the questions that set them. The token
- * is kept with the app's secrets.
+ * How it signs in to GitHub, the projects added and the one shown, and the questions that set
+ * them. It uses Batonstand's own GitHub sign-in, unless given a token of its own, which is kept
+ * with the app's secrets.
  */
 
 export type ChosenProject = {
@@ -23,14 +27,17 @@ export type ChosenProject = {
 }
 
 const TOKEN = 'token'
-/** The choice of project that asks for its address instead. */
+/** How it signs in: `app` as Batonstand does, or `token` with one of its own. */
+type Auth = 'app' | 'token'
+/** The choices of project that ask for its address, or for a token instead. */
 const BY_ADDRESS = 'address'
+const USE_TOKEN = 'token'
 
-const HELP = `Make a token at github.com → Settings → Developer settings → Personal access tokens.
+const TOKEN_HELP = `A classic token, from github.com → Settings → Developer settings → Personal access tokens, needs the scopes ${CLASSIC_SCOPES.join(', ')}. A fine-grained one needs Projects (read and write) for its owner, and Issues (read and write) and Pull requests (read) for the repositories. It's kept encrypted on this Mac.`
 
-A classic token needs the scopes ${CLASSIC_SCOPES.join(', ')}. A fine-grained one needs Projects (read and write) for its owner, and Issues (read and write) and Pull requests (read) for the repositories.
+const SIGNED_OUT = `GitHub Projects uses Batonstand’s GitHub sign-in. Sign in under Settings → GitHub, then press Connect.
 
-The token is kept encrypted on this Mac.`
+Or give it a token of its own. ${TOKEN_HELP}`
 
 /** `https://github.com/orgs/acme/projects/5`, or `/users/sam/projects/2`. */
 const PROJECT_ADDRESS =
@@ -39,10 +46,12 @@ const PROJECT_ADDRESS =
 export function createConnection(ctx: ExtensionContext) {
   let changed = () => {}
 
-  /** GitHub as the saved token sees it; undefined until one is given. */
+  /** GitHub as the extension signs in to it; undefined until it's connected. */
   async function github(): Promise<GitHub | undefined> {
-    const token = await ctx.secrets.get(TOKEN)
-    return token ? createGitHub(token, ctx.http) : undefined
+    const auth = await ctx.storage.kv.get<Auth>('auth')
+    if (auth === 'app') return createGitHub(viaApp(ctx.github))
+    const token = auth === 'token' ? await ctx.secrets.get(TOKEN) : undefined
+    return token ? createGitHub(viaToken(token, ctx.http)) : undefined
   }
 
   /** The project shown. */
@@ -56,45 +65,86 @@ export function createConnection(ctx: ExtensionContext) {
     const list = projects ?? []
     return project && !list.some((one) => one.id === project.id) ? [...list, project] : list
   }
-  /** The projects, and how each was grouped and filtered. */
+  /** The projects, and how each was grouped, filtered and moved along. */
   async function forgetProjects() {
     const keys = await ctx.storage.kv.keys()
-    const ofProject = (key: string) => key.startsWith('swimlanes:') || key.startsWith(FILTER_PREFIX)
+    const ofProject = (key: string) =>
+      ['swimlanes:', FILTER_PREFIX, WORKFLOW_PREFIX].some((prefix) => key.startsWith(prefix))
     for (const key of keys.filter(ofProject)) await ctx.storage.kv.delete(key)
     await ctx.storage.kv.delete('project')
     await ctx.storage.kv.delete('projects')
   }
 
-  /** Asks for a token until GitHub accepts one; false if the user gives up. */
-  async function askToken(): Promise<boolean> {
-    const before = await ctx.storage.kv.get<string>('login')
+  /** Signed in as someone: another account's projects may mean nothing to this one. */
+  async function signedIn(auth: Auth, login: string) {
+    if ((await ctx.storage.kv.get<string>('login')) !== login) await forgetProjects()
+    if (auth === 'app') await ctx.secrets.delete(TOKEN)
+    await ctx.storage.kv.set('auth', auth)
+    await ctx.storage.kv.set('login', login)
+    changed()
+  }
+
+  /** A token GitHub accepts, kept; the login it's for, or an error to show. */
+  async function tryToken(token: string): Promise<string | Error> {
+    try {
+      const { login } = await createGitHub(viaToken(token, ctx.http)).myself()
+      await ctx.secrets.set(TOKEN, token)
+      await signedIn('token', login)
+      return login
+    } catch (error) {
+      return error as Error
+    }
+  }
+
+  /**
+   * Uses Batonstand's GitHub sign-in if there is one, without asking. Otherwise asks the user
+   * to sign in to Batonstand, or for a token of its own; false if they give up.
+   */
+  async function askSignIn(): Promise<boolean> {
+    const app = await ctx.github.user()
+    if (app) {
+      await signedIn('app', app.login)
+      return true
+    }
     let problem: string | undefined
     for (;;) {
       const answer = await ctx.ui.showDialog({
         title: 'Connect to GitHub Projects',
-        message: problem ?? HELP,
+        message: problem ?? SIGNED_OUT,
         confirmLabel: 'Connect',
-        fields: [{ id: 'token', label: 'Personal access token', type: 'password', required: true }],
+        fields: [{ id: 'token', label: 'A token of its own (optional)', type: 'password' }],
       })
       if (!answer) return false
       const token = (answer.token ?? '').trim()
       if (!token) {
-        problem = 'Enter the token.'
+        const now = await ctx.github.user()
+        if (now) {
+          await signedIn('app', now.login)
+          return true
+        }
+        problem = `Batonstand still isn’t signed in to GitHub. Sign in under Settings → GitHub, or give a token.`
         continue
       }
-      let login: string
-      try {
-        login = (await createGitHub(token, ctx.http).myself()).login
-      } catch (error) {
-        problem = (error as Error).message.slice(0, 1000)
-        continue
-      }
-      // Another account's projects may mean nothing to this one.
-      if (before !== login) await forgetProjects()
-      await ctx.secrets.set(TOKEN, token)
-      await ctx.storage.kv.set('login', login)
-      changed()
-      return true
+      const login = await tryToken(token)
+      if (typeof login === 'string') return true
+      problem = login.message.slice(0, 1000)
+    }
+  }
+
+  /** Asks for a token of its own, to use instead of the app's sign-in; false if refused. */
+  async function askToken(why: string): Promise<boolean> {
+    let problem: string | undefined
+    for (;;) {
+      const answer = await ctx.ui.showDialog({
+        title: 'Use a token for GitHub Projects',
+        message: problem ?? `${why}\n\n${TOKEN_HELP}`.trim(),
+        confirmLabel: 'Use token',
+        fields: [{ id: 'token', label: 'Personal access token', type: 'password', required: true }],
+      })
+      if (!answer) return false
+      const login = await tryToken((answer.token ?? '').trim())
+      if (typeof login === 'string') return true
+      problem = login.message.slice(0, 1000)
     }
   }
 
@@ -144,11 +194,25 @@ export function createConnection(ctx: ExtensionContext) {
   async function askProject(): Promise<boolean> {
     const client = await github()
     if (!client) return false
-    const found = await client.projects()
+    const auth = await ctx.storage.kv.get<Auth>('auth')
+    let found: ProjectSummary[] = []
+    let problem: string | undefined
+    try {
+      found = await client.projects()
+    } catch (error) {
+      if (!(error instanceof GitHubError)) throw error
+      // Batonstand's own sign-in may not reach projects: a token of its own can.
+      if (auth === 'app') return (await askToken(error.message)) && askProject()
+      throw error
+    }
+    if (found.length === 0 && auth === 'app') {
+      problem =
+        'Batonstand’s GitHub sign-in shows no projects. Add one by its address, or use a token that can see them.'
+    }
     const current = await chosen()
     const answer = await ctx.ui.showDialog({
       title: 'Add a GitHub project',
-      message: 'Projects you add are listed above the board, to switch between.',
+      message: problem ?? 'Projects you add are listed above the board, to switch between.',
       confirmLabel: 'Show project',
       fields: [
         {
@@ -158,15 +222,19 @@ export function createConnection(ctx: ExtensionContext) {
           value: current?.id ?? found[0]?.id ?? BY_ADDRESS,
           options: [
             ...found
-              .slice(0, MOST_PROJECTS - 1)
+              .slice(0, MOST_PROJECTS - 2)
               .map((project) => ({ value: project.id, label: projectLabel(describe(project)) }))
               .sort((a, b) => a.label.localeCompare(b.label)),
             { value: BY_ADDRESS, label: 'Another, by its address…' },
+            ...(auth === 'app' ? [{ value: USE_TOKEN, label: 'Use a token of its own…' }] : []),
           ],
         },
       ],
     })
     if (!answer) return false
+    if (answer.project === USE_TOKEN) {
+      return (await askToken('Instead of Batonstand’s GitHub sign-in.')) && askProject()
+    }
     const project =
       answer.project === BY_ADDRESS
         ? await askAddress(client)
@@ -220,7 +288,7 @@ export function createConnection(ctx: ExtensionContext) {
     return talking
   }
 
-  const connect = () => one(async () => (await askToken()) && askProject())
+  const connect = () => one(async () => (await askSignIn()) && askProject())
 
   return {
     github,
@@ -232,7 +300,7 @@ export function createConnection(ctx: ExtensionContext) {
       const [client, project] = await Promise.all([github(), chosen()])
       return client && project ? { github: client, project } : undefined
     },
-    /** Who the token belongs to. */
+    /** Who it's signed in to GitHub as. */
     login: () => ctx.storage.kv.get<string>('login'),
     connect,
     /** The projects added, to switch between. */
@@ -256,6 +324,7 @@ export function createConnection(ctx: ExtensionContext) {
     },
     async disconnect() {
       await ctx.secrets.delete(TOKEN)
+      await ctx.storage.kv.delete('auth')
       await ctx.storage.kv.delete('login')
       await forgetProjects()
       changed()

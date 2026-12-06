@@ -12,7 +12,7 @@ import packageJson from '../package.json' with { type: 'json' }
 import { REFRESH_MS } from './board.ts'
 import { parseReference } from './github.ts'
 import { activate, deactivate } from './index.ts'
-import { createFakeGitHub, TOKEN } from './testing/fake-github.ts'
+import { APP_TOKEN, createFakeGitHub, TOKEN } from './testing/fake-github.ts'
 import { remoteName } from './work.ts'
 
 let github: ReturnType<typeof createFakeGitHub>
@@ -31,6 +31,8 @@ let mentions: MentionProvider
 let commands: Map<string, () => unknown>
 let events: Map<string, (event: never) => unknown>
 let tools: Map<string, (input: Record<string, Json>) => string | Promise<string>>
+/** Whether Batonstand is signed in to GitHub, which it lends the extension. */
+let appSignedIn: boolean
 
 /** The app as the extension sees it, with only what it asks for. */
 function context(): ExtensionContext {
@@ -50,6 +52,21 @@ function context(): ExtensionContext {
       },
     },
     http: { fetch: (url: string, init?: RequestInit) => github.handle(new Request(url, init)) },
+    // As the app answers: signed in with a token the extension never sees.
+    github: {
+      user: async () => (appSignedIn ? { login: 'sam', source: 'app' } : undefined),
+      graphql: async (query: string, variables: Record<string, Json>) => {
+        if (!appSignedIn) throw new Error('Batonstand isn’t signed in to GitHub.')
+        const response = await github.handle(
+          new Request('https://api.github.com/graphql', {
+            method: 'POST',
+            headers: { authorization: `bearer ${APP_TOKEN}` },
+            body: JSON.stringify({ query, variables }),
+          }),
+        )
+        return response.json()
+      },
+    },
     ui: {
       toast: async (words: string) => void toasts.push(words),
       openPage: async (page: string) => void opened.push(page),
@@ -115,11 +132,8 @@ beforeEach(() => {
   settings = new Map<string, SettingValue>([
     ['moveItems', true],
     ['comment', true],
-    ['statusField', 'Status'],
-    ['inProgressStatus', 'In Progress'],
-    ['inReviewStatus', 'in review'],
-    ['doneStatus', 'Done'],
   ])
+  appSignedIn = true
   answers = []
   dialogs = []
   toasts = []
@@ -137,7 +151,14 @@ afterEach(() => {
 })
 
 const run = (command: string) => commands.get(command)?.()
+/** With Batonstand's own sign-in: only the project is asked. */
 const connect = async () => {
+  answers.push({ project: 'PVT_roadmap' })
+  await run('github.connect')
+}
+/** With a token of the extension's own, Batonstand not being signed in. */
+const connectWithToken = async () => {
+  appSignedIn = false
   answers.push({ token: TOKEN }, { project: 'PVT_roadmap' })
   await run('github.connect')
 }
@@ -168,7 +189,36 @@ describe('the GitHub Projects extension', () => {
     expect(github.requests).toEqual([])
   })
 
-  it('connects, asking again until GitHub accepts the token, and shows the board', async () => {
+  it('uses Batonstand’s GitHub sign-in without asking for a token', async () => {
+    await connect()
+    expect(dialogs.map((dialog) => dialog.title)).toEqual(['Add a GitHub project'])
+    expect(secrets.size).toBe(0)
+    expect(kv.get('auth')).toBe('app')
+    expect(github.requests.map((r) => r.authorization)).toEqual(
+      github.requests.map(() => `bearer ${APP_TOKEN}`),
+    )
+    expect(dialogs[0]?.fields?.[0]?.options?.at(-1)).toEqual({
+      value: 'token',
+      label: 'Use a token of its own…',
+    })
+    expect((await cardsOf()).map((card) => card.id)).toHaveLength(4)
+  })
+
+  it('asks for a token when Batonstand’s GitHub App can’t reach projects', async () => {
+    github.settings.appReachesProjects = false
+    answers.push({ token: TOKEN }, { project: 'PVT_roadmap' })
+    await run('github.connect')
+    expect(dialogs[0]?.title).toBe('Use a token for GitHub Projects')
+    expect(dialogs[0]?.message).toContain('Batonstand’s GitHub App can’t reach projects')
+    expect(secrets.get('token')).toBe(TOKEN)
+    expect(kv.get('auth')).toBe('token')
+    // A token of its own offers no token instead.
+    expect(dialogs[1]?.fields?.[0]?.options?.map((one) => one.value)).not.toContain('token')
+    expect(await board.getColumns()).toHaveLength(5)
+  })
+
+  it('without Batonstand signed in, asks it to be, or for a token, and shows the board', async () => {
+    appSignedIn = false
     answers.push(
       { token: ' ' },
       { token: 'wrong' },
@@ -179,11 +229,12 @@ describe('the GitHub Projects extension', () => {
     )
     await run('github.connect')
     expect(dialogs.map((dialog) => dialog.message)).toEqual([
-      expect.stringContaining('scopes project, repo, read:org'),
-      'Enter the token.',
+      expect.stringContaining('Sign in under Settings → GitHub'),
+      expect.stringContaining('still isn’t signed in'),
       expect.stringContaining('didn’t accept the token'),
       expect.stringContaining('Projects you add'),
     ])
+    expect(dialogs[0]?.message).toContain('scopes project, repo, read:org')
     expect(dialogs[0]?.fields?.[0]?.type).toBe('password')
     expect(secrets.get('token')).toBe(TOKEN)
     expect(kv.get('login')).toBe('sam')
@@ -228,7 +279,7 @@ describe('the GitHub Projects extension', () => {
   })
 
   it('says when the token is refused later', async () => {
-    await connect()
+    await connectWithToken()
     secrets.set('token', 'expired')
     await expect(cardsOf()).rejects.toThrow('run “GitHub Projects: Connect”')
   })
@@ -272,6 +323,7 @@ describe('the GitHub Projects extension', () => {
         { value: 'PVT_roadmap', label: 'Roadmap (acme)' },
         { value: 'PVT_public', label: 'Open source (beacon)' },
         { value: 'add', label: 'Add a project…' },
+        { value: 'statuses', label: 'Statuses items move to…' },
       ],
     })
     await board.setOption?.('project', 'PVT_roadmap')
@@ -293,9 +345,20 @@ describe('the GitHub Projects extension', () => {
     await expect(board.moveCard?.('PVTI_1', 'gone')).rejects.toThrow('The project has changed')
   })
 
-  it('makes columns of another single select field when the settings name one', async () => {
-    settings.set('statusField', 'priority')
+  it('makes columns of another single select field when one is chosen', async () => {
     await connect()
+    await cardsOf()
+    const options = await board.getOptions?.()
+    expect(options?.find((one) => one.id === 'columns')).toEqual({
+      id: 'columns',
+      title: 'Columns',
+      value: 'F_status',
+      choices: [
+        { value: 'F_status', label: 'Status' },
+        { value: 'F_priority', label: 'Priority' },
+      ],
+    })
+    await board.setOption?.('columns', 'F_priority')
     expect((await board.getColumns()).map((column) => column.title)).toEqual([
       'No Priority',
       'High',
@@ -308,6 +371,11 @@ describe('the GitHub Projects extension', () => {
       ['PVTI_3', 'low'],
       ['PVTI_4', 'none'],
     ])
+    // Priority isn't offered as swimlanes now, and Status is.
+    const lanes = (await board.getOptions?.())?.find((one) => one.id === 'swimlanes')
+    expect(lanes?.choices.map((one) => one.label)).toContain('Status')
+    expect(lanes?.choices.map((one) => one.label)).not.toContain('Priority')
+    await expect(board.setOption?.('columns', 'F_sprint')).rejects.toThrow('no such choice')
   })
 
   it('groups cards into swimlanes, and each project remembers how', async () => {
@@ -456,17 +524,70 @@ describe('the GitHub Projects extension', () => {
     expect(github.comments).toEqual([])
   })
 
-  it('warns when the project has no status of the name the settings give', async () => {
-    settings.set('inReviewStatus', 'Waiting')
-    await startIssue()
+  it('moves items to the statuses chosen for the project, from its own', async () => {
+    await connect()
+    await board.getColumns()
+    answers.push({
+      repository: 'r1',
+      base: '',
+      message: 'Do it',
+      'move.start': 'todo',
+      'move.review': '',
+      'move.done': 'done',
+    })
+    await board.runAction?.('assign', 'PVTI_1')
+    const asked = dialogs.at(-1)
+    expect(asked?.message).toContain('where Roadmap’s items move')
+    // The project's own statuses, guessed from their names until chosen.
+    const moves = asked?.fields?.filter((field) => field.id.startsWith('move.'))
+    expect(moves?.map((field) => [field.id, field.value])).toEqual([
+      ['move.start', 'doing'],
+      ['move.review', 'review'],
+      ['move.done', 'done'],
+    ])
+    expect(moves?.[0]?.options?.map((option) => option.label)).toEqual([
+      'Leave it where it is',
+      'Todo',
+      'In Progress',
+      'In Review',
+      'Done',
+    ])
+    expect(kv.get('workflow:PVT_roadmap')).toEqual({
+      moves: { start: 'todo', review: '', done: 'done' },
+    })
+    await board.moveCard?.('PVTI_1', 'doing')
     await hear('pullRequest.opened', 'w1')
-    expect(toasts).toEqual([expect.stringContaining('Roadmap has no status “Waiting”')])
-    expect(github.comments).toHaveLength(2)
-    // It's tried again the next time it's heard.
-    settings.set('inReviewStatus', '')
+    // Left where it was.
+    expect(github.statusOf('PVTI_1')).toBe('In Progress')
+    await hear('pullRequest.merged', 'w1')
+    expect(github.statusOf('PVTI_1')).toBe('Done')
+    expect(toasts).toEqual([])
+
+    // Asked only the first time in a project.
+    answers.push({ repository: 'r1', base: '', message: 'Do it' })
+    await board.runAction?.('assign', 'PVTI_4')
+    expect(dialogs.at(-1)?.fields?.some((field) => field.id.startsWith('move.'))).toBe(false)
+    expect(github.statusOf('PVTI_4')).toBe('Todo')
+
+    // And changed from the Project menu.
+    answers.push({ 'move.start': 'review', 'move.review': 'review', 'move.done': '' })
+    await board.setOption?.('project', 'statuses')
+    expect(dialogs.at(-1)?.title).toBe('Statuses in Roadmap')
+    expect(kv.get('workflow:PVT_roadmap')).toEqual({
+      moves: { start: 'review', review: 'review', done: '' },
+    })
+  })
+
+  it('guesses nothing for a field whose choices name no stage', async () => {
+    await connect()
+    await board.getColumns()
+    await board.setOption?.('columns', 'F_priority')
+    answers.push({ repository: 'r1', base: '', message: 'Do it' })
+    await board.runAction?.('assign', 'PVTI_1')
+    const moves = dialogs.at(-1)?.fields?.filter((field) => field.id.startsWith('move.'))
+    expect(moves?.map((field) => field.value)).toEqual(['', '', ''])
     await hear('pullRequest.opened', 'w1')
-    expect(toasts).toHaveLength(1)
-    expect(github.comments).toHaveLength(3)
+    expect(github.items[0]?.values).toMatchObject({ F_status: 'todo', F_priority: 'high' })
   })
 
   it('assigns a draft, which has no issue to comment on', async () => {
@@ -548,7 +669,7 @@ describe('the GitHub Projects extension', () => {
   })
 
   it('opens the board from the command palette', async () => {
-    answers.push({ token: TOKEN }, { project: 'PVT_roadmap' })
+    answers.push({ project: 'PVT_roadmap' })
     await run('github.open')
     expect(opened).toEqual(['github.project'])
   })

@@ -8,17 +8,32 @@ project's board in the app, and issues for Claude to work on.
 1. In Batonstand, open **Settings → Plugins**, enter `@batonstand/github-projects` and install
    it. Until it's published, build it (`pnpm --filter @batonstand/github-projects build`) and use
    **Load from folder** on this folder.
-2. Make a token (below).
-3. Click **GitHub Projects** in the sidebar, or run **GitHub Projects: Connect** (⌘K). Give the
-   token, then choose a project.
+2. Sign Batonstand in to GitHub under **Settings → GitHub**, if it isn't already. GitHub Projects
+   uses that sign-in: there's no token to copy.
+3. Click **GitHub Projects** in the sidebar, or run **GitHub Projects: Connect** (⌘K), and choose
+   a project.
 4. To show other projects, choose **Add a project…** from the **Project** menu above the board,
    or run **GitHub Projects: Add a project**. A project that isn't listed, such as another
    organisation's, can be added by its address. **GitHub Projects: Remove a project** takes one
    away.
 
-### The token
+### Signing in
 
-At <https://github.com/settings/tokens>, make either kind:
+GitHub Projects asks GitHub through the app, as the app is signed in under **Settings → GitHub**;
+it never sees the sign-in. What it can reach depends on how the app signs in:
+
+- **The GitHub CLI** (`gh`): whatever your account can, once `gh` has the `project` scope. Add it
+  with `gh auth refresh -s project`.
+- **A token**: whatever the token can (see below).
+- **Batonstand's GitHub App**: only what the App is installed on and allowed to do. It needs the
+  organisation **Projects** permission to reach an organisation's projects, and may not reach
+  projects owned by a personal account at all.
+
+When the app's sign-in can't see your projects, GitHub Projects offers to use a token of its own
+instead (also **Use a token of its own…** in the project list). **GitHub Projects: Disconnect**
+forgets it, and goes back to the app's sign-in next time.
+
+A token, made at <https://github.com/settings/tokens>, is either:
 
 - **Classic:** the scopes `project`, `repo` and `read:org`. `read:project` is enough to only look,
   but not to move items.
@@ -32,8 +47,8 @@ At <https://github.com/settings/tokens>, make either kind:
 - **Board.** A column for each choice of the project's **Status** field, and **No Status** for
   items without one, read again each minute while it's open. Drag a card, or use its menu, to
   change its status. Issues, pull requests and draft issues are shown; archived items aren't.
-  Switch between the projects you've added with the **Project** menu above it. To make columns
-  of another single select field, name it under **Settings → Plugins**.
+  Switch between the projects you've added with the **Project** menu above it. A project with
+  more than one single select field has a **Columns** menu, to make the columns of another.
 - **Swimlanes.** Group the cards into rows by **assignee**, **repository**, **milestone**, or any
   of the project's single select or iteration fields, such as Priority or Sprint. Items without
   one go in the last row. Each project remembers its own choice.
@@ -48,11 +63,13 @@ At <https://github.com/settings/tokens>, make either kind:
   comments) as a file Claude reads. Claude is asked to write “Closes owner/name#123” in its pull
   request, so GitHub links the two. Claude plans first, and waits for your approval (Settings →
   Plugins → **Plan first for extensions**).
-- **The item follows.** Its status is set to “In Progress” and the issue is told of the workspace
-  and branch; when the workspace's pull request is opened the status becomes “In Review” and the
-  issue gets the link, and when it's merged, “Done”. Names are matched whatever their capitals.
-  A project without a status of that name gets a warning: name one it has, or leave the setting
-  empty to skip that step. Batonstand has to be running to hear of pull requests.
+- **The item follows.** Its status changes when work starts, when the workspace's pull request is
+  opened, and when it's merged, to statuses of the project's own. The first time you assign one
+  of a project's items, you choose which (or to leave it where it is) from that project's
+  statuses, guessed from their names: “In progress”, “In review” and “Done”, say. Each project
+  keeps its own choice; change it with **Statuses items move to…** in the **Project** menu, or
+  **GitHub Projects: Choose where items move**. The issue is told of the workspace and branch,
+  and given the pull request's link. Batonstand has to be running to hear of pull requests.
 - **Mentions.** Type `#` to find an issue or pull request in the repositories of your projects'
   owners, or write one as `owner/name#123`: Claude gets it as a file.
 - **Tools for Claude.** In any chat, Claude can read an issue or pull request
@@ -61,17 +78,17 @@ At <https://github.com/settings/tokens>, make either kind:
 
 Turn GitHub Projects off for one repository in the repository's settings, under **Extensions**.
 
-Under **Settings → Plugins** you can turn off moving items or commenting, choose the field that
-makes the columns, and name your project's statuses.
+Under **Settings → Plugins** you can turn off moving items or commenting.
 
 ## What leaves your Mac
 
-Only requests to `api.github.com`, with your token: reading your projects, their fields and
+Only requests to `api.github.com`, made by the app with its GitHub sign-in, or with the token
+you gave GitHub Projects: reading your projects, their fields and
 items; searching for what you type after `#` among your projects' owners' issues; reading each
 issue written as `owner/name#123` in your messages, and those Claude asks for; posting the
 comments you let it; and, unless turned off, changing items' status and commenting on issues
-(the comments name the workspace and branch, and link the pull request). The token is kept
-encrypted with your Keychain.
+(the comments name the workspace and branch, and link the pull request). A token of its own is
+kept encrypted with your Keychain.
 
 An issue's words are written by whoever can edit it. Read what Claude plans before you approve
 it.

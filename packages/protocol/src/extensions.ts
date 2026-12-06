@@ -137,6 +137,8 @@ export const ExtensionPermissions = z.strictObject({
   agentTools: z.boolean().optional(),
   /** Asking Claude for text, outside any chat. */
   claude: z.boolean().optional(),
+  /** Asking GitHub, signed in as the app is, without being given the sign-in. */
+  github: z.boolean().optional(),
 })
 export type ExtensionPermissions = z.infer<typeof ExtensionPermissions>
 
@@ -164,6 +166,7 @@ export const permissionList = ({
   events = [],
   workspaceContext,
   claude,
+  github,
 }: ExtensionPermissions): string[] => [
   ...new Set([
     ...network.map((pattern) => `${NETWORK}${pattern}`),
@@ -174,6 +177,7 @@ export const permissionList = ({
     ...events.map((name) => `events:${name}`),
     ...(workspaceContext ? ['workspaceContext'] : []),
     ...(claude ? ['claude'] : []),
+    ...(github ? ['github'] : []),
   ]),
 ]
 
@@ -196,6 +200,8 @@ const PERMISSIONS: Record<string, string> = {
     'Count how you use Batonstand: how often and how long, never your messages, code or file names',
   workspaceContext: 'Add files to your workspaces, in .context/',
   claude: 'Ask Claude questions of its own, using your Claude account',
+  github:
+    'Use your GitHub sign-in to read and change whatever it can reach on GitHub, without seeing the sign-in',
 }
 
 /** A granted permission in words. */

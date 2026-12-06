@@ -23,6 +23,8 @@ import { createDatabase } from './database.ts'
 
 export type Load = (path: string) => Promise<unknown>
 
+type GitHubUser = NonNullable<Awaited<ReturnType<ExtensionContext['github']['user']>>>
+
 const load: Load = (path) => import(/* @vite-ignore */ pathToFileURL(path).href)
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -139,6 +141,10 @@ export function runExtensionHost(port: MessagePortLike, loadModule: Load = load)
         openWorkspace: (id) => done('ui.openWorkspace', { workspaceId: id }),
         showDialog: async (dialog) =>
           (await request<Record<string, string> | null>('ui.showDialog', dialog)) ?? undefined,
+      },
+      github: {
+        graphql: (query, variables = {}) => request('github.graphql', { query, variables }),
+        user: async () => (await request<GitHubUser | null>('github.user', {})) ?? undefined,
       },
       repositories: { list: () => request('repositories.list', {}) },
       workspaces: {
