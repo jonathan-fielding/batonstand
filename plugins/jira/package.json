@@ -1,6 +1,6 @@
 {
   "name": "@batonstand/jira",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Jira for Batonstand: your board, and tickets for Claude to work on",
   "license": "MIT",
   "type": "module",
