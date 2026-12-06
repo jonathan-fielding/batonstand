@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.13.0
+
+### Minor Changes
+
+- [#81](https://github.com/jonathan-fielding/batonstand/pull/81) [`efc04e3`](https://github.com/jonathan-fielding/batonstand/commit/efc04e3957acf6d0136d900ea73ba4bc114b5378) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Plugins can ask GitHub through Batonstand's own GitHub sign-in, if they ask to (the new `github` permission), without ever seeing the sign-in. The plugin API is now 1.4.0.
+
+### Patch Changes
+
+- [#81](https://github.com/jonathan-fielding/batonstand/pull/81) [`efc04e3`](https://github.com/jonathan-fielding/batonstand/commit/efc04e3957acf6d0136d900ea73ba4bc114b5378) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Web addresses (https) in an extension's dialog are links that open in your browser.
+
+- [#81](https://github.com/jonathan-fielding/batonstand/pull/81) [`efc04e3`](https://github.com/jonathan-fielding/batonstand/commit/efc04e3957acf6d0136d900ea73ba4bc114b5378) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - The plugin install dialog is wider, and lists what an extension asks to do under plain headings, with what goes together said once. Confirmation dialogs keep their title and buttons in view however long they are.
+
 ## 0.12.0
 
 ### Minor Changes
