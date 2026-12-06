@@ -227,8 +227,10 @@ const ALL = [
   toolPermission({ name: 'note', readOnly: false }),
 ]
 
-/** The app's GitHub sign-in, as the tests set it, and what GitHub was sent. */
-/** The app's sign-in; like the app's, its status says "signed out" until GitHub's been asked. */
+/**
+ * The app's GitHub sign-in, as the tests set it, and what GitHub was sent. Like the app's, its
+ * status says "signed out" until GitHub's been asked.
+ */
 const gitHub = { token: 'gho_app' as string | undefined, unauthorized: 0, checked: false }
 const gitHubStatus = () =>
   gitHub.checked && gitHub.token
