@@ -11,6 +11,7 @@ export type HostCall =
   | { method: 'pageRequest'; page: string; message: unknown }
   | { method: 'board'; provider: string }
   | { method: 'moveCard'; provider: string; cardId: string; columnId: string }
+  | { method: 'cardDetails'; provider: string; cardId: string }
   | { method: 'cardAction'; provider: string; cardId: string; actionId: string }
   | { method: 'laneAction'; provider: string; laneId: string; actionId: string }
   | { method: 'setBoardOption'; provider: string; optionId: string; value: string }

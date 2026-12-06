@@ -53,6 +53,10 @@ export function activate(ctx) {
       cards.find((card) => card.id === id).columnId = columnId
       changed()
     },
+    getCardDetails: (id) => ({
+      facts: [{ label: 'Reporter', value: 'Alex' }],
+      body: '## Steps\\n\\n- Write about ' + id + '\\n\\n<b>raw</b>',
+    }),
     actions: [{ id: 'start', title: 'Start work' }, { id: 'show', title: 'Show its workspace' }],
     runAction: async (action, id) => {
       if (action === 'show') {
@@ -259,6 +263,27 @@ describe('an extension’s board in the packaged app', () => {
     await card('AB-2').dragTo(column('todo'))
     await expect.poll(() => inColumn('todo')).toEqual(['AB-2'])
     await board().getByRole('button', { name: 'Refresh' }).click()
+    await expect.poll(() => inColumn('todo')).toEqual(['AB-2'])
+  })
+
+  it('shows what a card holds when it’s clicked, and moves it from there', async () => {
+    await card('AB-2')
+      .getByRole('button', { name: /Write the guide/ })
+      .first()
+      .click()
+    const details = page.getByTestId('card-details')
+    await details.getByRole('heading', { name: 'Steps' }).waitFor()
+    expect(await details.textContent()).toContain('Write about AB-2')
+    expect(await details.textContent()).toContain('Alex')
+    // The extension's raw HTML isn't drawn.
+    expect(await details.locator('b').count()).toBe(0)
+    expect(await details.getByRole('button', { name: 'Start work' }).isVisible()).toBe(true)
+    await shot('board-card-details')
+    await details.getByRole('combobox', { name: 'Column' }).selectOption('doing')
+    await expect.poll(() => inColumn('doing')).toEqual(['AB-1', 'AB-2'])
+    await details.getByRole('button', { name: 'Close' }).click()
+    await details.waitFor({ state: 'detached' })
+    await card('AB-2').dragTo(column('todo'))
     await expect.poll(() => inColumn('todo')).toEqual(['AB-2'])
   })
 

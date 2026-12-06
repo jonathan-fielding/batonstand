@@ -307,6 +307,20 @@ export interface BoardCard {
   laneId?: string
 }
 
+/**
+ * What a card holds beyond its face, shown when it's clicked: in a large window, with its column
+ * to change and the board's actions as buttons.
+ */
+export interface BoardCardDetails {
+  /** Short facts shown beside it, such as its priority or who reported it; up to 20. */
+  facts?: { label: string; value: string }[]
+  /**
+   * Its description, comments and the like, as Markdown (GitHub-flavoured); up to 200,000
+   * characters. Raw HTML isn't shown, nor pictures from the web.
+   */
+  body?: string
+}
+
 /** A row of the board across its columns, such as an epic's. */
 export interface BoardLane {
   id: string
@@ -335,6 +349,13 @@ export interface BoardProvider {
   /** What's offered on each card. */
   actions?: { id: string; title: string }[]
   runAction?(actionId: string, cardId: string): unknown
+  /**
+   * With it, clicking a card shows what it holds, in the app, instead of opening its `url`.
+   * Undefined if there's no such card.
+   */
+  getCardDetails?(
+    cardId: string,
+  ): BoardCardDetails | undefined | Promise<BoardCardDetails | undefined>
   /** One of a lane's buttons was pressed; the board is read again after. */
   runLaneAction?(actionId: string, laneId: string): unknown
   /**

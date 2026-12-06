@@ -7,7 +7,7 @@ import { isLocalHost, parseAddress } from './preview.ts'
  */
 
 /** The plugin format's version: what a package's `engines.batonstand` is matched against. */
-export const PLUGIN_API_VERSION = '1.4.0'
+export const PLUGIN_API_VERSION = '1.5.0'
 /** What a package lists in its keywords to be found. */
 export const PLUGIN_KEYWORD = 'batonstand-plugin'
 
