@@ -1,0 +1,43 @@
+{
+  "ui": {
+    "bg": "#f8f9f1",
+    "bg-elevated": "#eceedf",
+    "fg": "#141a0e",
+    "fg-muted": "#39422e",
+    "border": "#c8cdb2",
+    "accent": "#2f5719",
+    "danger": "#8f1f1b",
+    "warning": "#634500",
+    "success": "#17541f"
+  },
+  "diff": {
+    "added-bg": "#17541f26",
+    "removed-bg": "#8f1f1b26",
+    "added-fg": "#17541f",
+    "removed-fg": "#8f1f1b"
+  },
+  "terminal": {
+    "background": "#f8f9f1",
+    "foreground": "#141a0e",
+    "cursor": "#2f5719",
+    "ansi": [
+      "#1b2613",
+      "#862824",
+      "#26561e",
+      "#624500",
+      "#234c62",
+      "#64385a",
+      "#17564a",
+      "#d5deb0",
+      "#4a5639",
+      "#97372f",
+      "#396e23",
+      "#765600",
+      "#316078",
+      "#78486d",
+      "#1f685a",
+      "#f9fbec"
+    ]
+  },
+  "syntax": "./syntax/matcha.json"
+}

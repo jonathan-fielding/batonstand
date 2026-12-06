@@ -1,0 +1,39 @@
+{
+  "name": "@batonstand/theme-cotton-candy",
+  "version": "1.0.0",
+  "description": "The Cotton Candy theme for Batonstand",
+  "license": "MIT",
+  "keywords": [
+    "batonstand-plugin",
+    "batonstand-theme",
+    "cotton-candy"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jonathan-fielding/batonstand.git",
+    "directory": "themes/cotton-candy"
+  },
+  "engines": {
+    "batonstand": "^1.0.0"
+  },
+  "files": [
+    "*.json",
+    "syntax",
+    "docs/images/default.png"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "batonstand": {
+    "kind": "theme",
+    "themes": [
+      {
+        "id": "cotton-candy",
+        "label": "Cotton Candy",
+        "appearance": "light",
+        "tokens": "./cotton-candy.json"
+      }
+    ]
+  }
+}
