@@ -46,6 +46,9 @@ export function CardDetails({
   useEffect(() => {
     const dialog = ref.current
     if (dialog && !dialog.open) dialog.showModal()
+    // Opening it focuses its first control, the close button; the window itself is better,
+    // for it shows no ring and Tab still reaches the buttons.
+    dialog?.focus()
   }, [])
   const column = board.columns.find((one) => one.id === card.columnId)
   const busy = running !== undefined
@@ -54,6 +57,7 @@ export function CardDetails({
       ref={ref}
       aria-label={card.title}
       data-testid="card-details"
+      tabIndex={-1}
       onClose={onClose}
       onKeyDown={(event) => {
         // The browser's own Esc-to-close needs a focused window.
@@ -66,7 +70,7 @@ export function CardDetails({
         // A click on the backdrop lands on the dialog itself.
         if (event.target === event.currentTarget) onClose()
       }}
-      className="m-auto h-[min(48rem,88vh)] w-[min(60rem,92vw)] overflow-hidden rounded-xl border border-border bg-bg p-0 text-fg shadow-2xl backdrop:bg-black/30"
+      className="m-auto h-[min(48rem,88vh)] w-[min(60rem,92vw)] overflow-hidden rounded-xl border border-border bg-bg p-0 text-fg shadow-2xl outline-none backdrop:bg-black/30"
     >
       <div className="flex h-full flex-col text-sm">
         <header className="flex shrink-0 items-start gap-3 border-b border-border px-5 pt-4 pb-3">
