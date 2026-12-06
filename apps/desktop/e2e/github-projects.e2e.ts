@@ -154,6 +154,14 @@ describe('the GitHub Projects extension in the packaged app', () => {
       'https://github.com/settings/tokens/new?scopes=project,repo,read:org&description=Batonstand%20GitHub%20Projects',
     )
     expect(said).toContain('Or leave it empty')
+    // The address is a link, which opens in the browser.
+    const link = asking.getByRole('link', { name: /^https:\/\/github\.com\/settings\/tokens\/new/ })
+    await link.click()
+    await expect
+      .poll(() => app.opened())
+      .toContain(
+        'https://github.com/settings/tokens/new?scopes=project,repo,read:org&description=Batonstand%20GitHub%20Projects',
+      )
     const token = asking.getByLabel('Personal access token (optional)')
     expect(await token.getAttribute('type')).toBe('password')
     await shot('github-projects-token')
