@@ -16,7 +16,7 @@ import {
 import { createArtifactService } from './artifacts/service.ts'
 import { createArtifactTools } from './artifacts/tools.ts'
 import { createAttention } from './attention.ts'
-import { createChanges, SIDEBAR_WRITES } from './changes.ts'
+import { createChanges, touchesSidebar } from './changes.ts'
 import { pruneCheckpoints } from './checkpoints/prune.ts'
 import { turnCheckpointer } from './checkpoints/turns.ts'
 import { openDatabase } from './db/index.ts'
@@ -132,8 +132,8 @@ const db = await openDatabase({
   path: join(dataDir, 'batonstand.db'),
   migrationsFolder: join(import.meta.dirname, 'drizzle'),
   workerPath: join(import.meta.dirname, 'db-worker.js'),
-  onWrite: (op) => {
-    if (SIDEBAR_WRITES.has(op)) changes.notify()
+  onWrite: (op, args) => {
+    if (touchesSidebar(op, args)) changes.notify()
   },
   onWriterExit: (error) => {
     console.error('[backend] database writer stopped:', error)

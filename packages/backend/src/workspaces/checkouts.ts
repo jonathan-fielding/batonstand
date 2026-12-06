@@ -24,19 +24,43 @@ export interface Checkout {
   archive: ArchiveRecord | null
 }
 
-export function checkoutsOf(db: Database, workspace: WorkspaceRow): Checkout[] {
-  const rows = db.reads.listCheckouts(workspace.id)
+type CheckoutRow = ReturnType<Database['reads']['listCheckouts']>[number]
+
+function buildCheckouts(
+  workspace: WorkspaceRow,
+  rows: readonly CheckoutRow[],
+  getRepo: (id: string) => RepoRow | undefined,
+): Checkout[] {
   if (rows.length === 0) {
-    const repo = db.reads.getRepo(workspace.repoId)
+    const repo = getRepo(workspace.repoId)
     if (repo?.kind !== 'repository') return []
     const { directoryPath: path, branch, targetBranch, archive } = workspace
     return [{ repo, folder: '', path, branch, targetBranch, archive }]
   }
   return rows.flatMap(({ repoId, folder, branch, targetBranch, archive }) => {
-    const repo = db.reads.getRepo(repoId)
+    const repo = getRepo(repoId)
     const path = join(workspace.directoryPath, folder)
     return repo ? [{ repo, folder, path, branch, targetBranch, archive }] : []
   })
+}
+
+export function checkoutsOf(db: Database, workspace: WorkspaceRow): Checkout[] {
+  return buildCheckouts(workspace, db.reads.listCheckouts(workspace.id), (id) =>
+    db.reads.getRepo(id),
+  )
+}
+
+/** `checkoutsOf` for many workspaces, reading checkouts and repositories once for all. */
+export function checkoutsOfAll(db: Database): (workspace: WorkspaceRow) => Checkout[] {
+  const byWorkspace = new Map<string, CheckoutRow[]>()
+  for (const row of db.reads.listAllCheckouts()) {
+    const rows = byWorkspace.get(row.workspaceId)
+    if (rows) rows.push(row)
+    else byWorkspace.set(row.workspaceId, [row])
+  }
+  const repos = new Map(db.reads.listAllRepos().map((repo) => [repo.id, repo]))
+  return (workspace) =>
+    buildCheckouts(workspace, byWorkspace.get(workspace.id) ?? [], (id) => repos.get(id))
 }
 
 /** A path inside a checkout, as a path of the workspace. */

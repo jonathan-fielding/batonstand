@@ -80,7 +80,7 @@ import type { TerminalService } from './terminals/service.ts'
 import { createThemeService } from './themes/service.ts'
 import type { Usage } from './usage/usage.ts'
 import { type Archiver, archiveLogPath } from './workspaces/archive.ts'
-import { checkoutsOf } from './workspaces/checkouts.ts'
+import { checkoutsOf, checkoutsOfAll } from './workspaces/checkouts.ts'
 import { createWorkspace, validBranchPrefix, type WorkspacePaths } from './workspaces/create.ts'
 import { shownName } from './workspaces/names.ts'
 import { createProject, updateProject } from './workspaces/projects.ts'
@@ -290,6 +290,7 @@ function workspaceMapper(db: Database) {
   for (const link of db.reads.linkedPullRequests()) {
     linked.set(link.workspaceId, [...(linked.get(link.workspaceId) ?? []), link])
   }
+  const checkoutsFor = checkoutsOfAll(db)
   return (row: WorkspaceRow): Workspace => {
     const sessions = byWorkspace.get(row.id)
     const activity = activityOf(sessions?.statuses ?? [])
@@ -301,7 +302,7 @@ function workspaceMapper(db: Database) {
       branch: row.branch,
       targetBranch: row.targetBranch,
       directoryPath: row.directoryPath,
-      checkouts: checkoutsOf(db, row).map(({ repo, folder, branch, targetBranch }) => ({
+      checkouts: checkoutsFor(row).map(({ repo, folder, branch, targetBranch }) => ({
         repoId: repo.id,
         folder,
         branch,

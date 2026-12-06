@@ -46,6 +46,11 @@ export function createReads(db: Db) {
         .all()
     },
 
+    /** Every repository, hidden ones too. */
+    listAllRepos() {
+      return db.select().from(repos).all()
+    },
+
     getRepo(id: string) {
       return db.select().from(repos).where(eq(repos.id, id)).get()
     },

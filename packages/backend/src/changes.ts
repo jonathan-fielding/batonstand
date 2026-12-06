@@ -31,6 +31,23 @@ export const SIDEBAR_WRITES = new Set([
   'deleteArtifact',
 ])
 
+/**
+ * Fields of `updateWorkspace` and `updateSession` the sidebar doesn't show. A write that only
+ * sets these (a harness session id, say) leaves it as it was.
+ */
+const HIDDEN_FIELDS: Record<string, ReadonlySet<string>> = {
+  updateWorkspace: new Set(['initLogPath', 'setupLogPath', 'trackedFileCount', 'archive']),
+  updateSession: new Set(['harnessSessionId', 'model', 'queuePaused', 'usageLimit']),
+}
+
+/** Whether a committed write changes what the sidebar shows. */
+export function touchesSidebar(op: string, args?: unknown): boolean {
+  if (!SIDEBAR_WRITES.has(op)) return false
+  const hidden = HIDDEN_FIELDS[op]
+  if (!hidden || typeof args !== 'object' || args === null) return true
+  return Object.keys(args).some((key) => key !== 'id' && !hidden.has(key))
+}
+
 export function createChanges(delayMs = 50): Changes {
   const listeners = new Set<() => void>()
   let timer: NodeJS.Timeout | undefined
