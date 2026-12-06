@@ -20,6 +20,7 @@ import {
   useFileDiff,
   useSetViewed,
 } from './diffs.ts'
+import { FileImage, IMAGE } from './FileTab.tsx'
 import {
   draftKey,
   useCommentDrafts,
@@ -144,7 +145,14 @@ function FileBody({
   }
 
   let body: ReactNode
-  if (diff.data.kind === 'binary') {
+  // The picture is the workspace's copy: a deleted one has none, and one turn's may have moved on.
+  if (diff.data.kind === 'binary' && IMAGE.test(file.path) && file.status !== 'D' && commentable) {
+    body = (
+      <div className="flex h-full flex-col p-2">
+        <FileImage workspaceId={workspaceId} path={file.path} />
+      </div>
+    )
+  } else if (diff.data.kind === 'binary') {
     body = <Note>A binary file: there are no lines to show.</Note>
   } else if (diff.data.kind === 'too_large') {
     body = <Note>This diff is too large to show here.</Note>
