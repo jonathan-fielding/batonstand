@@ -18,6 +18,8 @@ named `@batonstand/theme-<folder>`. The default themes, which ship inside the ap
 3. For code colours from a theme that Shiki ships, add it to
    `packages/theme-schema/scripts/build-syntax.mjs` and run
    `pnpm --filter @batonstand/theme-schema build-themes`.
-4. Add it to the table above, and run `pnpm plugins:check`.
+4. Add a screenshot of it as `docs/images/default.png`, list that in `files`, and show it in the
+   theme's README.
+5. Add it to the table above, and run `pnpm plugins:check`.
 
 To publish, see [Releasing](../plugins/README.md#releasing).

@@ -11,6 +11,9 @@ Each folder here is an npm package that people install in Batonstand, named
 | [`@batonstand/github-projects`](github-projects/README.md) | GitHub Projects: a board, and issues for Claude |
 | [`@batonstand/analytics`](analytics/README.md)             | Usage: how you use Batonstand, on your Mac only |
 
+Each package, themes too, has a picture of itself at `docs/images/default.png`, published with
+it.
+
 ## Developing an extension
 
 Build it into a single file (`build` in its `package.json`; see `jira/vite.config.ts`), then in

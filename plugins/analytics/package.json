@@ -18,7 +18,8 @@
   },
   "files": [
     "dist/host.js",
-    "ui"
+    "ui",
+    "docs/images/default.png"
   ],
   "publishConfig": {
     "access": "public",
