@@ -29,16 +29,37 @@ const emptyFeed: SessionFeed = {
   connected: false,
 }
 
-/** Per-session event feeds, kept across re-renders and reconnects. */
+/** How many chats' feeds are held: those viewed last. */
+export const KEPT_FEEDS = 5
+
+/**
+ * Per-session event feeds, kept across re-renders and reconnects. A dropped feed is loaded
+ * again from the start when its chat is next opened.
+ */
 export const useSessionFeeds = create<{
   feeds: Record<string, SessionFeed>
   update(sessionId: string, change: (feed: SessionFeed) => Partial<SessionFeed>): void
+  /** Marks a chat as viewed last, dropping the feeds viewed longest ago. */
+  view(sessionId: string): void
+  evict(sessionId: string): void
 }>()((set) => ({
   feeds: {},
   update: (sessionId, change) =>
     set((state) => {
       const feed = state.feeds[sessionId] ?? emptyFeed
       return { feeds: { ...state.feeds, [sessionId]: { ...feed, ...change(feed) } } }
+    }),
+  // The keys' order is the order the chats were viewed in.
+  view: (sessionId) =>
+    set((state) => {
+      const { [sessionId]: feed = emptyFeed, ...others } = state.feeds
+      const kept = Object.entries(others).slice(1 - KEPT_FEEDS)
+      return { feeds: { ...Object.fromEntries(kept), [sessionId]: feed } }
+    }),
+  evict: (sessionId) =>
+    set((state) => {
+      const { [sessionId]: _, ...feeds } = state.feeds
+      return { feeds }
     }),
 }))
 
@@ -59,12 +80,13 @@ const lastIndex = (sessionId: string) =>
 export function useSessionStream(sessionId: string | undefined) {
   useEffect(() => {
     if (!sessionId) return
-    const { update } = useSessionFeeds.getState()
+    const { update, view } = useSessionFeeds.getState()
+    view(sessionId)
     let stopped = false
     let unsubscribe: (() => void) | undefined
     let retry: ReturnType<typeof setTimeout> | undefined
     let attempt = 0
-    // A chat's history arrives an event at a time: drawing after each would take far too long.
+    // Events arrive in quick succession: drawing after each would take far too long.
     let gathered: StoredSessionEvent[] = []
     let gathering: ReturnType<typeof setTimeout> | undefined
 
@@ -74,6 +96,8 @@ export function useSessionStream(sessionId: string | undefined) {
       if (gathered.length === 0) return
       const more = gathered
       gathered = []
+      // The feed was dropped meanwhile: adding these would leave a hole before them.
+      if (lastIndex(sessionId) + 1 !== more[0]?.sessionIndex) return
       update(sessionId, (feed) => ({ events: feed.events.concat(more), connected: true }))
     }
 
@@ -101,7 +125,7 @@ export function useSessionStream(sessionId: string | undefined) {
           onItem: (item) => {
             attempt = 0
             // Anything else is about the events before it, so they're shown first.
-            if (item.kind !== 'event') show()
+            if (item.kind !== 'event' && item.kind !== 'events') show()
             if (item.kind === 'status') {
               update(sessionId, () => ({ status: item.status, connected: true }))
               return
@@ -128,14 +152,16 @@ export function useSessionStream(sessionId: string | undefined) {
               }))
               return
             }
-            const expected = lastIndex(sessionId) + gathered.length + 1
-            if (item.event.sessionIndex < expected) return // already held
-            if (item.event.sessionIndex > expected) {
-              reconnect(0) // a gap: catch up from what we hold
-              return
+            for (const event of item.kind === 'events' ? item.events : [item.event]) {
+              const expected = lastIndex(sessionId) + gathered.length + 1
+              if (event.sessionIndex < expected) continue // already held
+              if (event.sessionIndex > expected) {
+                reconnect(0) // a gap: catch up from what we hold
+                return
+              }
+              gathered.push(event)
+              gathering ??= setTimeout(show, GATHER_MS)
             }
-            gathered.push(item.event)
-            gathering ??= setTimeout(show, GATHER_MS)
           },
           onEnd: (error) => {
             if (stopped || error?.code === 'not_found') return

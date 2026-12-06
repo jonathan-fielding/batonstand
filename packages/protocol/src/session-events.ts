@@ -121,6 +121,8 @@ export type Session = z.infer<typeof Session>
  */
 export const SessionStreamItem = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('event'), event: StoredSessionEvent }),
+  /** Stored events sent together: the history a subscriber doesn't hold yet. */
+  z.object({ kind: z.literal('events'), events: z.array(StoredSessionEvent).min(1) }),
   z.object({ kind: z.literal('status'), status: SessionStatus }),
   /** Events a rewind reverted, whenever it happens (and, on subscribe, those already held). */
   z.object({

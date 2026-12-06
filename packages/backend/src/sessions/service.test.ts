@@ -87,7 +87,14 @@ function watch(sessions: ReturnType<typeof service>, sessionId: string, afterInd
       idle()
   })
   const untilIdle = () => new Promise<void>((resolve) => (idle = resolve))
-  const indexes = () => items.flatMap((i) => (i.kind === 'event' ? [i.event.sessionIndex] : []))
+  const indexes = () =>
+    items.flatMap((i) =>
+      i.kind === 'event'
+        ? [i.event.sessionIndex]
+        : i.kind === 'events'
+          ? i.events.map((event) => event.sessionIndex)
+          : [],
+    )
   return { items, stop, untilIdle, indexes }
 }
 
@@ -362,6 +369,27 @@ describe('session service', () => {
     const total = log.read(session.id).length
     expect(early.indexes()).toEqual(range(total))
     expect(late.indexes()).toEqual(range(total).slice(2))
+  })
+
+  it('replays a long chat in batches, with no gap or repeat', async () => {
+    const sessions = service()
+    const session = await sessions.create(workspaceId)
+    await log.append(
+      session.id,
+      range(1201).map((i) => ({
+        type: 'userMessage',
+        eventId: `event-${i}`,
+        id: `message-${i}`,
+        message: 'hi',
+        state: 'queued',
+      })),
+    )
+
+    const late = watch(sessions, session.id, 0)
+    late.stop()
+    const sizes = late.items.flatMap((i) => (i.kind === 'events' ? [i.events.length] : []))
+    expect(sizes).toEqual([500, 500, 200])
+    expect(late.indexes()).toEqual(range(1201).slice(1))
   })
 
   it('ends a turn left running by a restart with an error, and goes idle', async () => {
