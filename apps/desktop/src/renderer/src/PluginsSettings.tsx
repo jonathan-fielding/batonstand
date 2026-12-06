@@ -396,7 +396,7 @@ function ExtensionDetails({
 function Installed({ install }: { install: Install }) {
   const extensions = useExtensions().data
   const list = useInstalledPlugins()
-  const disabled = useSetting(DISABLE_EXTENSIONS_SETTING).data === true
+  const disabled = useSetting(DISABLE_EXTENSIONS_SETTING).value
   const allOff = disabled || list.data?.safeMode === true
   const { setEnabled, remove, checkUpdates } = usePluginActions()
   const [removing, setRemoving] = useState<InstalledPlugin>()
@@ -761,17 +761,17 @@ function Find({
 }
 
 function Options() {
-  const disabled = useSetting(DISABLE_EXTENSIONS_SETTING).data === true
+  const disabled = useSetting(DISABLE_EXTENSIONS_SETTING).value
   const setDisabled = useSetSetting(DISABLE_EXTENSIONS_SETTING)
-  const required = useSetting(REQUIRE_PROVENANCE_SETTING).data === true
+  const required = useSetting(REQUIRE_PROVENANCE_SETTING).value
   const setRequired = useSetSetting(REQUIRE_PROVENANCE_SETTING)
-  const planFirst = useSetting(EXTENSION_PLAN_SETTING).data !== false
+  const planFirst = useSetting(EXTENSION_PLAN_SETTING).value
   const setPlanFirst = useSetSetting(EXTENSION_PLAN_SETTING)
   const stored = useSetting(NPM_REGISTRY_SETTING)
   const setRegistry = useSetSetting(NPM_REGISTRY_SETTING)
   /** What's being typed; null shows the stored value. */
   const [draft, setDraft] = useState<string | null>(null)
-  const value = draft ?? (typeof stored.data === 'string' ? stored.data : '')
+  const value = draft ?? stored.value
   const wrong = value.trim() !== '' && !registryAllowed(value.trim())
   return (
     <>

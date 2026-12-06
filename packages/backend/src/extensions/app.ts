@@ -67,7 +67,7 @@ export function createExtensionApp({
    * An extension may pass on words someone else wrote, such as a ticket's, so unless the user
    * turned that off the agent plans for each of its messages and waits for approval.
    */
-  const planning = () => db.reads.getSetting(EXTENSION_PLAN_SETTING)?.value !== false
+  const planning = () => db.reads.getSetting(EXTENSION_PLAN_SETTING)
 
   const turnedOff = (sender: string) =>
     new ProtocolError('invalid_input', `${sender} is turned off in that repository.`)

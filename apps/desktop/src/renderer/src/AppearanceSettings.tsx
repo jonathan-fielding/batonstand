@@ -1,8 +1,13 @@
-import { ANSI_COLORS, type Theme } from '@batonstand/protocol'
+import {
+  ANSI_COLORS,
+  SIDEBAR_LAYOUT_SETTING,
+  type SidebarLayout,
+  type Theme,
+} from '@batonstand/protocol'
 import { CodeBlock } from '@batonstand/ui/transcript'
 import { Check, TriangleAlert } from 'lucide-react'
 import { useSetSetting } from './settings.ts'
-import { SIDEBAR_LAYOUT_SETTING, type SidebarLayout, useSidebarLayout } from './sidebar-data.ts'
+import { useSidebarLayout } from './sidebar-data.ts'
 import { themeFor, useThemeChoice, useThemes } from './themes.ts'
 
 const SAMPLE = `// Counts the files a workspace changed.

@@ -84,7 +84,7 @@ export function createArtifactService({ db, dir }: ArtifactServiceOptions) {
   let queue: Promise<unknown> = Promise.resolve()
 
   /** On unless turned off in Settings. */
-  const enabled = () => db.reads.getSetting(ARTIFACTS_ENABLED_SETTING)?.value !== false
+  const enabled = () => db.reads.getSetting(ARTIFACTS_ENABLED_SETTING)
   const requireEnabled = () => {
     if (!enabled()) {
       throw new ProtocolError('invalid_input', 'Artifacts are turned off in Settings.')

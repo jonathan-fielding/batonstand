@@ -25,9 +25,9 @@ export function RewindDialog({
   onClose: () => void
 }) {
   const rewind = useRewind()
-  const remembered = useSetting(REWIND_RESETS_FILES_SETTING).data
+  const remembered = useSetting(REWIND_RESETS_FILES_SETTING).value
   const remember = useSetSetting(REWIND_RESETS_FILES_SETTING)
-  const resetFiles = filesSaved && remembered !== false
+  const resetFiles = filesSaved && remembered
   return (
     <ConfirmDialog
       title="Rewind to this message?"

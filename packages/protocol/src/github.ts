@@ -16,6 +16,9 @@ export const GITHUB_SOURCE_SETTING = 'github.source'
  */
 export const GITHUB_CLIENT_ID_SETTING = 'github.clientId'
 export const GITHUB_APP_SLUG_SETTING = 'github.appSlug'
+/** Where the merge method last used for a repository (`owner/name`) is kept. */
+export const mergeMethodSetting = (githubRepo: string): `github.mergeMethod.${string}` =>
+  `github.mergeMethod.${githubRepo.toLowerCase()}`
 export const DEFAULT_GITHUB_CLIENT_ID = 'Iv23li903LMzDk1qvxFc'
 export const DEFAULT_GITHUB_APP_SLUG = 'batonstand'
 

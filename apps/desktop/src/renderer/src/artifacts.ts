@@ -12,12 +12,12 @@ import { useCenterTabs } from './diffs.ts'
 import { useSetting } from './settings.ts'
 
 /** Whether artifacts are on at all (Settings → Artifacts). */
-export const useArtifactsEnabled = () => useSetting(ARTIFACTS_ENABLED_SETTING).data !== false
+export const useArtifactsEnabled = () => useSetting(ARTIFACTS_ENABLED_SETTING).value
 
 /** Whether the right panel has its Artifacts tab. */
 export function useArtifactsTab(): boolean {
   const enabled = useArtifactsEnabled()
-  const shown = useSetting(ARTIFACTS_TAB_SETTING).data !== false
+  const shown = useSetting(ARTIFACTS_TAB_SETTING).value
   return enabled && shown
 }
 

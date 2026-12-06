@@ -8,19 +8,24 @@ import {
   CLAUDE_TOOL_APPROVALS_SETTING,
   DISABLE_EXTENSIONS_SETTING,
   derivedStatus,
+  describeZodError,
   MAX_ATTACHMENT_DATA_BYTES,
+  mergeMethodSetting,
   ProtocolError,
   REVIEW_MODEL_SETTING,
   REVIEW_PREFERENCES_SETTING,
   type Repo,
+  type SettingKeyOf,
   type SidebarGroup,
   type SidebarSection,
+  settingDefinition,
   type Workspace,
 } from '@batonstand/protocol'
 import type { ArtifactService } from './artifacts/service.ts'
 import { createAttachmentService } from './attachments/service.ts'
 import type { Changes } from './changes.ts'
 import type { Database } from './db/index.ts'
+import { settingWrite } from './db/writes.ts'
 import { createDiffService } from './diff/service.ts'
 import type { ExtensionManager } from './extensions/manager.ts'
 import { createContentSearch } from './files/grep.ts'
@@ -367,10 +372,7 @@ export function createCommandHandlers({
   const attachments = createAttachmentService(db, paths?.draftsDir)
   const remover = createRepoRemover({ db, archiver, spotlight, artifacts })
   /** A text setting, unless it's unset or blank. */
-  const textSetting = (key: string) => {
-    const value = db.reads.getSetting(key)?.value
-    return typeof value === 'string' && value.trim() ? value.trim() : undefined
-  }
+  const textSetting = (key: SettingKeyOf<string>) => db.reads.getSetting(key).trim() || undefined
   /** The checkouts of a workspace that has files to work with. */
   const requireCheckouts = (workspaceId: string) => {
     const workspace = db.reads.getWorkspace(workspaceId)
@@ -492,7 +494,6 @@ export function createCommandHandlers({
     mergeSettingsCache.set(githubRepo, { at: Date.now(), settings })
     return settings
   }
-  const mergeMethodKey = (githubRepo: string) => `github.mergeMethod.${githubRepo.toLowerCase()}`
   /** A linked pull request and one of its review threads, as GitHub last listed them. */
   const threadOf = (id: string, threadId: string) => {
     const row = db.reads.getPullRequest(id)
@@ -532,12 +533,16 @@ export function createCommandHandlers({
   return {
     ping: ({ message }) => ({ message, receivedAt: Date.now() }),
     'settings.get': ({ key }) => {
-      const setting = db.reads.getSetting(key)
+      const setting = db.reads.getStoredSetting(key)
       return setting
         ? { value: setting.value as never, version: setting.version }
         : { value: null, version: 0 }
     },
     'settings.set': async ({ key, value }) => {
+      const checked = settingDefinition(key)?.schema.safeParse(value)
+      if (checked && !checked.success) {
+        throw new ProtocolError('invalid_input', `${key}: ${describeZodError(checked.error)}`)
+      }
       const result = await db.write('setSetting', { key, value })
       // Runners pick up the new permission mode before their next turn.
       if (key === CLAUDE_TOOL_APPROVALS_SETTING) sessions?.refreshRunners()
@@ -593,7 +598,7 @@ export function createCommandHandlers({
       if (!githubApi) throw new ProtocolError('github_unavailable', 'Sign in to GitHub first.')
       const api = githubApi
       const settings = await settingsOf(api, row.githubRepo)
-      const remembered = db.reads.getSetting(mergeMethodKey(row.githubRepo))?.value
+      const remembered = db.reads.getSetting(mergeMethodSetting(row.githubRepo))
       return { ...settings, method: chooseMethod(settings, remembered) }
     },
     'pullRequests.merge': async ({ id, method, auto }) => {
@@ -626,7 +631,7 @@ export function createCommandHandlers({
       const outcome = auto
         ? await autoMergeOrMerge(api, pull, method, sha)
         : await mergePullRequest(api, pull, method, sha)
-      await db.write('setSetting', { key: mergeMethodKey(row.githubRepo), value: method })
+      await db.write('setSetting', settingWrite(mergeMethodSetting(row.githubRepo), method))
       await service.refresh(row.workspaceId)
       return { outcome }
     },
@@ -886,10 +891,7 @@ export function createCommandHandlers({
                 api,
                 github,
                 from.number,
-                await validBranchPrefix(
-                  repo.rootPath,
-                  db.reads.getSetting(BRANCH_PREFIX_SETTING)?.value,
-                ),
+                await validBranchPrefix(repo.rootPath, db.reads.getSetting(BRANCH_PREFIX_SETTING)),
               )
       }
       if (started?.issueFile) {

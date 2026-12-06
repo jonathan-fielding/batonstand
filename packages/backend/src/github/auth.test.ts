@@ -1,4 +1,4 @@
-import { GITHUB_APP_TOKEN_SECRET, type GitHubStatus } from '@batonstand/protocol'
+import { GITHUB_APP_TOKEN_SECRET, type GitHubStatus, readSetting } from '@batonstand/protocol'
 import { describe, expect, it, vi } from 'vitest'
 import { createGitHubAuth, nextLink } from './auth.ts'
 import { createFakeGitHub } from './fake-github.ts'
@@ -20,7 +20,7 @@ function setup({ ghToken }: { ghToken?: string } = {}) {
         secrets.delete(key)
       },
     },
-    getSetting: (key) => settings.get(key),
+    getSetting: (key) => readSetting(key, settings.get(key)),
     setSetting: async (key, value) => {
       settings.set(key, value)
     },

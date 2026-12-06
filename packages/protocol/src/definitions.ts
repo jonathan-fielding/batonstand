@@ -248,7 +248,10 @@ export const commands = {
     input: z.object({ key: storageKey }),
     output: z.object({ value: z.json().nullable(), version: z.int().nonnegative() }),
   }),
-  /** Stores a setting and returns its new version. */
+  /**
+   * Stores a setting and returns its new version. For one of the app’s own (settings.ts), a value
+   * of the wrong kind fails with `invalid_input`; any other key takes any JSON.
+   */
   'settings.set': defineCommand({
     input: z.object({ key: storageKey, value: z.json() }),
     output: z.object({ version: z.int().positive() }),

@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import { settingDefinition } from '@batonstand/protocol'
 import { describe, expect, it } from 'vitest'
 
 const root = join(import.meta.dirname, '../../../..')
@@ -44,6 +45,13 @@ describe('settings', () => {
         new RegExp(`\\b${name}\\b`).test(controls),
         `${setting.key} (${relative('.', setting.file)}) is read but nothing in Settings changes it`,
       ).toBe(true)
+    },
+  )
+
+  it.each(declared.map((setting) => [setting.name, setting.key]))(
+    '%s is in the settings registry',
+    (_, key) => {
+      expect(settingDefinition(key), `add ${key} to protocol/src/settings.ts`).toBeDefined()
     },
   )
 

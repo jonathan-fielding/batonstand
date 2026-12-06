@@ -6,7 +6,13 @@ import { z } from 'zod'
  */
 export const ENVIRONMENT_SETTING = 'environment.variables'
 
-export const repoEnvironmentSetting = (repoId: string) => `${ENVIRONMENT_SETTING}.${repoId}`
+/** The environment variables' keys: everyone's, and each repository's own. */
+export type EnvironmentSettingKey =
+  | typeof ENVIRONMENT_SETTING
+  | `${typeof ENVIRONMENT_SETTING}.${string}`
+
+export const repoEnvironmentSetting = (repoId: string): EnvironmentSettingKey =>
+  `${ENVIRONMENT_SETTING}.${repoId}`
 
 export const EnvironmentVariables = z.record(z.string(), z.string())
 export type EnvironmentVariables = z.infer<typeof EnvironmentVariables>

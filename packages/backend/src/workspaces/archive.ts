@@ -237,8 +237,7 @@ export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: A
    */
   async function deleteBranch(workspaceId: string, checkout: Checkout): Promise<string | null> {
     const { repo, branch, targetBranch, archive: record } = checkout
-    const wanted =
-      repo.deleteBranchOnArchive ?? db.reads.getSetting(DELETE_BRANCH_SETTING)?.value === true
+    const wanted = repo.deleteBranchOnArchive ?? db.reads.getSetting(DELETE_BRANCH_SETTING)
     if (!wanted || !record || record.detached) return null
     const tip = await commitOf(repo.rootPath, `refs/heads/${branch}`)
     if (!tip) return null

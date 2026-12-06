@@ -1,6 +1,5 @@
 import {
   MAX_TERMINALS,
-  parseScrollback,
   type Repo,
   RUN_SCRIPT_ACTION,
   runnable,
@@ -77,7 +76,7 @@ export function TerminalPanel({
   big?: boolean
 }) {
   const shortcut = useShortcuts()
-  const scrollback = parseScrollback(useSetting(TERMINAL_SCROLLBACK_SETTING).data)
+  const scrollback = useSetting(TERMINAL_SCROLLBACK_SETTING).value
   const terminals = useTerminals(workspace.id)
   const { selected, focusRequest, select, setBig } = useTerminalSelection()
   const panel = useRef<HTMLElement>(null)

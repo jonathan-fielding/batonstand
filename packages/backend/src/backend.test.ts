@@ -250,6 +250,16 @@ describe('settings', () => {
     })
   })
 
+  it('refuses the wrong kind of value for one of the app’s settings', async () => {
+    const { client } = connect()
+    expect(
+      await client.invoke('settings.set', { key: 'artifacts.enabled', value: 'false' }),
+    ).toMatchObject({ ok: false, error: { code: 'invalid_input' } })
+    expect(await client.invoke('settings.get', { key: 'artifacts.enabled' })).toMatchObject({
+      value: { version: 0 },
+    })
+  })
+
   it('rejects keys outside the allowed characters', async () => {
     const { client } = connect()
     const result = await client.invoke('settings.set', { key: 'bad key!', value: 1 })

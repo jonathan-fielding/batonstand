@@ -3,7 +3,6 @@ import {
   SKIPPED_VERSION_SETTING,
   UPDATE_CHANNEL_SETTING,
   UPDATE_CHECKS_SETTING,
-  UpdateChannel,
   type UpdatePreferences,
   type UpdateStatus,
 } from '@batonstand/protocol'
@@ -17,14 +16,9 @@ export function useUpdatePreferences(): UpdatePreferences | undefined {
   const channel = useSetting(UPDATE_CHANNEL_SETTING).data
   const skipped = useSetting(SKIPPED_VERSION_SETTING).data
   return useMemo(() => {
-    if ([checks, autoDownload, channel, skipped].includes(undefined)) return undefined
-    const chosen = UpdateChannel.safeParse(channel)
-    return {
-      checks: checks !== false,
-      autoDownload: autoDownload !== false,
-      channel: chosen.success ? chosen.data : 'stable',
-      skipped: typeof skipped === 'string' ? skipped : null,
-    }
+    if (checks === undefined || autoDownload === undefined) return undefined
+    if (channel === undefined || skipped === undefined) return undefined
+    return { checks, autoDownload, channel, skipped }
   }, [checks, autoDownload, channel, skipped])
 }
 

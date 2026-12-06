@@ -5,7 +5,6 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import {
   MAX_TERMINALS,
   ProtocolError,
-  parseScrollback,
   RUN_SCRIPT_ACTION,
   runnable,
   TERMINAL_SCROLLBACK_SETTING,
@@ -422,7 +421,7 @@ export function createTerminalService({
     if (!row) throw new ProtocolError('not_found', 'That terminal no longer exists.')
     const screen = new headless.Terminal({
       ...size,
-      scrollback: parseScrollback(db.reads.getSetting(TERMINAL_SCROLLBACK_SETTING)?.value),
+      scrollback: db.reads.getSetting(TERMINAL_SCROLLBACK_SETTING),
       allowProposedApi: true,
     })
     const serializer = new SerializeAddon()

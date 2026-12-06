@@ -1,7 +1,9 @@
 import {
   type CommandInput,
   type ProtocolError,
+  SIDEBAR_LAYOUT_SETTING,
   type SidebarGroup,
+  type SidebarLayout,
   type SidebarSection,
   unwrap,
   type Workspace,
@@ -195,10 +197,7 @@ export const useSidebarUi = create<{
  * How the sidebar is laid out: `workspaces` (Pinned, sections, then workspaces by repository) or
  * `groups` (user-made groups of repositories, each with its workspaces).
  */
-export const SIDEBAR_LAYOUT_SETTING = 'sidebar.layout'
-export type SidebarLayout = 'workspaces' | 'groups'
-export const useSidebarLayout = (): SidebarLayout =>
-  useSetting(SIDEBAR_LAYOUT_SETTING).data === 'groups' ? 'groups' : 'workspaces'
+export const useSidebarLayout = (): SidebarLayout => useSetting(SIDEBAR_LAYOUT_SETTING).value
 
 export type GroupBy = 'project' | 'status' | 'none'
 export type SortBy = 'updated' | 'created'

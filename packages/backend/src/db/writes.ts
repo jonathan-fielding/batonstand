@@ -1,4 +1,4 @@
-import { repoEnvironmentSetting } from '@batonstand/protocol'
+import { repoEnvironmentSetting, type SettingKey, type SettingType } from '@batonstand/protocol'
 import { and, eq, inArray, isNull, lte, max, ne, or, sql } from 'drizzle-orm'
 import type { Db } from './connection.ts'
 import {
@@ -63,6 +63,12 @@ export interface AppendResult {
   /** The session doesn't exist; nothing was stored. */
   unknownSession: boolean
 }
+
+/** The arguments of `setSetting` for one of the app's own settings, checked against its type. */
+export const settingWrite = <K extends SettingKey>(key: K, value: SettingType<K>) => ({
+  key,
+  value,
+})
 
 /**
  * Every write the database worker can run. Each runs inside one transaction, synchronously,

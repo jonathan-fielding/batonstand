@@ -59,9 +59,11 @@ export async function mergeSettings(api: GitHubClient, githubRepo: string): Prom
 }
 
 /** The method to use: the one chosen last for the repository if it's still allowed. */
-export function chooseMethod(settings: MergeSettings, remembered: unknown): MergeMethod | null {
-  const last = MERGE_METHODS.find((method) => method === remembered)
-  if (last && settings.methods.includes(last)) return last
+export function chooseMethod(
+  settings: MergeSettings,
+  remembered: MergeMethod | null,
+): MergeMethod | null {
+  if (remembered && settings.methods.includes(remembered)) return remembered
   return settings.methods[0] ?? null
 }
 
