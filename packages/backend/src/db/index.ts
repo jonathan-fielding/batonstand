@@ -18,8 +18,8 @@ export interface OpenDatabaseOptions {
   migrationsFolder: string
   workerPath: string | URL
   onWriterExit?(error: Error): void
-  /** Called after each write commits, with its operation's name (change notifications). */
-  onWrite?(op: string): void
+  /** Called after each write commits, with its operation's name and arguments (change notifications). */
+  onWrite?(op: string, args: unknown): void
 }
 
 /** Migrates the database, then starts the writer thread and opens the read connection. */
@@ -36,7 +36,7 @@ export async function openDatabase(options: OpenDatabaseOptions): Promise<Databa
     reads: createReads(reader.db),
     write: async (op, args) => {
       const result = await writer.write(op, args)
-      options.onWrite?.(op)
+      options.onWrite?.(op, args)
       return result
     },
     async close() {
