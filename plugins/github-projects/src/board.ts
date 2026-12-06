@@ -7,7 +7,7 @@ import type {
 import { type Connection, projectLabel } from './connection.ts'
 import { createFilters, filterOptions, isFilter, matching } from './filters.ts'
 import { type GitHub, type Item, MOST_ITEMS, type Project } from './github.ts'
-import { itemReference, optionOf } from './issue.ts'
+import { draftDetails, issueDetails, itemReference, optionOf } from './issue.ts'
 import { type Grouping, groupings, swimlanes } from './lanes.ts'
 import { createIssue, type Where, whereOf } from './new-issue.ts'
 import { columnsField, type Statuses, selectFields } from './statuses.ts'
@@ -293,6 +293,27 @@ export function createBoard(
       }
       await ctx.storage.kv.set(groupingKey(id), value)
       redraw = true
+    },
+    async getCardDetails(itemId) {
+      const { github } = await open()
+      const { content } = await github.item(itemId)
+      if (!content) throw new Error('Your token can’t read this item’s issue.')
+      let details: { facts: { label: string; value: string }[]; body: string }
+      if (content.__typename === 'DraftIssue') {
+        details = draftDetails(await github.draft(content.id ?? ''))
+      } else {
+        const [owner = '', name = ''] = content.repository?.nameWithOwner.split('/') ?? []
+        const issue = await github.issue({ owner, name, number: content.number ?? 0 })
+        if (!issue)
+          throw new Error(
+            `GitHub shows no ${itemReference({ id: itemId, content })} to your token.`,
+          )
+        details = issueDetails(issue)
+      }
+      return {
+        facts: details.facts.map(({ label, value }) => ({ label, value: value.slice(0, 500) })),
+        body: details.body.slice(0, 200_000),
+      }
     },
     actions: [{ id: 'assign', title: 'Assign to Claude…' }],
     async runAction(_action, itemId) {

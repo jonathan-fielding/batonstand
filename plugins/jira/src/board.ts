@@ -9,6 +9,7 @@ import { createFilters, filterOptions, isFilter, matching, narrowed } from './fi
 import { type BoardConfiguration, type Issue, MOST_ISSUES } from './jira.ts'
 import { GROUPINGS, type Grouping, isGrouping, laneEpic, swimlanes } from './lanes.ts'
 import { createTicket } from './new-ticket.ts'
+import { ticketDetails } from './ticket.ts'
 import type { Work } from './work.ts'
 
 /**
@@ -236,6 +237,15 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
       if (option !== 'swimlanes' || !isGrouping(value)) throw new Error('There’s no such choice.')
       await ctx.storage.kv.set(groupingKey(id), value)
       redraw = true
+    },
+    async getCardDetails(key) {
+      const { jira } = await open()
+      const [issue, comments] = await Promise.all([jira.issue(key), jira.comments(key)])
+      const { facts, body } = ticketDetails(issue, comments)
+      return {
+        facts: facts.map(({ label, value }) => ({ label, value: value.slice(0, 500) })),
+        body: body.slice(0, 200_000),
+      }
     },
     actions: [{ id: 'assign', title: 'Assign to Claude…' }],
     runAction: async (_action, key) => work.assign(key),

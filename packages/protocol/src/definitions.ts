@@ -701,6 +701,7 @@ export const commands = {
   'extensions.forgetAddress': defineCommand(extensionCommands.forgetAddress),
   'extensions.board': defineCommand(extensionCommands.board),
   'extensions.moveCard': defineCommand(extensionCommands.moveCard),
+  'extensions.cardDetails': defineCommand(extensionCommands.cardDetails),
   'extensions.cardAction': defineCommand(extensionCommands.cardAction),
   'extensions.laneAction': defineCommand(extensionCommands.laneAction),
   'extensions.setBoardOption': defineCommand(extensionCommands.setBoardOption),

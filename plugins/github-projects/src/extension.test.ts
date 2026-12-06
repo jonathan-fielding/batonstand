@@ -672,6 +672,17 @@ describe('the GitHub Projects extension', () => {
     expect(github.comments).toEqual([])
   })
 
+  it('shows what an issue or a draft holds when its card is clicked', async () => {
+    await connect()
+    const issue = await board.getCardDetails?.('PVTI_1')
+    expect(issue?.facts).toContainEqual({ label: 'Kind', value: 'Issue' })
+    expect(issue?.body).toMatch(/^## Description\n\n/)
+    expect(issue?.body).not.toContain('Copied from')
+    const draft = await board.getCardDetails?.('PVTI_4')
+    expect(draft?.facts).toContainEqual({ label: 'Kind', value: 'Draft issue' })
+    expect(draft?.body).toContain('Dates and who.')
+  })
+
   it('doesn’t assign a pull request', async () => {
     await connect()
     await board.getColumns()

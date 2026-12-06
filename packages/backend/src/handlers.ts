@@ -1184,6 +1184,9 @@ export function createCommandHandlers({
       await requireExtensions(extensions).moveCard(name, page, cardId, columnId)
       return {}
     },
+    'extensions.cardDetails': async ({ name, page, cardId }) => ({
+      details: await requireExtensions(extensions).cardDetails(name, page, cardId),
+    }),
     'extensions.cardAction': async ({ name, page, cardId, actionId }) => {
       await requireExtensions(extensions).cardAction(name, page, cardId, actionId)
       return {}

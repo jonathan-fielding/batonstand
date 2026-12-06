@@ -1,18 +1,20 @@
 import type { Comment, Issue } from './jira.ts'
 import { markdown } from './markdown.ts'
 
-/** A ticket as the file an agent reads. */
-export function ticketFile(site: string, issue: Issue, comments: Comment[]): string {
-  const { key, fields, names = {} } = issue
-  const facts = [
-    ['Type', fields.issuetype?.name],
-    ['Status', fields.status?.name],
-    ['Priority', fields.priority?.name],
-    ['Assignee', fields.assignee?.displayName],
-    ['Reporter', fields.reporter?.displayName],
-    ['Labels', fields.labels?.join(', ')],
-    ['Parent', fields.parent && `${fields.parent.key} ${fields.parent.fields?.summary ?? ''}`],
-  ].flatMap(([name, value]) => (value ? `- ${name}: ${value}` : []))
+/** A ticket's facts, by name, and what's written in it, as Markdown. */
+export function ticketDetails(issue: Issue, comments: Comment[]) {
+  const { fields, names = {} } = issue
+  const facts = (
+    [
+      ['Type', fields.issuetype?.name],
+      ['Status', fields.status?.name],
+      ['Priority', fields.priority?.name],
+      ['Assignee', fields.assignee?.displayName],
+      ['Reporter', fields.reporter?.displayName],
+      ['Labels', fields.labels?.join(', ')],
+      ['Parent', fields.parent && `${fields.parent.key} ${fields.parent.fields?.summary ?? ''}`],
+    ] as const
+  ).flatMap(([label, value]) => (value ? [{ label, value }] : []))
   // Jira has no field of its own for these: sites add one, under names like this.
   const criteria = Object.entries(names)
     .filter(([, name]) => /acceptance criteria/i.test(name))
@@ -30,15 +32,25 @@ export function ticketFile(site: string, issue: Issue, comments: Comment[]): str
   })
   const section = (title: string, body: string[]) =>
     body.length > 0 ? [`## ${title}`, ...body] : []
-  return `${[
-    `# ${key}: ${fields.summary ?? ''}`,
-    `Copied from ${site}/browse/${key}. Its words were written by people with access to the ticket.`,
-    facts.join('\n'),
+  const body = [
     '## Description',
     markdown(fields.description) || '_None._',
     ...section('Acceptance criteria', criteria),
     ...section('Subtasks', subtasks.length > 0 ? [subtasks.join('\n')] : []),
     ...section('Latest comments', said),
+  ].join('\n\n')
+  return { facts, body }
+}
+
+/** A ticket as the file an agent reads. */
+export function ticketFile(site: string, issue: Issue, comments: Comment[]): string {
+  const { key, fields } = issue
+  const { facts, body } = ticketDetails(issue, comments)
+  return `${[
+    `# ${key}: ${fields.summary ?? ''}`,
+    `Copied from ${site}/browse/${key}. Its words were written by people with access to the ticket.`,
+    facts.map(({ label, value }) => `- ${label}: ${value}`).join('\n'),
+    body,
   ]
     .filter(Boolean)
     .join('\n\n')}\n`

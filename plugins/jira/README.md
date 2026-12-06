@@ -47,6 +47,9 @@ it. Take that back under **Settings → Plugins**. It must be https (or on this 
 - **Board.** Your board's columns and tickets, read again each minute while it's open. A Scrum
   board shows its active sprints. Drag a card, or use its menu, to move the ticket where your
   workflow allows. Switch between the boards you've added with the **Board** menu above it.
+- **Tickets in the app.** Click a card to read the ticket without leaving Batonstand: its
+  description, acceptance criteria, subtasks, latest comments and facts. Change its column, or
+  **Assign to Claude**, from there.
 - **Swimlanes.** Group the tickets into rows by **epic**, **priority** or **assignee** with the
   **Swimlanes** menu, as in Jira. Tickets without one go in the last row, and a row folds away
   when you click its name. Each board remembers its own choice. Priorities are ordered as Jira

@@ -1,10 +1,11 @@
 # @batonstand/extension-api
 
-The types of Batonstand's extension API, version 1.4.0. Not published yet. An extension that
+The types of Batonstand's extension API, version 1.5.0. Not published yet. An extension that
 uses workspaces, sessions, events, boards, mentions, agent tools or dialogs sets
 `engines.batonstand` to `^1.1.0`; one that asks Claude, or puts buttons on a
 board's swimlanes, to `^1.2.0`; one that counts usage or declares tables, to `^1.3.0`; one that
-asks GitHub through the app's sign-in, to `^1.4.0`.
+asks GitHub through the app's sign-in, to `^1.4.0`. A board provider's `getCardDetails` needs
+no more: an older app leaves it unasked, and clicking a card opens its link.
 
 ## A package
 
@@ -50,7 +51,10 @@ asks GitHub through the app's sign-in, to `^1.4.0`.
   it can reach is what that sign-in can: Batonstand's GitHub App reaches only what it's
   installed on and allowed.
 - A page listed in `contributes.boards` (`{ "id": "<page id>", "provider": "<name>" }`) is drawn
-  by the app from `ctx.boards.registerProvider`, and needs no `ui`.
+  by the app from `ctx.boards.registerProvider`, and needs no `ui`. With `getCardDetails`,
+  clicking a card shows what it holds in a large window: its facts, and its description and
+  comments as Markdown (raw HTML isn't drawn, nor pictures from the web), with a menu to change
+  its column and the board's actions as buttons.
 - `contributes.mentions` (`{ "trigger": "#", "provider": "<name>" }`) makes `#` in a message
   search `ctx.mentions.registerProvider`; it needs `workspaceContext`. What a mention points
   at is fetched only for messages the user sends.

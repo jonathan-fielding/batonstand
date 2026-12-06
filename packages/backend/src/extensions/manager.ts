@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import {
   type AgentToolDeclaration,
   type AgentToolInput,
+  BoardCardDetails,
   BoardData,
   CHOSEN_ADDRESSES,
   describeZodError,
@@ -754,6 +755,20 @@ export function createExtensionManager(options: ExtensionManagerOptions) {
       const { extension, provider } = await boardOf(name, page)
       const running = await activate(extension)
       await running.call({ method: 'moveCard', provider, cardId, columnId }, timeouts.call)
+    },
+    async cardDetails(name: string, page: string, cardId: string) {
+      const { extension, provider } = await boardOf(name, page)
+      const running = await activate(extension)
+      const answer = await running.call({ method: 'cardDetails', provider, cardId }, timeouts.call)
+      if (answer === null || answer === undefined) return null
+      const details = BoardCardDetails.safeParse(answer)
+      if (!details.success) {
+        throw new ProtocolError(
+          'extension_failed',
+          `${name}’s card can’t be shown: ${describeZodError(details.error)}`,
+        )
+      }
+      return details.data
     },
     async cardAction(name: string, page: string, cardId: string, actionId: string) {
       const { extension, provider } = await boardOf(name, page)
