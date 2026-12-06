@@ -1,6 +1,6 @@
 {
   "name": "@batonstand/analytics",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "See how you use Batonstand. Everything stays on your Mac.",
   "license": "MIT",
   "type": "module",
