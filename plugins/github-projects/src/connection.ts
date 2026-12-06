@@ -33,11 +33,19 @@ type Auth = 'app' | 'token'
 const BY_ADDRESS = 'address'
 const USE_TOKEN = 'token'
 
-const TOKEN_HELP = `A classic token, from github.com → Settings → Developer settings → Personal access tokens, needs the scopes ${CLASSIC_SCOPES.join(', ')}. A fine-grained one needs Projects (read and write) for its owner, and Issues (read and write) and Pull requests (read) for the repositories. It's kept encrypted on this Mac.`
+/** A classic token with the scopes it needs already ticked. */
+export const NEW_TOKEN_URL = `https://github.com/settings/tokens/new?scopes=${CLASSIC_SCOPES.join(',')}&description=Batonstand%20GitHub%20Projects`
 
-const SIGNED_OUT = `GitHub Projects uses Batonstand’s GitHub sign-in. Sign in under Settings → GitHub, then press Connect.
+/** Why a token's needed at all: GitHub's limits on GitHub Apps, not Batonstand's. */
+export const WHY_A_TOKEN = `Why a token? Batonstand is signed in to GitHub through its GitHub App, and GitHub limits what GitHub Apps can see: never projects owned by a personal account, and an organisation's only where the app is installed and allowed to. That’s GitHub’s limit, not Batonstand’s, so GitHub Projects needs a token of your own to see your projects.`
 
-Or give it a token of its own. ${TOKEN_HELP}`
+const TOKEN_HELP = `Make a classic token at ${NEW_TOKEN_URL} — that page has the scopes it needs (${CLASSIC_SCOPES.join(', ')}) ticked already. Paste it below. It's kept encrypted on this Mac and used only by GitHub Projects.
+
+A fine-grained token works for an organisation's projects, given Projects (read and write) for the organisation, and Issues (read and write) and Pull requests (read) for its repositories, but may not reach your own.`
+
+const SIGNED_OUT = `Batonstand isn’t signed in to GitHub. Sign in under Settings → GitHub, with the GitHub CLI or a token, and GitHub Projects uses that sign-in too: leave this empty and press Connect.
+
+Or give GitHub Projects a token of its own. ${TOKEN_HELP}`
 
 /** `https://github.com/orgs/acme/projects/5`, or `/users/sam/projects/2`. */
 const PROJECT_ADDRESS =
@@ -97,47 +105,67 @@ export function createConnection(ctx: ExtensionContext) {
   }
 
   /**
-   * Uses Batonstand's GitHub sign-in if there is one, without asking. Otherwise asks the user
-   * to sign in to Batonstand, or for a token of its own; false if they give up.
+   * Signs in. Batonstand's own sign-in is used without asking when it's the GitHub CLI's or a
+   * token: those see what the user can. Through Batonstand's GitHub App, which GitHub won't let
+   * see personal projects, a token of its own is asked for, and explained. Without any sign-in,
+   * the user is asked to sign Batonstand in, or for a token. False if they give up.
    */
   async function askSignIn(): Promise<boolean> {
     const app = await ctx.github.user()
-    if (app) {
+    if (app && app.source !== 'app') {
       await signedIn('app', app.login)
       return true
     }
-    let problem: string | undefined
+    let problem = ''
     for (;;) {
       const answer = await ctx.ui.showDialog({
-        title: 'Connect to GitHub Projects',
-        message: problem ?? SIGNED_OUT,
+        title: app ? 'GitHub Projects needs a token' : 'Connect to GitHub Projects',
+        message: [
+          problem,
+          app
+            ? `${WHY_A_TOKEN}\n\n${TOKEN_HELP}\n\nOr leave it empty to see only the projects of organisations where Batonstand’s GitHub App is installed and allowed to.`
+            : SIGNED_OUT,
+        ]
+          .filter(Boolean)
+          .join('\n\n')
+          .slice(0, 2000),
         confirmLabel: 'Connect',
-        fields: [{ id: 'token', label: 'A token of its own (optional)', type: 'password' }],
+        fields: [
+          {
+            id: 'token',
+            label: app ? 'Personal access token (optional)' : 'A token of its own (optional)',
+            type: 'password',
+          },
+        ],
       })
       if (!answer) return false
       const token = (answer.token ?? '').trim()
-      if (!token) {
-        const now = await ctx.github.user()
-        if (now) {
-          await signedIn('app', now.login)
-          return true
-        }
-        problem = `Batonstand still isn’t signed in to GitHub. Sign in under Settings → GitHub, or give a token.`
+      if (token) {
+        const login = await tryToken(token)
+        if (typeof login === 'string') return true
+        problem = login.message.slice(0, 1000)
         continue
       }
-      const login = await tryToken(token)
-      if (typeof login === 'string') return true
-      problem = login.message.slice(0, 1000)
+      const now = await ctx.github.user()
+      if (now) {
+        await signedIn('app', now.login)
+        return true
+      }
+      problem =
+        'Batonstand still isn’t signed in to GitHub. Sign in under Settings → GitHub, or give a token.'
     }
   }
 
   /** Asks for a token of its own, to use instead of the app's sign-in; false if refused. */
   async function askToken(why: string): Promise<boolean> {
-    let problem: string | undefined
+    let problem = ''
     for (;;) {
       const answer = await ctx.ui.showDialog({
-        title: 'Use a token for GitHub Projects',
-        message: problem ?? `${why}\n\n${TOKEN_HELP}`.trim(),
+        title: 'GitHub Projects needs a token',
+        message: [problem, why, WHY_A_TOKEN, TOKEN_HELP]
+          .filter(Boolean)
+          .join('\n\n')
+          .slice(0, 2000),
         confirmLabel: 'Use token',
         fields: [{ id: 'token', label: 'Personal access token', type: 'password', required: true }],
       })
@@ -233,7 +261,7 @@ export function createConnection(ctx: ExtensionContext) {
     })
     if (!answer) return false
     if (answer.project === USE_TOKEN) {
-      return (await askToken('Instead of Batonstand’s GitHub sign-in.')) && askProject()
+      return (await askToken('')) && askProject()
     }
     const project =
       answer.project === BY_ADDRESS

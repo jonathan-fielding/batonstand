@@ -8,8 +8,9 @@ project's board in the app, and issues for Claude to work on.
 1. In Batonstand, open **Settings → Plugins**, enter `@batonstand/github-projects` and install
    it. Until it's published, build it (`pnpm --filter @batonstand/github-projects build`) and use
    **Load from folder** on this folder.
-2. Sign Batonstand in to GitHub under **Settings → GitHub**, if it isn't already. GitHub Projects
-   uses that sign-in: there's no token to copy.
+2. Sign Batonstand in to GitHub under **Settings → GitHub**, if it isn't already. With the
+   GitHub CLI or a token, GitHub Projects uses that sign-in and there's nothing more to give.
+   With Batonstand's GitHub App, it asks for a token of its own (see below for why).
 3. Click **GitHub Projects** in the sidebar, or run **GitHub Projects: Connect** (⌘K), and choose
    a project.
 4. To show other projects, choose **Add a project…** from the **Project** menu above the board,
@@ -17,23 +18,27 @@ project's board in the app, and issues for Claude to work on.
    organisation's, can be added by its address. **GitHub Projects: Remove a project** takes one
    away.
 
-### Signing in
+### Signing in, and why it may need a token
 
 GitHub Projects asks GitHub through the app, as the app is signed in under **Settings → GitHub**;
-it never sees the sign-in. What it can reach depends on how the app signs in:
+it never sees the sign-in. What that reaches depends on how the app signs in:
 
 - **The GitHub CLI** (`gh`): whatever your account can, once `gh` has the `project` scope. Add it
   with `gh auth refresh -s project`.
 - **A token**: whatever the token can (see below).
-- **Batonstand's GitHub App**: only what the App is installed on and allowed to do. It needs the
-  organisation **Projects** permission to reach an organisation's projects, and may not reach
-  projects owned by a personal account at all.
+- **Batonstand's GitHub App**: GitHub limits what any GitHub App can see. It can't see projects
+  owned by a personal account at all, and sees an organisation's projects only where the App is
+  installed with the organisation **Projects** permission. This is GitHub's limit, not
+  Batonstand's. So when Batonstand signs in this way, GitHub Projects explains this and asks for
+  a token of its own. You can leave it empty to use only organisations' projects.
 
-When the app's sign-in can't see your projects, GitHub Projects offers to use a token of its own
-instead (also **Use a token of its own…** in the project list). **GitHub Projects: Disconnect**
-forgets it, and goes back to the app's sign-in next time.
+GitHub Projects also asks for a token when the App's sign-in turns out not to reach a project,
+and **Use a token of its own…** in the project list asks for one at any time. **GitHub Projects:
+Disconnect** forgets it.
 
-A token, made at <https://github.com/settings/tokens>, is either:
+The dialog links to
+<https://github.com/settings/tokens/new?scopes=project,repo,read:org&description=Batonstand%20GitHub%20Projects>,
+which makes a classic token with the scopes it needs ticked. A token is either:
 
 - **Classic:** the scopes `project`, `repo` and `read:org`. `read:project` is enough to only look,
   but not to move items.

@@ -10,6 +10,7 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import packageJson from '../package.json' with { type: 'json' }
 import { REFRESH_MS } from './board.ts'
+import { NEW_TOKEN_URL } from './connection.ts'
 import { parseReference } from './github.ts'
 import { activate, deactivate } from './index.ts'
 import { APP_TOKEN, createFakeGitHub, TOKEN } from './testing/fake-github.ts'
@@ -33,6 +34,8 @@ let events: Map<string, (event: never) => unknown>
 let tools: Map<string, (input: Record<string, Json>) => string | Promise<string>>
 /** Whether Batonstand is signed in to GitHub, which it lends the extension. */
 let appSignedIn: boolean
+/** How Batonstand signs in: its GitHub App, the GitHub CLI, or a token. */
+let appSource: 'app' | 'gh' | 'token'
 /** What Claude was asked, and what it says to each in turn. */
 let asked: { prompt: string; instructions: string }[]
 let claudeSays: (string | Error)[]
@@ -59,7 +62,7 @@ function context(): ExtensionContext {
     http: { fetch: (url: string, init?: RequestInit) => github.handle(new Request(url, init)) },
     // As the app answers: signed in with a token the extension never sees.
     github: {
-      user: async () => (appSignedIn ? { login: 'sam', source: 'app' } : undefined),
+      user: async () => (appSignedIn ? { login: 'sam', source: appSource } : undefined),
       graphql: async (query: string, variables: Record<string, Json>) => {
         if (!appSignedIn) throw new Error('Batonstand isn’t signed in to GitHub.')
         const response = await github.handle(
@@ -147,6 +150,7 @@ beforeEach(() => {
     ['comment', true],
   ])
   appSignedIn = true
+  appSource = 'gh'
   answers = []
   dialogs = []
   toasts = []
@@ -219,16 +223,47 @@ describe('the GitHub Projects extension', () => {
     expect((await cardsOf()).map((card) => card.id)).toHaveLength(4)
   })
 
-  it('asks for a token when Batonstand’s GitHub App can’t reach projects', async () => {
-    github.settings.appReachesProjects = false
-    answers.push({ token: TOKEN }, { project: 'PVT_roadmap' })
+  it('through Batonstand’s GitHub App, explains GitHub’s limit and asks for a token', async () => {
+    appSource = 'app'
+    answers.push({ token: 'wrong' }, { token: TOKEN }, { project: 'PVT_roadmap' })
     await run('github.connect')
-    expect(dialogs[0]?.title).toBe('Use a token for GitHub Projects')
-    expect(dialogs[0]?.message).toContain('Batonstand’s GitHub App can’t reach projects')
+    const [first, again] = dialogs
+    expect(first?.title).toBe('GitHub Projects needs a token')
+    expect(first?.message).toContain('That’s GitHub’s limit, not Batonstand’s')
+    expect(first?.message).toContain(NEW_TOKEN_URL)
+    expect(first?.message).toContain('Or leave it empty')
+    expect(first?.fields?.[0]).toMatchObject({
+      type: 'password',
+      label: 'Personal access token (optional)',
+    })
+    // What went wrong comes first, and the reason stays.
+    expect(again?.message).toMatch(/^GitHub didn’t accept the token[\s\S]*GitHub’s limit/)
     expect(secrets.get('token')).toBe(TOKEN)
     expect(kv.get('auth')).toBe('token')
     // A token of its own offers no token instead.
-    expect(dialogs[1]?.fields?.[0]?.options?.map((one) => one.value)).not.toContain('token')
+    expect(dialogs[2]?.fields?.[0]?.options?.map((one) => one.value)).not.toContain('token')
+    expect(await board.getColumns()).toHaveLength(5)
+  })
+
+  it('through Batonstand’s GitHub App, can do without a token, for organisations’ projects', async () => {
+    appSource = 'app'
+    answers.push({ token: '' }, { project: 'PVT_roadmap' })
+    await run('github.connect')
+    expect(kv.get('auth')).toBe('app')
+    expect(secrets.size).toBe(0)
+    expect(dialogs[1]?.fields?.[0]?.options?.at(-1)?.value).toBe('token')
+  })
+
+  it('asks for a token when GitHub won’t let Batonstand’s GitHub App reach projects', async () => {
+    appSource = 'app'
+    github.settings.appReachesProjects = false
+    answers.push({ token: '' }, { token: TOKEN }, { project: 'PVT_roadmap' })
+    await run('github.connect')
+    expect(dialogs[1]?.title).toBe('GitHub Projects needs a token')
+    expect(dialogs[1]?.message).toContain('Resource not accessible by integration')
+    expect(dialogs[1]?.message).toContain('GitHub doesn’t let Batonstand’s GitHub App reach')
+    expect(dialogs[1]?.message).toContain('GitHub’s limit, not Batonstand’s')
+    expect(kv.get('auth')).toBe('token')
     expect(await board.getColumns()).toHaveLength(5)
   })
 
@@ -249,7 +284,7 @@ describe('the GitHub Projects extension', () => {
       expect.stringContaining('didn’t accept the token'),
       expect.stringContaining('Projects you add'),
     ])
-    expect(dialogs[0]?.message).toContain('scopes project, repo, read:org')
+    expect(dialogs[0]?.message).toContain('(project, repo, read:org)')
     expect(dialogs[0]?.fields?.[0]?.type).toBe('password')
     expect(secrets.get('token')).toBe(TOKEN)
     expect(kv.get('login')).toBe('sam')

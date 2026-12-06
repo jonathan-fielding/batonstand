@@ -304,7 +304,7 @@ export const viaToken =
 
 /** What's said when Batonstand's own GitHub App may not reach projects. */
 export const APP_CANT =
-  'Batonstand’s GitHub App can’t reach projects. Under Settings → GitHub, sign in with the GitHub CLI or a token instead, or give GitHub Projects a token of its own (GitHub Projects: Connect).'
+  'GitHub doesn’t let Batonstand’s GitHub App reach this project. Give GitHub Projects a token of its own (GitHub Projects: Connect), or sign Batonstand in with the GitHub CLI or a token under Settings → GitHub.'
 
 export function createGitHub(send: Send) {
   /**
