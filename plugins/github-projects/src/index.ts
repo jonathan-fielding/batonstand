@@ -41,6 +41,11 @@ export const activate: Extension['activate'] = (ctx: ExtensionContext) => {
       board.refresh()
     }
   })
+  ctx.commands.register('github.newIssue', async () => {
+    if (!(await connection.setUp())) return
+    await ctx.ui.openPage('github.project')
+    await board.newIssue()
+  })
   ctx.commands.register('github.open', async () => {
     if (!(await connection.setUp())) return
     await ctx.ui.openPage('github.project')

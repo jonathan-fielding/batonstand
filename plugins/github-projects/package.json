@@ -54,7 +54,8 @@
         "pullRequest.merged"
       ],
       "workspaceContext": true,
-      "agentTools": true
+      "agentTools": true,
+      "claude": true
     },
     "contributes": {
       "pages": [
@@ -87,6 +88,10 @@
         {
           "id": "github.removeProject",
           "title": "GitHub Projects: Remove a project"
+        },
+        {
+          "id": "github.newIssue",
+          "title": "GitHub Projects: New issue"
         },
         {
           "id": "github.chooseStatuses",

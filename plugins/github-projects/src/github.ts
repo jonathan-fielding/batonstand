@@ -123,6 +123,24 @@ export interface Issue {
   comments?: { nodes: Comment[] }
 }
 
+/** What a new issue in a repository can be given. */
+export interface IssueRepository {
+  id: string
+  nameWithOwner: string
+  hasIssuesEnabled?: boolean
+  labels?: { nodes: { id: string; name: string; description?: string | null }[] }
+  milestones?: { nodes: { id: string; title: string }[] }
+}
+
+export interface NewIssue {
+  repository: string
+  title: string
+  body: string
+  labels?: string[]
+  milestone?: string
+  assignees?: string[]
+}
+
 export interface Draft {
   id: string
   title: string
@@ -494,6 +512,95 @@ export function createGitHub(send: Send) {
       )
       if (!found.node?.id) throw new GitHubError('That draft is gone.', 404)
       return found.node
+    },
+
+    /** A repository, with the labels and open milestones a new issue can have. */
+    async issueRepository(owner: string, name: string): Promise<IssueRepository> {
+      const found = await request<{ repository: IssueRepository | null }>(
+        `query IssueRepository($owner: String!, $name: String!) {
+          repository(owner: $owner, name: $name) {
+            id nameWithOwner hasIssuesEnabled
+            labels(first: 100) { nodes { id name description } }
+            milestones(first: 50, states: OPEN) { nodes { id title } }
+          }
+        }`,
+        { owner, name },
+      )
+      if (!found.repository) {
+        throw new GitHubError(`GitHub shows no ${owner}/${name} to this sign-in.`, 404)
+      }
+      return found.repository
+    },
+
+    /** A person's node id, to assign them. */
+    async personId(login: string): Promise<string | undefined> {
+      const found = await request<{ user: { id: string } | null }>(
+        'query Person($login: String!) { user(login: $login) { id } }',
+        { login },
+      ).catch(() => ({ user: null }))
+      return found.user?.id
+    },
+
+    /** Makes an issue, and gives its id, number and address. */
+    async createIssue(issue: NewIssue) {
+      const found = await request<{
+        createIssue: { issue: { id: string; number: number; url: string } }
+      }>(
+        `mutation CreateIssue(
+          $repository: ID!, $title: String!, $body: String, $labels: [ID!], $milestone: ID, $assignees: [ID!]
+        ) {
+          createIssue(input: {
+            repositoryId: $repository, title: $title, body: $body,
+            labelIds: $labels, milestoneId: $milestone, assigneeIds: $assignees
+          }) { issue { id number url } }
+        }`,
+        {
+          repository: issue.repository,
+          title: issue.title,
+          body: issue.body,
+          labels: issue.labels ?? [],
+          milestone: issue.milestone ?? null,
+          assignees: issue.assignees ?? [],
+        },
+      )
+      return found.createIssue.issue
+    },
+
+    /** Adds an issue to a project, and gives the item's id. */
+    async addToProject(project: string, content: string): Promise<string> {
+      const found = await request<{ addProjectV2ItemById: { item: { id: string } } }>(
+        `mutation AddToProject($project: ID!, $content: ID!) {
+          addProjectV2ItemById(input: { projectId: $project, contentId: $content }) { item { id } }
+        }`,
+        { project, content },
+      )
+      return found.addProjectV2ItemById.item.id
+    },
+
+    /** Makes a draft issue in a project, and gives the item's id. */
+    async addDraft(project: string, title: string, body: string, assignees: string[] = []) {
+      const found = await request<{ addProjectV2DraftIssue: { projectItem: { id: string } } }>(
+        `mutation AddDraft($project: ID!, $title: String!, $body: String, $assignees: [ID!]) {
+          addProjectV2DraftIssue(input: {
+            projectId: $project, title: $title, body: $body, assigneeIds: $assignees
+          }) { projectItem { id } }
+        }`,
+        { project, title, body, assignees },
+      )
+      return found.addProjectV2DraftIssue.projectItem.id
+    },
+
+    /** Puts an item in one of an iteration field's iterations. */
+    async setIteration(project: string, item: string, field: string, iteration: string) {
+      await request(
+        `mutation SetIteration($project: ID!, $item: ID!, $field: ID!, $iteration: String!) {
+          updateProjectV2ItemFieldValue(input: {
+            projectId: $project, itemId: $item, fieldId: $field,
+            value: { iterationId: $iteration }
+          }) { projectV2Item { id } }
+        }`,
+        { project, item, field, iteration },
+      )
     },
 
     /** Comments on an issue or pull request, by its node id. */

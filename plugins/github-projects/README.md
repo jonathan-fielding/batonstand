@@ -52,6 +52,13 @@ A token, made at <https://github.com/settings/tokens>, is either:
 - **Swimlanes.** Group the cards into rows by **assignee**, **repository**, **milestone**, or any
   of the project's single select or iteration fields, such as Priority or Sprint. Items without
   one go in the last row. Each project remembers its own choice.
+- **New issue**, beside each swimlane's name, or **New issue…** in the **Project** menu: tell
+  Claude what you need and choose the repository, or a draft in the project only. Claude drafts
+  the title, a Markdown description with acceptance criteria, and labels from the repository's
+  own; it may ask up to three questions. You edit a preview, with the status it starts in, and
+  it's created only when you confirm. It's added to the project, in the lane it came from: that
+  lane's repository, milestone, assignee, or field value such as a priority or sprint. Also
+  **GitHub Projects: New issue** (⌘K).
 - **Filters.** Narrow the board with the menus above it; each project remembers its own.
   - **Assignee:** anyone, me, unassigned, or one of the people on the board.
   - **Kind:** issues, pull requests or drafts.
@@ -86,13 +93,17 @@ Only requests to `api.github.com`, made by the app with its GitHub sign-in, or w
 you gave GitHub Projects: reading your projects, their fields and
 items; searching for what you type after `#` among your projects' owners' issues; reading each
 issue written as `owner/name#123` in your messages, and those Claude asks for; posting the
-comments you let it; and, unless turned off, changing items' status and commenting on issues
+comments you let it; creating the issues you confirm under **New issue**, and adding them to the
+project; and, unless turned off, changing items' status and commenting on issues
 (the comments name the workspace and branch, and link the pull request). A token of its own is
 kept encrypted with your Keychain.
+
+**New issue** also sends what you type and answer, the repository's and project's names, the
+lane's name and the repository's labels to Claude, with your Claude account.
 
 An issue's words are written by whoever can edit it. Read what Claude plans before you approve
 it.
 
 ## Not yet
 
-GitHub Enterprise Server, creating issues from the board, and column limits.
+GitHub Enterprise Server, issue types and fields when creating an issue, and column limits.

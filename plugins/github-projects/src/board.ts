@@ -9,8 +9,9 @@ import { createFilters, filterOptions, isFilter, matching } from './filters.ts'
 import { type GitHub, type Item, MOST_ITEMS, type Project } from './github.ts'
 import { itemReference, optionOf } from './issue.ts'
 import { type Grouping, groupings, swimlanes } from './lanes.ts'
+import { createIssue, type Where, whereOf } from './new-issue.ts'
 import { columnsField, type Statuses, selectFields } from './statuses.ts'
-import type { Work } from './work.ts'
+import { remoteName, type Work } from './work.ts'
 
 /**
  * The GitHub project shown, as the app draws it: a column for each choice of its Status field,
@@ -21,6 +22,9 @@ import type { Work } from './work.ts'
 /** The choices of project that ask for another, and for where items move. */
 const ADD_PROJECT = 'add'
 const STATUSES = 'statuses'
+const NEW_ISSUE = 'new'
+
+const NEW_ISSUE_BUTTON = { id: 'new-issue', title: 'New issue' }
 /** The column of items with no status. */
 export const NO_STATUS = 'none'
 
@@ -133,6 +137,36 @@ export function createBoard(
     return (await connection.login()) ?? (await github.myself()).login
   }
 
+  /** Walks the user through a new issue, which then shows on the board. */
+  async function newIssue(where: Where) {
+    const current = await open()
+    const project = await known(current)
+    const fromItems = (last?.projectId === project.id ? last.items : []).flatMap(
+      (item) => item.content?.repository?.nameWithOwner ?? [],
+    )
+    const fromApp = (await ctx.repositories.list()).flatMap(
+      (one) => remoteName(one.remoteUrl) ?? [],
+    )
+    // The same repository may be named in other capitals.
+    const repositories = [
+      ...new Map([...fromItems, ...fromApp].map((name) => [name.toLowerCase(), name])).values(),
+    ].sort((a, b) => a.localeCompare(b))
+    const columns = await statusField(project)
+    const made = await createIssue(ctx, current.github, {
+      project,
+      columns,
+      where,
+      repositories,
+    })
+    if (!made) return
+    const told = `Created ${made.name} in ${project.title}.`
+    if (made.problems.length > 0) {
+      await ctx.ui.toast(`${told} ${made.problems.join(' ')}`.slice(0, 400), { tone: 'warning' })
+    } else await ctx.ui.toast(told, { tone: 'success' })
+    redraw = false
+    listener?.()
+  }
+
   const provider: BoardProvider = {
     async getColumns() {
       const project = await projectOf(await open())
@@ -170,7 +204,7 @@ export function createBoard(
       const shown = matching(items, chosen, await me(current.github, chosen.assignee === 'me'))
       const grouping = await groupingOf(project)
       const grouped = swimlanes(project, shown, grouping)
-      lanes = grouped.lanes
+      lanes = grouped.lanes.map((lane) => ({ ...lane, actions: [NEW_ISSUE_BUTTON] }))
       const cards = shown.flatMap((item) => {
         const option = field ? optionOf(item, field.id)?.optionId : undefined
         const made = card(item, option && columns.has(option) ? option : NO_STATUS)
@@ -192,6 +226,11 @@ export function createBoard(
       await current.github.setOption(project.id, itemId, field.id, option?.id)
     },
     getLanes: () => lanes,
+    async runLaneAction(_action, laneId) {
+      const lane = lanes.find((one) => one.id === laneId)
+      if (!lane) throw new Error('The board has changed. Refresh it and try again.')
+      await newIssue(whereOf(laneId, lane.title))
+    },
     async getOptions() {
       const current = await connection.current()
       if (!current) return []
@@ -205,6 +244,7 @@ export function createBoard(
           choices: [
             ...projects.map((one) => ({ value: one.id, label: projectLabel(one) })),
             { value: ADD_PROJECT, label: 'Add a project…' },
+            { value: NEW_ISSUE, label: 'New issue…' },
             { value: STATUSES, label: 'Statuses items move to…' },
           ],
         },
@@ -236,6 +276,7 @@ export function createBoard(
     async setOption(option, value) {
       if (option === 'project') {
         if (value === ADD_PROJECT) await connection.chooseProject()
+        else if (value === NEW_ISSUE) await newIssue({})
         else if (value === STATUSES) {
           const current = await open()
           await statuses.ask(await known(current))
@@ -280,6 +321,7 @@ export function createBoard(
 
   return {
     provider,
+    newIssue: () => newIssue({}),
     refresh() {
       read = undefined
       redraw = false

@@ -87,6 +87,28 @@ export const PROJECTS = [
   },
 ]
 
+/** The repositories, with what a new issue in one can have. */
+export const REPOSITORIES = [
+  {
+    id: 'R_atlas',
+    nameWithOwner: 'acme/atlas',
+    hasIssuesEnabled: true,
+    labels: [
+      { id: 'L_bug', name: 'bug', description: 'Something is broken' },
+      { id: 'L_docs', name: 'documentation', description: null },
+    ],
+    milestones: [{ id: 'M_v1', title: 'v1' }],
+  },
+  {
+    id: 'R_beacon',
+    nameWithOwner: 'acme/beacon',
+    hasIssuesEnabled: false,
+    labels: [],
+    milestones: [],
+  },
+]
+const PEOPLE: Record<string, string> = { sam: 'U_sam', alex: 'U_alex' }
+
 interface FakeIssue {
   kind: 'Issue' | 'PullRequest'
   id: string
@@ -373,6 +395,84 @@ export function createFakeGitHub() {
           },
         })
       }
+      case 'IssueRepository': {
+        const found = REPOSITORIES.find(
+          (one) => one.nameWithOwner.toLowerCase() === `${v.owner}/${v.name}`.toLowerCase(),
+        )
+        if (!found)
+          return missing(`Could not resolve to a Repository with the name '${v.owner}/${v.name}'.`)
+        const { labels, milestones, ...rest } = found
+        return json({
+          data: {
+            repository: { ...rest, labels: { nodes: labels }, milestones: { nodes: milestones } },
+          },
+        })
+      }
+      case 'Person': {
+        const id = PEOPLE[String(v.login)]
+        return id ? json({ data: { user: { id } } }) : missing('Could not resolve to a User.')
+      }
+      case 'CreateIssue': {
+        const repo = REPOSITORIES.find((one) => one.id === v.repository)
+        if (!repo) return missing('Could not resolve to a node.')
+        const logins = Object.entries(PEOPLE)
+        const issue: FakeIssue = {
+          kind: 'Issue',
+          id: `I_${issues.length + 1}`,
+          repository: repo.nameWithOwner,
+          number: Math.max(0, ...issues.map((one) => one.number)) + 1,
+          title: String(v.title),
+          body: String(v.body ?? ''),
+          state: 'OPEN',
+          assignees: (v.assignees as string[]).flatMap(
+            (id) => logins.find(([, one]) => one === id)?.[0] ?? [],
+          ),
+          labels: (v.labels as string[]).flatMap(
+            (id) => repo.labels.find((one) => one.id === id)?.name ?? [],
+          ),
+          ...(v.milestone
+            ? { milestone: repo.milestones.find((one) => one.id === v.milestone)?.title }
+            : {}),
+          comments: [],
+        }
+        issues.push(issue)
+        return json({
+          data: {
+            createIssue: {
+              issue: {
+                id: issue.id,
+                number: issue.number,
+                url: `https://github.com/${issue.repository}/issues/${issue.number}`,
+              },
+            },
+          },
+        })
+      }
+      case 'AddToProject': {
+        if (!project(v.project)) return missing('Could not resolve to a node.')
+        const id = `PVTI_${items.length + 1}`
+        items.push({ id, project: String(v.project), content: String(v.content), values: {} })
+        return json({ data: { addProjectV2ItemById: { item: { id } } } })
+      }
+      case 'AddDraft': {
+        if (!project(v.project)) return missing('Could not resolve to a node.')
+        const draft = {
+          id: `DI_${drafts.length + 1}`,
+          title: String(v.title),
+          body: String(v.body ?? ''),
+          assignees: [],
+        }
+        drafts.push(draft)
+        const id = `PVTI_${items.length + 1}`
+        items.push({ id, project: String(v.project), content: draft.id, values: {} })
+        return json({ data: { addProjectV2DraftIssue: { projectItem: { id } } } })
+      }
+      case 'SetIteration': {
+        const found = items.find((one) => one.id === v.item && one.project === v.project)
+        if (!found) return missing('Could not resolve to a ProjectV2Item.')
+        found.values[String(v.field)] = String(v.iteration)
+        return json({ data: { result: { projectV2Item: { id: found.id } } } })
+      }
       case 'Comment': {
         comments.push({ subject: String(v.subject), body: String(v.body) })
         return json({ data: { addComment: { clientMutationId: null } } })
@@ -416,7 +516,17 @@ export function createFakeGitHub() {
     const authorization = request.headers.get('authorization')
     requests.push({ operation, variables, authorization })
     if (authorization === `bearer ${APP_TOKEN}`) {
-      const ofProjects = ['Projects', 'ProjectAt', 'Project', 'Items', 'Item', 'SetOption']
+      const ofProjects = [
+        'Projects',
+        'ProjectAt',
+        'Project',
+        'Items',
+        'Item',
+        'SetOption',
+        'SetIteration',
+        'AddToProject',
+        'AddDraft',
+      ]
       if (!settings.appReachesProjects && ofProjects.includes(operation)) {
         return json({
           data: null,
@@ -433,6 +543,7 @@ export function createFakeGitHub() {
 
   return {
     issues,
+    drafts,
     items,
     comments,
     requests,

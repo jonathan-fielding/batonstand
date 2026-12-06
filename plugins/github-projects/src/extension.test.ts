@@ -33,6 +33,11 @@ let events: Map<string, (event: never) => unknown>
 let tools: Map<string, (input: Record<string, Json>) => string | Promise<string>>
 /** Whether Batonstand is signed in to GitHub, which it lends the extension. */
 let appSignedIn: boolean
+/** What Claude was asked, and what it says to each in turn. */
+let asked: { prompt: string; instructions: string }[]
+let claudeSays: (string | Error)[]
+
+const NEW_ISSUE = { id: 'new-issue', title: 'New issue' }
 
 /** The app as the extension sees it, with only what it asks for. */
 function context(): ExtensionContext {
@@ -100,6 +105,14 @@ function context(): ExtensionContext {
       },
     },
     workspaceContext: { directory: '.context/ext/github' },
+    claude: {
+      ask: async (request: { prompt: string; instructions: string }) => {
+        asked.push(request)
+        const said = claudeSays.shift()
+        if (typeof said !== 'string') throw said ?? new Error('Claude has nothing to say.')
+        return said
+      },
+    },
     boards: {
       registerProvider: (_id: string, provider: BoardProvider) => {
         board = provider
@@ -143,6 +156,8 @@ beforeEach(() => {
   commands = new Map()
   events = new Map()
   tools = new Map()
+  asked = []
+  claudeSays = []
   activate(context())
 })
 afterEach(() => {
@@ -323,6 +338,7 @@ describe('the GitHub Projects extension', () => {
         { value: 'PVT_roadmap', label: 'Roadmap (acme)' },
         { value: 'PVT_public', label: 'Open source (beacon)' },
         { value: 'add', label: 'Add a project…' },
+        { value: 'new', label: 'New issue…' },
         { value: 'statuses', label: 'Statuses items move to…' },
       ],
     })
@@ -396,9 +412,9 @@ describe('the GitHub Projects extension', () => {
     // Only the lanes changed: GitHub isn't asked again.
     expect(github.requests.length).toBe(asked)
     expect(await board.getLanes?.()).toEqual([
-      { id: 'field:F_priority:high', title: 'High' },
-      { id: 'field:F_priority:low', title: 'Low' },
-      { id: 'field:F_priority:', title: 'No Priority' },
+      { id: 'field:F_priority:high', title: 'High', actions: [NEW_ISSUE] },
+      { id: 'field:F_priority:low', title: 'Low', actions: [NEW_ISSUE] },
+      { id: 'field:F_priority:', title: 'No Priority', actions: [NEW_ISSUE] },
     ])
     expect(cards.map((card) => [card.id, card.laneId])).toEqual([
       ['PVTI_1', 'field:F_priority:high'],
@@ -680,6 +696,138 @@ describe('the GitHub Projects extension', () => {
     await run('github.disconnect')
     expect(secrets.size).toBe(0)
     expect([...kv.keys()]).toEqual([])
+  })
+
+  it('creates an issue from a lane, drafted by Claude, where the lane and status put it', async () => {
+    await connect()
+    await cardsOf()
+    await board.setOption?.('swimlanes', 'field:F_priority')
+    await board.getCards()
+    answers.push(
+      { wanted: 'People can’t reset their password', repository: 'acme/atlas' },
+      { 'question.0': 'The sign-in page' },
+      { title: ' Fix password reset ', body: 'Edited.', labels: 'bug', status: 'doing' },
+    )
+    claudeSays.push(
+      JSON.stringify({
+        title: 'Password reset',
+        body: 'Draft.',
+        labels: ['BUG', 'made-up'],
+        questions: ['Which page?'],
+      }),
+      `Here: ${JSON.stringify({ title: 'Fix password reset', body: 'Better.', labels: ['bug'] })}`,
+    )
+    await board.runLaneAction?.('new-issue', 'field:F_priority:high')
+    expect(dialogs.slice(-3).map((dialog) => dialog.title)).toEqual([
+      'New issue',
+      'A few questions',
+      'Preview: new issue',
+    ])
+    expect(dialogs.at(-3)?.message).toContain('In Roadmap. In the lane High.')
+    // The repositories of the project's items, and of Batonstand's.
+    expect(dialogs.at(-3)?.fields?.[1]?.options).toEqual([
+      { value: 'acme/atlas', label: 'acme/atlas' },
+      { value: 'acme/beacon', label: 'acme/beacon' },
+      { value: 'draft', label: 'A draft, in the project only' },
+    ])
+    expect(asked[0]?.instructions).toContain('Labels: ["bug","documentation"]')
+    expect(asked[0]?.prompt).toContain('Lane on the board: High')
+    expect(asked[1]?.prompt).toContain('Which page?\nThe sign-in page')
+    const preview = dialogs.at(-1)?.fields ?? []
+    expect(preview.map((field) => [field.id, field.value])).toEqual([
+      ['title', 'Fix password reset'],
+      ['body', 'Better.'],
+      ['labels', 'bug'],
+      ['status', 'todo'],
+    ])
+    expect(preview[3]?.options?.map((option) => option.label)).toEqual([
+      'No Status',
+      'Todo',
+      'In Progress',
+      'In Review',
+      'Done',
+    ])
+    const issue = github.issues.at(-1)
+    expect(issue).toMatchObject({
+      repository: 'acme/atlas',
+      number: 4,
+      title: 'Fix password reset',
+      body: 'Edited.',
+      labels: ['bug'],
+      assignees: [],
+    })
+    const item = github.items.at(-1)
+    expect(item).toMatchObject({
+      project: 'PVT_roadmap',
+      content: issue?.id,
+      values: { F_status: 'doing', F_priority: 'high' },
+    })
+    expect(toasts).toEqual(['Created acme/atlas#4 in Roadmap.'])
+    expect((await board.getCards()).map((card) => card.id)).toContain(item?.id)
+  })
+
+  it('gives a new issue its lane’s milestone, assignee or iteration', async () => {
+    await connect()
+    await cardsOf()
+    const create = async (grouping: string, laneId: string) => {
+      await board.setOption?.('swimlanes', grouping)
+      await board.getCards()
+      answers.push(
+        { wanted: 'Something', repository: 'acme/atlas' },
+        { title: 'Something', body: '', labels: '', status: 'none' },
+      )
+      claudeSays.push(JSON.stringify({ title: 'Something', body: '' }))
+      await board.runLaneAction?.('new-issue', laneId)
+    }
+    await create('milestone', 'milestone:acme/atlas:v1')
+    expect(github.issues.at(-1)?.milestone).toBe('v1')
+    await create('assignee', 'assignee:sam')
+    expect(github.issues.at(-1)?.assignees).toEqual(['sam'])
+    await create('field:F_sprint', 'field:F_sprint:it1')
+    expect(github.items.at(-1)?.values).toEqual({ F_sprint: 'it1' })
+    expect(toasts).toHaveLength(3)
+  })
+
+  it('creates a draft in the project from the Project menu', async () => {
+    await connect()
+    await cardsOf()
+    answers.push(
+      { wanted: 'Plan the party', repository: 'draft' },
+      { title: 'Plan the party', body: 'Cake.', status: 'todo' },
+    )
+    claudeSays.push(JSON.stringify({ title: 'Plan the party', body: 'Cake.', labels: ['bug'] }))
+    await board.setOption?.('project', 'new')
+    // A draft has no labels.
+    expect(asked[0]?.instructions).toContain('Labels: (none)')
+    expect(dialogs.at(-1)?.fields?.map((field) => field.id)).toEqual(['title', 'body', 'status'])
+    expect(github.drafts.at(-1)).toMatchObject({ title: 'Plan the party', body: 'Cake.' })
+    expect(github.items.at(-1)?.values).toEqual({ F_status: 'todo' })
+    expect(toasts).toEqual(['Created Plan the party in Roadmap.'])
+  })
+
+  it('asks again when the repository, Claude or a label won’t do', async () => {
+    await connect()
+    await cardsOf()
+    answers.push(
+      { wanted: 'Faster builds', repository: 'acme/beacon' },
+      { wanted: 'Faster builds', repository: 'acme/atlas' },
+      { wanted: 'Faster builds', repository: 'acme/atlas' },
+      { title: 'Faster builds', body: 'Not JSON at all.', labels: 'speed', status: 'none' },
+      { title: 'Faster builds', body: 'Not JSON at all.', labels: '', status: 'none' },
+    )
+    claudeSays.push(new Error('Claude is busy.'), 'Not JSON at all.')
+    await board.setOption?.('project', 'new')
+    expect(dialogs.slice(-4).map((dialog) => dialog.message?.split('\n')[0])).toEqual([
+      'acme/beacon has issues turned off. Choose another repository.',
+      'Claude couldn’t draft it. Claude is busy.',
+      'In Roadmap.',
+      'acme/atlas has no label “speed”.',
+    ])
+    // What wasn't JSON is kept, for the user to mend.
+    expect(dialogs.at(-2)?.fields?.[0]?.value).toBe('Faster builds')
+    expect(github.issues.at(-1)).toMatchObject({ title: 'Faster builds', labels: [] })
+    // Nothing chosen: no status.
+    expect(github.items.at(-1)?.values).toEqual({})
   })
 
   it('declares what it uses', () => {
