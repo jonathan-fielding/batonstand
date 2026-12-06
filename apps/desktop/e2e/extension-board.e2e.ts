@@ -269,6 +269,7 @@ describe('an extension’s board in the packaged app', () => {
   it('shows what a card holds when it’s clicked, and moves it from there', async () => {
     await card('AB-2')
       .getByRole('button', { name: /Write the guide/ })
+      .first()
       .click()
     const details = page.getByTestId('card-details')
     await details.getByRole('heading', { name: 'Steps' }).waitFor()

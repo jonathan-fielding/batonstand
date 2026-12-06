@@ -321,10 +321,12 @@ describe('the Jira extension in the packaged app', () => {
   }, 60_000)
 
   it('gives the agent the ticket in plan mode, and mentioned tickets as files', async () => {
+    // A click shows the ticket, with a button to the workspace working on it.
     await card('AB-1')
       .getByRole('button', { name: /Fix the sign-in form/ })
       .first()
       .click()
+    await page.getByTestId('card-details').getByRole('button', { name: 'Open AB-1' }).click()
     const plan = page.locator('[data-testid="approval"][data-kind="plan"]')
     await plan.waitFor({ timeout: 30_000 })
     await shot('jira-plan')
