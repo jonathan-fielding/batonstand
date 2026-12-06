@@ -203,7 +203,7 @@ export type GroupBy = 'project' | 'status' | 'none'
 export type SortBy = 'updated' | 'created'
 export type ShowWorkspaces = 'active' | 'archived' | 'all'
 
-/** The workspace list's view menu, remembered across restarts. */
+/** The workspace list's view menu and the order under Home, remembered across restarts. */
 export const useSidebarView = create<{
   groupBy: GroupBy
   sortBy: SortBy
@@ -212,6 +212,8 @@ export const useSidebarView = create<{
   project: string | null
   /** The Groups layout's Other projects (the ungrouped ones) is closed. */
   otherCollapsed: boolean
+  /** The ids of the items under Home, as the user ordered them. */
+  navOrder: string[]
   set: (
     view: Partial<{
       groupBy: GroupBy
@@ -219,6 +221,7 @@ export const useSidebarView = create<{
       show: ShowWorkspaces
       project: string | null
       otherCollapsed: boolean
+      navOrder: string[]
     }>,
   ) => void
 }>()(
@@ -229,6 +232,7 @@ export const useSidebarView = create<{
       show: 'active',
       project: null,
       otherCollapsed: false,
+      navOrder: [],
       set: (view) => set(view),
     }),
     { name: 'batonstand.sidebar-view', version: 1 },

@@ -1,7 +1,15 @@
 import type { Workspace } from '@batonstand/protocol'
 import { describe, expect, it } from 'vitest'
 import { sortOrderFor } from './sidebar-data.ts'
-import { groupRepos, nextAttention, rowStatus, splitIcon, timeAgo } from './sidebar-model.ts'
+import {
+  groupRepos,
+  moveNav,
+  nextAttention,
+  orderNav,
+  rowStatus,
+  splitIcon,
+  timeAgo,
+} from './sidebar-model.ts'
 
 const workspace = (values: Partial<Workspace>): Workspace => ({
   id: 'w',
@@ -105,5 +113,31 @@ describe('nextAttention', () => {
     expect(nextAttention(list, 'asking')?.id).toBe('older')
     expect(nextAttention(list.slice(0, 1), undefined)).toBeUndefined()
     expect(nextAttention([list[3] as (typeof list)[number]], 'asking')).toBeUndefined()
+  })
+})
+
+describe('the order under Home', () => {
+  const items = ['dashboard', 'artifacts', 'usage'].map((id) => ({ id }))
+  const ids = (saved: string[]) => orderNav(items, saved).map((item) => item.id)
+
+  it('follows the saved order, with new items after it', () => {
+    expect(ids([])).toEqual(['dashboard', 'artifacts', 'usage'])
+    expect(ids(['usage', 'gone', 'dashboard'])).toEqual(['usage', 'dashboard', 'artifacts'])
+  })
+
+  it('moves an item before or after another, keeping hidden ones in place', () => {
+    const shown = ['dashboard', 'artifacts', 'usage']
+    expect(moveNav([], shown, 'usage', 'dashboard', false)).toEqual([
+      'usage',
+      'dashboard',
+      'artifacts',
+    ])
+    expect(moveNav(['dashboard', 'gone'], shown, 'dashboard', 'usage', true)).toEqual([
+      'gone',
+      'artifacts',
+      'usage',
+      'dashboard',
+    ])
+    expect(moveNav([], shown, 'usage', 'usage', true)).toEqual(shown)
   })
 })

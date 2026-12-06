@@ -82,3 +82,33 @@ export function groupRepos<
     ungrouped: ordered.filter((repo) => !repo.groupId || !known.has(repo.groupId)),
   }
 }
+
+/**
+ * The items under Home in the order the user put them. Ones never moved, such as a newly
+ * installed extension's page, follow in the order given.
+ */
+export function orderNav<T extends { id: string }>(
+  items: readonly T[],
+  saved: readonly string[],
+): T[] {
+  const rank = ({ id }: T) => (saved.includes(id) ? saved.indexOf(id) : saved.length)
+  return [...items].sort((a, b) => rank(a) - rank(b))
+}
+
+/**
+ * The order to save once `moving` is put before or after `target`. Items not shown now (an
+ * extension that's off) keep their places.
+ */
+export function moveNav(
+  saved: readonly string[],
+  shown: readonly string[],
+  moving: string,
+  target: string,
+  after: boolean,
+): string[] {
+  const all = [...saved, ...shown.filter((id) => !saved.includes(id))]
+  if (moving === target) return all
+  const others = all.filter((id) => id !== moving)
+  others.splice(others.indexOf(target) + (after ? 1 : 0), 0, moving)
+  return others
+}
