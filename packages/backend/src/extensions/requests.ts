@@ -34,11 +34,29 @@ export interface Asking {
   permissionsGranted: string[]
 }
 
+/** The app's GitHub sign-in, as extensions may use it: they're never given the token. */
+export interface ExtensionGitHub {
+  /** The token for whichever sign-in the user chose; undefined when signed out. */
+  token(): Promise<string | undefined>
+  status(): { state: string; source: 'app' | 'gh' | 'token'; login?: string }
+  /** GitHub refused the token: the app checks it again, and asks the user to sign in if so. */
+  reportUnauthorized(): void
+  /** `https://api.github.com`; tests point it elsewhere. */
+  api?: string
+}
+
+/** How long GitHub is waited for, within the time the extension's own call has. */
+const GITHUB_TIMEOUT_MS = 30_000
+/** The most of GitHub's answer passed on, as `http.fetch` allows. */
+const GITHUB_MOST_BYTES = 10 * 1024 * 1024
+
 export interface RequestContext {
   store: ExtensionStore
   secrets: Secrets
   notices?: Notices
   fetch?: typeof fetch
+  /** The app's GitHub sign-in; without it, extensions' GitHub requests are refused. */
+  github?: ExtensionGitHub
   generate?: GenerateText
   /** The app's workspaces and chats, once it can be asked. */
   app: () => ExtensionApp | undefined
@@ -53,6 +71,9 @@ export interface RequestContext {
     fromApp?: boolean,
   ) => Promise<Record<string, string> | null>
 }
+
+const GITHUB_API = 'https://api.github.com'
+const NOT_SIGNED_IN = 'Batonstand isn’t signed in to GitHub. Sign in under Settings → GitHub.'
 
 export const secretName = (id: string, key: string) => `ext.${id}.${key}`
 
@@ -115,6 +136,11 @@ const Params = {
     mode: z.enum(['queue', 'steer']).optional(),
   }),
   'context.write': ContextFile.extend({ workspaceId: id }),
+  'github.graphql': z.object({
+    query: z.string().trim().min(1).max(100_000),
+    variables: z.record(z.string(), z.json()).default({}),
+  }),
+  'github.user': z.object({}),
 }
 type Method = keyof typeof Params
 
@@ -145,6 +171,10 @@ export function createRequestHandler(context: RequestContext) {
       const found = context.app()
       if (!found) throw new Error('Workspaces aren’t available.')
       return found
+    }
+    const signedIn = () => {
+      if (!context.github) throw new Error('GitHub isn’t available.')
+      return context.github
     }
     const directory = contextDirectory(name, id)
     /** Where it may connect: what it was installed with, and what the user has allowed since. */
@@ -306,6 +336,53 @@ export function createRequestHandler(context: RequestContext) {
       'context.write': ({ workspaceId, path, contents }) => {
         needs('workspaceContext')
         return app().writeContext(name, directory, workspaceId, { path, contents })
+      },
+      'github.graphql': async ({ query, variables }) => {
+        needs('github')
+        const github = signedIn()
+        const token = await github.token()
+        if (!token) throw new Error(NOT_SIGNED_IN)
+        let response: Response
+        try {
+          response = await (context.fetch ?? fetch)(`${github.api ?? GITHUB_API}/graphql`, {
+            method: 'POST',
+            headers: {
+              Accept: 'application/vnd.github+json',
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+              'User-Agent': 'Batonstand',
+            },
+            body: JSON.stringify({ query, variables }),
+            signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
+          })
+        } catch {
+          throw new Error('Couldn’t reach GitHub. Check your connection.')
+        }
+        if (response.status === 401) {
+          github.reportUnauthorized()
+          throw new Error(
+            'GitHub no longer accepts Batonstand’s sign-in. Sign in again under Settings → GitHub.',
+          )
+        }
+        const text = await response.text()
+        if (text.length > GITHUB_MOST_BYTES) throw new Error('GitHub’s answer is too long.')
+        const body = (() => {
+          try {
+            return JSON.parse(text) as { data?: unknown; errors?: unknown; message?: unknown }
+          } catch {
+            return undefined
+          }
+        })()
+        if (!response.ok || !body) {
+          const said = typeof body?.message === 'string' ? `: ${body.message.slice(0, 300)}` : '.'
+          throw new Error(`GitHub answered ${response.status}${said}`)
+        }
+        return { data: body.data ?? null, ...(body.errors ? { errors: body.errors } : {}) }
+      },
+      'github.user': () => {
+        needs('github')
+        const { state, login, source } = signedIn().status()
+        return state === 'connected' && login ? { login, source } : null
       },
     }
     return (handlers[method as Method] as (input: unknown) => unknown)(params)

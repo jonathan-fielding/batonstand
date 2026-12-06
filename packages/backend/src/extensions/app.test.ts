@@ -176,6 +176,8 @@ export function activate(ctx) {
       refused: () => refused,
       pressed: () => ctx.storage.kv.get('pressed'),
       ask: (request) => ctx.claude.ask(request),
+      graphql: (query, variables) => ctx.github.graphql(query, variables),
+      githubUser: () => ctx.github.user(),
     }
     try {
       return { value: (await ops[op](...args)) ?? null }
@@ -219,10 +221,30 @@ const ALL = [
   'events:session.state',
   'workspaceContext',
   'claude',
+  'github',
   messagePermission(KEY),
   toolPermission({ name: 'find', readOnly: true }),
   toolPermission({ name: 'note', readOnly: false }),
 ]
+
+/** The app's GitHub sign-in, as the tests set it, and what GitHub was sent. */
+const gitHub = { token: 'gho_app' as string | undefined, unauthorized: 0 }
+const toGitHub: { url: string; authorization: string | null; body: unknown }[] = []
+const gitHubFetch = (async (url: string, init: RequestInit) => {
+  const headers = new Headers(init.headers)
+  toGitHub.push({
+    url,
+    authorization: headers.get('authorization'),
+    body: JSON.parse(String(init.body)),
+  })
+  if (headers.get('authorization') !== 'Bearer gho_app') {
+    return new Response(JSON.stringify({ message: 'Bad credentials' }), { status: 401 })
+  }
+  return Response.json({
+    data: { viewer: { login: 'sam' } },
+    errors: [{ type: 'FORBIDDEN', message: 'Resource not accessible by integration' }],
+  })
+}) as typeof fetch
 
 const probe =
   (name: string) =>
@@ -316,6 +338,18 @@ beforeAll(async () => {
     },
     servePages: async () => {},
     generate: async ({ prompt, systemPrompt, model }) => `${model}: ${systemPrompt} ${prompt}`,
+    fetch: gitHubFetch,
+    github: {
+      token: async () => gitHub.token,
+      status: () =>
+        gitHub.token
+          ? { state: 'connected', source: 'app', login: 'sam' }
+          : { state: 'signed_out', source: 'app' },
+      reportUnauthorized: () => {
+        gitHub.unauthorized += 1
+      },
+      api: 'https://api.github.test',
+    },
     app: () => app,
     offIn: (name, id) => offIn(db, name, id),
     offInWorkspace: (name, id) => offInWorkspace(db, name, id),
@@ -360,6 +394,37 @@ describe('asking Claude', () => {
   it('answers an extension that was allowed to, and no other', async () => {
     expect((await probe('tracker')('ask', request)).value).toBe('sonnet: Greet. Hello')
     expect((await probe('nobody')('ask', request)).error).toMatch(/claude permission/)
+  })
+})
+
+describe('asking GitHub', () => {
+  const query = 'query Me { viewer { login } }'
+
+  it('signs in as the app does, for an extension that was allowed to, and no other', async () => {
+    expect((await probe('tracker')('githubUser')).value).toEqual({ login: 'sam', source: 'app' })
+    expect((await probe('tracker')('graphql', query, { a: 1 })).value).toEqual({
+      data: { viewer: { login: 'sam' } },
+      errors: [{ type: 'FORBIDDEN', message: 'Resource not accessible by integration' }],
+    })
+    expect(toGitHub.at(-1)).toEqual({
+      url: 'https://api.github.test/graphql',
+      authorization: 'Bearer gho_app',
+      body: { query, variables: { a: 1 } },
+    })
+    const sent = toGitHub.length
+    expect((await probe('nobody')('graphql', query)).error).toMatch(/github permission/)
+    expect((await probe('nobody')('githubUser')).error).toMatch(/github permission/)
+    expect(toGitHub).toHaveLength(sent)
+  })
+
+  it('says when the app isn’t signed in, or GitHub refuses its sign-in', async () => {
+    gitHub.token = 'expired'
+    expect((await probe('tracker')('graphql', query)).error).toMatch(/Sign in again/)
+    expect(gitHub.unauthorized).toBe(1)
+    gitHub.token = undefined
+    expect((await probe('tracker')('githubUser')).value).toBeNull()
+    expect((await probe('tracker')('graphql', query)).error).toMatch(/isn’t signed in to GitHub/)
+    gitHub.token = 'gho_app'
   })
 })
 

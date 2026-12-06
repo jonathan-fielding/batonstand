@@ -137,6 +137,8 @@ export const ExtensionPermissions = z.strictObject({
   agentTools: z.boolean().optional(),
   /** Asking Claude for text, outside any chat. */
   claude: z.boolean().optional(),
+  /** Asking GitHub, signed in as the app is, without being given the sign-in. */
+  github: z.boolean().optional(),
 })
 export type ExtensionPermissions = z.infer<typeof ExtensionPermissions>
 
@@ -164,6 +166,7 @@ export const permissionList = ({
   events = [],
   workspaceContext,
   claude,
+  github,
 }: ExtensionPermissions): string[] => [
   ...new Set([
     ...network.map((pattern) => `${NETWORK}${pattern}`),
@@ -174,6 +177,7 @@ export const permissionList = ({
     ...events.map((name) => `events:${name}`),
     ...(workspaceContext ? ['workspaceContext'] : []),
     ...(claude ? ['claude'] : []),
+    ...(github ? ['github'] : []),
   ]),
 ]
 
@@ -196,6 +200,8 @@ const PERMISSIONS: Record<string, string> = {
     'Count how you use Batonstand: how often and how long, never your messages, code or file names',
   workspaceContext: 'Add files to your workspaces, in .context/',
   claude: 'Ask Claude questions of its own, using your Claude account',
+  github:
+    'Use your GitHub sign-in to read and change whatever it can reach on GitHub, without seeing the sign-in',
 }
 
 /** A granted permission in words. */
@@ -754,3 +760,78 @@ export const ExtensionProcessMessage = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('extension-exit'), key: z.string(), code: z.number() }),
 ])
 export type ExtensionProcessMessage = z.infer<typeof ExtensionProcessMessage>
+
+/** The headings permissions are listed under, in order, and which go under each. */
+const PERMISSION_GROUPS: { title: string; holds: (permission: string) => boolean }[] = [
+  {
+    title: 'The internet',
+    holds: (p) => p.startsWith(NETWORK) || p === CHOSEN_ADDRESSES,
+  },
+  { title: 'GitHub', holds: (p) => p === 'github' },
+  { title: 'Claude', holds: (p) => p === 'claude' },
+  {
+    title: 'Workspaces and chats',
+    holds: (p) =>
+      p.startsWith('workspaces:') ||
+      p.startsWith('sessions:') ||
+      p === 'workspaceContext' ||
+      (p.startsWith('events:') && p !== 'events:usage'),
+  },
+  { title: 'Your messages', holds: (p) => p.startsWith(MESSAGES) },
+  { title: 'Tools for your agents', holds: (p) => p.startsWith(TOOL) },
+  {
+    title: 'On this Mac',
+    holds: (p) => p === 'secrets' || p.startsWith(TABLE) || p === 'events:usage',
+  },
+]
+
+/** Permissions said together, as one line, when both are asked. */
+const TOGETHER: { both: [string, string]; said: string }[] = [
+  {
+    both: ['events:pullRequest.opened', 'events:pullRequest.merged'],
+    said: 'Hear when a pull request is opened or merged',
+  },
+  {
+    both: ['events:workspace.status', 'events:session.state'],
+    said: 'Hear when a workspace’s status changes, and when a chat starts, waits or stops',
+  },
+]
+
+/**
+ * Permissions in words, under headings, for someone deciding whether to allow them: what goes
+ * together said once, the addresses it connects to on one line.
+ */
+export function groupPermissions(permissions: readonly string[]): {
+  title: string
+  items: string[]
+}[] {
+  const left = new Set(permissions)
+  const said = new Map<string, string>()
+  for (const { both, said: words } of TOGETHER) {
+    if (both.every((one) => left.has(one))) said.set(both[0], words)
+  }
+  const unsaid = new Set(
+    TOGETHER.filter(({ both }) => both.every((one) => left.has(one))).map(({ both }) => both[1]),
+  )
+  const addresses = permissions.filter((p) => p.startsWith(NETWORK))
+  const groups = PERMISSION_GROUPS.map(({ title, holds }) => {
+    const items = permissions.filter(holds).flatMap((permission) => {
+      if (unsaid.has(permission)) return []
+      if (permission.startsWith(NETWORK)) {
+        // Every address on one line, said where the first is.
+        if (permission !== addresses[0]) return []
+        return `Connect to ${addresses.map((p) => p.slice(NETWORK.length)).join(', ')}`
+      }
+      if (permission.startsWith(TOOL)) {
+        // Under its heading, the tool's name and whether it's asked about are enough.
+        const [name = '', reads] = permission.slice(TOOL.length).split(':')
+        return reads ? `${name}, which it says only reads` : `${name}, asking you before each use`
+      }
+      return said.get(permission) ?? describePermission(permission)
+    })
+    return { title, items }
+  })
+  const known = new Set(PERMISSION_GROUPS.flatMap(({ holds }) => permissions.filter(holds)))
+  const others = permissions.filter((p) => !known.has(p)).map(describePermission)
+  return [...groups, { title: 'Other', items: others }].filter(({ items }) => items.length > 0)
+}

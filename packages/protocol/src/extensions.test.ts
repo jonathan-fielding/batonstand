@@ -5,6 +5,7 @@ import {
   describePermission,
   ExtensionManifest,
   extensionServerName,
+  groupPermissions,
   manifestPermissions,
   networkAllows,
   parseNetworkPattern,
@@ -310,5 +311,62 @@ describe('agent tools', () => {
   it('have names agents can take', () => {
     const server = extensionServerName('a'.repeat(200), 'abcdef123456')
     expect(`mcp__${server}__${'b'.repeat(30)}`.length).toBeLessThanOrEqual(64)
+  })
+})
+
+describe('permissions, as someone deciding is shown them', () => {
+  it('go under headings, with what goes together said once', () => {
+    expect(
+      groupPermissions([
+        'network:https://api.github.com',
+        'secrets',
+        'workspaces:create',
+        'events:pullRequest.opened',
+        'events:pullRequest.merged',
+        'workspaceContext',
+        'claude',
+        'github',
+        'messages:[A-Z]+-\\d+',
+        'agentTool:get_issue:read',
+        'agentTool:add_comment',
+        'network:https://*.example.com',
+      ]),
+    ).toEqual([
+      {
+        title: 'The internet',
+        items: ['Connect to https://api.github.com, https://*.example.com'],
+      },
+      {
+        title: 'GitHub',
+        items: [
+          'Use your GitHub sign-in to read and change whatever it can reach on GitHub, without seeing the sign-in',
+        ],
+      },
+      { title: 'Claude', items: ['Ask Claude questions of its own, using your Claude account'] },
+      {
+        title: 'Workspaces and chats',
+        items: [
+          'Create workspaces, and set their agents to work',
+          'Hear when a pull request is opened or merged',
+          'Add files to your workspaces, in .context/',
+        ],
+      },
+      {
+        title: 'Your messages',
+        items: ['Look up text matching [A-Z]+-\\d+ in the messages you send'],
+      },
+      {
+        title: 'Tools for your agents',
+        items: ['get_issue, which it says only reads', 'add_comment, asking you before each use'],
+      },
+      { title: 'On this Mac', items: ['Keep secrets of its own, encrypted with your Keychain'] },
+    ])
+  })
+
+  it('says one of a pair alone, and nothing for none', () => {
+    expect(groupPermissions(['events:pullRequest.merged'])).toEqual([
+      { title: 'Workspaces and chats', items: ['Hear when a pull request is merged'] },
+    ])
+    expect(groupPermissions([])).toEqual([])
   })
 })

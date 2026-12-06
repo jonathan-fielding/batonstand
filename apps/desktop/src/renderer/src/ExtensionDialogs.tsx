@@ -2,6 +2,7 @@ import { type ExtensionDialog, unwrap } from '@batonstand/protocol'
 import { useState } from 'react'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { type AskedDialog, useExtensionDialogs } from './extension-dialogs.ts'
+import { LinkedText } from './LinkedText.tsx'
 
 type Field = ExtensionDialog['fields'][number]
 
@@ -98,7 +99,9 @@ function Asked({ asked: { id, name, dialog, fromApp } }: { asked: AskedDialog })
     >
       {!fromApp && <p className="text-xs text-fg-muted">Asked by the {name} extension</p>}
       {dialog.message && (
-        <p className="whitespace-pre-wrap break-words select-text">{dialog.message}</p>
+        <p className="whitespace-pre-wrap break-words select-text">
+          <LinkedText text={dialog.message} />
+        </p>
       )}
       {dialog.fields.length > 0 && (
         <form

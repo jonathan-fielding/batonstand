@@ -236,6 +236,12 @@ export function startBackend(transport: Transport, options: StartBackendOptions)
       secrets,
       notices,
       generate: options.generate,
+      github: {
+        token: () => github.token(),
+        status: () => github.status(),
+        reportUnauthorized: () => github.reportUnauthorized(),
+        api: options.githubUrls?.api,
+      },
     })
   }
   const commands =

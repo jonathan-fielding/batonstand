@@ -1,9 +1,10 @@
 # @batonstand/extension-api
 
-The types of Batonstand's extension API, version 1.3.0. Not published yet. An extension that
+The types of Batonstand's extension API, version 1.4.0. Not published yet. An extension that
 uses workspaces, sessions, events, boards, mentions, agent tools or dialogs sets
 `engines.batonstand` to `^1.1.0`; one that asks Claude, or puts buttons on a
-board's swimlanes, to `^1.2.0`; one that counts usage or declares tables, to `^1.3.0`.
+board's swimlanes, to `^1.2.0`; one that counts usage or declares tables, to `^1.3.0`; one that
+asks GitHub through the app's sign-in, to `^1.4.0`.
 
 ## A package
 
@@ -38,10 +39,16 @@ board's swimlanes, to `^1.2.0`; one that counts usage or declares tables, to `^1
 - `chosenAddresses: true` lets it call `ctx.http.requestAccess(address)`: the app asks the user
   to allow that origin (https, or http on this Mac), for an address `network` can't name.
 - Permissions: `network` (addresses), `chosenAddresses`, `secrets`, `workspaces` (`read`, `create`, `update`),
-  `sessions` (`create`, `send`), `events` (their names), `workspaceContext`, `agentTools` and
-  `claude`.
+  `sessions` (`create`, `send`), `events` (their names), `workspaceContext`, `agentTools`,
+  `claude` and `github`.
 - `claude: true` lets it call `ctx.claude.ask`, for one answer in text from the user's Claude
   account. Claude is given no tools.
+- `github: true` lets it call `ctx.github.graphql(query, variables)`, which the app sends to
+  GitHub's GraphQL API signed in as the user chose under **Settings → GitHub** (Batonstand's
+  GitHub App, the GitHub CLI or a token). The extension never sees the sign-in, and needs no
+  `network` permission for it. `ctx.github.user()` says who's signed in, or `undefined`. What
+  it can reach is what that sign-in can: Batonstand's GitHub App reaches only what it's
+  installed on and allowed.
 - A page listed in `contributes.boards` (`{ "id": "<page id>", "provider": "<name>" }`) is drawn
   by the app from `ctx.boards.registerProvider`, and needs no `ui`.
 - `contributes.mentions` (`{ "trigger": "#", "provider": "<name>" }`) makes `#` in a message

@@ -17,6 +17,9 @@
     },
     {
       "path": "../../plugins/jira"
+    },
+    {
+      "path": "../../plugins/github-projects"
     }
   ]
 }

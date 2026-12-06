@@ -364,6 +364,24 @@ export interface Claude {
   ask(request: { prompt: string; instructions: string }): Promise<string>
 }
 
+/** What GitHub's GraphQL API answered: data, errors, or some of both. */
+export interface GitHubAnswer<T = Json> {
+  data?: T | null
+  errors?: { message?: string; type?: string; path?: (string | number)[] }[]
+}
+
+/** Needs the `github` permission. Asks GitHub as the app is signed in to it. */
+export interface GitHub {
+  /**
+   * A request to GitHub's GraphQL API, signed in as the user chose under Settings → GitHub; the
+   * extension never sees the sign-in. Rejects when the app isn't signed in, GitHub refuses the
+   * sign-in, or it can't be reached; GraphQL's own errors come in the answer. 30 seconds.
+   */
+  graphql<T = Json>(query: string, variables?: Record<string, Json>): Promise<GitHubAnswer<T>>
+  /** Who the app is signed in to GitHub as, and how; undefined if it isn't. */
+  user(): Promise<{ login: string; source: 'app' | 'gh' | 'token' } | undefined>
+}
+
 export interface MentionProvider {
   /** What `#query` finds; the first 20 are shown. 5 seconds. */
   search(
@@ -438,6 +456,7 @@ export interface ExtensionContext {
   mentions: Mentions
   agentTools: AgentTools
   claude: Claude
+  github: GitHub
 }
 
 export interface Extension {

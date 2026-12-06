@@ -4,6 +4,7 @@ import {
   describePermission,
   EXTENSION_PLAN_SETTING,
   type ExtensionInfo,
+  groupPermissions,
   type InstalledPlugin,
   NPM_REGISTRY_SETTING,
   NpmName,
@@ -54,6 +55,17 @@ function Source({ provenance }: { provenance: Provenance | null }) {
   )
 }
 
+/** What an extension adds, its commands said on one line. */
+function foldCommands(adds: string[]): string[] {
+  const COMMAND = 'Command: '
+  const commands = adds.filter((one) => one.startsWith(COMMAND))
+  if (commands.length < 2) return adds
+  const first = adds.indexOf(commands[0] ?? '')
+  const others = adds.filter((one) => !one.startsWith(COMMAND))
+  const folded = `Commands in the palette (⌘K): ${commands.map((one) => one.slice(COMMAND.length)).join('; ')}`
+  return [...others.slice(0, first), folded, ...others.slice(first)]
+}
+
 /** What an extension brings and what it's asking to be allowed. */
 function ExtensionTerms({ preview }: { preview: PluginPreview }) {
   return (
@@ -70,19 +82,28 @@ function ExtensionTerms({ preview }: { preview: PluginPreview }) {
         </p>
       </div>
       <div>
-        <p>It asks to:</p>
-        <ul aria-label="Permissions" className="list-disc pl-5 select-text">
-          {preview.permissions.map((permission) => (
-            <li key={permission}>{describePermission(permission)}</li>
+        <p className="font-medium">What it asks to do</p>
+        <ul aria-label="Permissions" className="mt-1 flex flex-col gap-2 select-text">
+          {groupPermissions(preview.permissions).map(({ title, items }) => (
+            <li key={title}>
+              <p className="text-fg-muted">{title}</p>
+              <ul aria-label={title} className="list-disc pl-5">
+                {items.map((item) => (
+                  <li key={item} className="break-words">
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            </li>
           ))}
           {preview.permissions.length === 0 && <li>Nothing through Batonstand</li>}
         </ul>
       </div>
       {preview.adds.length > 0 && (
         <div>
-          <p>It adds:</p>
+          <p className="font-medium">What it adds</p>
           <ul aria-label="Adds" className="list-disc pl-5 select-text">
-            {preview.adds.map((added) => (
+            {foldCommands(preview.adds).map((added) => (
               <li key={added}>{added}</li>
             ))}
           </ul>
@@ -115,6 +136,7 @@ function InstallDialog({
       busy={busy}
       error={error}
       cautious={preview.kind === 'extension' || !provenance || warnings.length > 0}
+      wide
       onConfirm={onConfirm}
       onCancel={onCancel}
     >

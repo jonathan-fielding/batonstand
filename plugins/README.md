@@ -5,10 +5,11 @@ Each folder here is an npm package that people install in Batonstand, named
 [`packages/extension-api`](../packages/extension-api/README.md). Official themes are in
 [`../themes/`](../themes/README.md).
 
-| Package                                        | What it is                                      |
-| ---------------------------------------------- | ----------------------------------------------- |
-| [`@batonstand/jira`](jira/README.md)           | Jira: a board, and tickets for Claude           |
-| [`@batonstand/analytics`](analytics/README.md) | Usage: how you use Batonstand, on your Mac only |
+| Package                                                    | What it is                                      |
+| ---------------------------------------------------------- | ----------------------------------------------- |
+| [`@batonstand/jira`](jira/README.md)                       | Jira: a board, and tickets for Claude           |
+| [`@batonstand/github-projects`](github-projects/README.md) | GitHub Projects: a board, and issues for Claude |
+| [`@batonstand/analytics`](analytics/README.md)             | Usage: how you use Batonstand, on your Mac only |
 
 ## Developing an extension
 

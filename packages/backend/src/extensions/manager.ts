@@ -31,7 +31,7 @@ import type { UsageScope } from '../usage/usage.ts'
 import type { ExtensionApp } from './app.ts'
 import { ContextFile, ContextPath, contextDirectory } from './context-files.ts'
 import type { SpawnExtension } from './processes.ts'
-import { type Asking, createRequestHandler, secretName } from './requests.ts'
+import { type Asking, createRequestHandler, type ExtensionGitHub, secretName } from './requests.ts'
 import type { ExtensionStore } from './store.ts'
 import { typedMatches } from './typed.ts'
 import { FromHost, type HostCall, type ToHost } from './wire.ts'
@@ -99,6 +99,8 @@ export interface ExtensionManagerOptions {
   secrets: Secrets
   notices?: Notices
   fetch?: typeof fetch
+  /** The app's GitHub sign-in; without it, extensions' GitHub requests are refused. */
+  github?: ExtensionGitHub
   /** One answer from Claude; without it, extensions' questions are refused. */
   generate?: GenerateText
   timeouts?: Partial<ExtensionTimeouts>
@@ -230,6 +232,7 @@ export function createExtensionManager(options: ExtensionManagerOptions) {
     secrets,
     notices,
     fetch: options.fetch,
+    github: options.github,
     generate: options.generate,
     app: () => options.app?.(),
     emit,
