@@ -18,7 +18,8 @@
   },
   "files": [
     "*.json",
-    "syntax"
+    "syntax",
+    "docs/images/default.png"
   ],
   "publishConfig": {
     "access": "public",

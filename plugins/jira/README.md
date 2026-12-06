@@ -3,6 +3,8 @@
 Jira for [Batonstand](https://github.com/jonathan-fielding/batonstand#readme), Cloud or Data Center: your board in the app, and tickets
 for Claude to work on.
 
+![A Jira board in Batonstand, with tickets in To Do, In Progress, In Review and Done](docs/images/default.png)
+
 ## Set up
 
 1. In Batonstand, open **Settings → Plugins**, enter `@batonstand/jira` and install it. Until

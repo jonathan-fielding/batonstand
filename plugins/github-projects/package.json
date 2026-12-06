@@ -18,7 +18,8 @@
     "batonstand": "^1.4.0"
   },
   "files": [
-    "dist/host.js"
+    "dist/host.js",
+    "docs/images/default.png"
   ],
   "exports": {
     "./fake-github": "./src/testing/fake-github.ts"

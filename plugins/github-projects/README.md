@@ -3,6 +3,8 @@
 GitHub Projects for [Batonstand](https://github.com/jonathan-fielding/batonstand#readme): your
 project's board in the app, and issues for Claude to work on.
 
+![A GitHub project’s board in Batonstand, with a column for each status](docs/images/default.png)
+
 ## Set up
 
 1. In Batonstand, open **Settings → Plugins**, enter `@batonstand/github-projects` and install

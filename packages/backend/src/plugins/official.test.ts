@@ -98,7 +98,7 @@ describe('the official packages', () => {
       expect(manifest.dependencies).toBeUndefined()
     })
 
-    it('packs its licence, its readme and what it names, and nothing else', () => {
+    it('packs its licence, readme, picture and what it names, and nothing else', () => {
       const themes: { tokens: string }[] = manifest.batonstand.themes ?? []
       const named = themes.flatMap(({ tokens }) => {
         const file = readJson(join(ROOT, folder, tokens))
@@ -110,9 +110,14 @@ describe('the official packages', () => {
         const pages = join(ui, '.')
         named.push(...readdirSync(join(ROOT, folder, pages)).map((file) => join(pages, file)))
       }
-      const expected = ['LICENSE', 'README.md', 'package.json', ...named].map((path) =>
-        path.replace(/^\.\//, ''),
-      )
+      const expected = [
+        'LICENSE',
+        'README.md',
+        'package.json',
+        // What the app can show of it before it's installed.
+        'docs/images/default.png',
+        ...named,
+      ].map((path) => path.replace(/^\.\//, ''))
       expect(packed.get(folder)?.sort()).toEqual(expected.sort())
     })
 

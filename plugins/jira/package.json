@@ -17,7 +17,8 @@
     "batonstand": "^1.2.0"
   },
   "files": [
-    "dist/host.js"
+    "dist/host.js",
+    "docs/images/default.png"
   ],
   "exports": {
     "./fake-jira": "./src/testing/fake-jira.ts"

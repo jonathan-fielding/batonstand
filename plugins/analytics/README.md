@@ -3,6 +3,8 @@
 A page showing how you use Batonstand: chats and messages, how long turns take, the tools agents
 use and what you allow, errors, when you work, and which parts of the app you use.
 
+![The Usage page, showing turns each day, when messages are sent and the tools used](docs/images/default.png)
+
 ## Everything stays on your Mac
 
 - It asks for no network access, and its page can't reach the network.
