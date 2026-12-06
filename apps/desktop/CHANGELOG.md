@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.15.0
+
+### Minor Changes
+
+- [#93](https://github.com/jonathan-fielding/batonstand/pull/93) [`8854d73`](https://github.com/jonathan-fielding/batonstand/commit/8854d733177bd796fc191cee63e5646323f7be32) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Plugins have their own section in Settings (Find plugins, Installed plugins and Plugin options)
+  and a Plugins menu. Find plugins opens with a gallery of what's on npm, with each package's
+  picture, description and version.
+
+- [#93](https://github.com/jonathan-fielding/batonstand/pull/93) [`8854d73`](https://github.com/jonathan-fielding/batonstand/commit/8854d733177bd796fc191cee63e5646323f7be32) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - A plugin's own settings now open from an Options button on its row in Installed plugins.
+
+### Patch Changes
+
+- [#91](https://github.com/jonathan-fielding/batonstand/pull/91) [`f1b4633`](https://github.com/jonathan-fielding/batonstand/commit/f1b4633e67ac39ca64dc3a149f490790da194988) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Long chats open faster, and the app no longer keeps every chat you've opened in memory.
+
 ## 0.14.1
 
 ### Patch Changes
