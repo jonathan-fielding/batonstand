@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.1
+
+### Patch Changes
+
+- [#89](https://github.com/jonathan-fielding/batonstand/pull/89) [`bd9d3d6`](https://github.com/jonathan-fielding/batonstand/commit/bd9d3d68d5e24ad823601aefdcc21c3a44341924) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Show added and changed images when they're opened from Changes.
+
 ## 0.14.0
 
 ### Minor Changes
