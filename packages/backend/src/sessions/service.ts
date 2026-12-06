@@ -183,6 +183,9 @@ export function toSession(row: SessionRow): Session {
   return { id, workspaceId, agentType, model, title, status, createdAt, closedAt, unread }
 }
 
+/** The most stored events one message of a subscription's replay holds. */
+const REPLAY_BATCH = 500
+
 /**
  * Chat sessions: sends messages to agent runners, stores what they
  * produce in the session log, and pushes stored events and status changes to subscribers.
@@ -1577,12 +1580,12 @@ export function createSessionService({
       // What the subscriber already holds may have been reverted since.
       const reverted = log.reverted(sessionId, afterIndex)
       if (reverted.length > 0) listener({ kind: 'reverted', events: reverted })
-      for (const event of log.read(sessionId, {
-        fromIndex: afterIndex + 1,
-        includeReverted: true,
-      })) {
-        deliver({ kind: 'event', event: event as StoredSessionEvent })
+      // In batches: a long chat has thousands of events, too many to send one at a time.
+      const history = log.read(sessionId, { fromIndex: afterIndex + 1, includeReverted: true })
+      for (let at = 0; at < history.length; at += REPLAY_BATCH) {
+        listener({ kind: 'events', events: history.slice(at, at + REPLAY_BATCH) })
       }
+      last = history.at(-1)?.sessionIndex ?? last
       return () => listeners.delete(deliver)
     },
 

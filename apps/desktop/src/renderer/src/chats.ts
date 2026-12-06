@@ -5,6 +5,7 @@ import { persist } from 'zustand/middleware'
 import { useComposerState, useDraftReloads } from './composer-state.ts'
 import { useCenterTabs } from './diffs.ts'
 import { useSelection } from './selection.ts'
+import { useSessionFeeds } from './session-stream.ts'
 import { useSessions } from './sessions.ts'
 import { nextAttention } from './sidebar-model.ts'
 
@@ -96,6 +97,7 @@ export function useChatActions(workspaceId: string) {
         const discard = nothingTyped(sessionId)
         unwrap(await window.api.invoke('sessions.close', { sessionId, discard }))
         await reload()
+        useSessionFeeds.getState().evict(sessionId)
       }),
     /** ⇧⌘T: the chat closed last. */
     reopen: () => {

@@ -188,18 +188,22 @@ const results = () =>
       { sessionId, afterIndex: -1 },
       {
         onItem: (item) => {
-          const payload = (item as { event?: { rawPayload?: unknown } }).event?.rawPayload as {
-            type?: string
-            message?: { content?: unknown }
+          // The history comes in batches, and what happens after it one event at a time.
+          const { event, events = event ? [event] : [] } = item as {
+            event?: { rawPayload?: unknown }
+            events?: { rawPayload?: unknown }[]
           }
-          if (payload?.type !== 'user' || !Array.isArray(payload.message?.content)) return
-          for (const block of payload.message.content) {
-            if (block.type !== 'tool_result') continue
-            const parts = Array.isArray(block.content) ? block.content : []
-            found[block.tool_use_id] = {
-              text: parts.map((p: { text?: string }) => p.text ?? '').join(''),
-              error: block.is_error === true,
-              images: parts.filter((p: { type: string }) => p.type === 'image').length,
+          for (const { rawPayload } of events) {
+            const payload = rawPayload as { type?: string; message?: { content?: unknown } }
+            if (payload?.type !== 'user' || !Array.isArray(payload.message?.content)) continue
+            for (const block of payload.message.content) {
+              if (block.type !== 'tool_result') continue
+              const parts = Array.isArray(block.content) ? block.content : []
+              found[block.tool_use_id] = {
+                text: parts.map((p: { text?: string }) => p.text ?? '').join(''),
+                error: block.is_error === true,
+                images: parts.filter((p: { type: string }) => p.type === 'image').length,
+              }
             }
           }
         },
