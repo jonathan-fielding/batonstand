@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.15.2
+
+### Patch Changes
+
+- [#102](https://github.com/jonathan-fielding/batonstand/pull/102) [`5dfca4e`](https://github.com/jonathan-fielding/batonstand/commit/5dfca4e1280496ab1fd7d079a18dd820fbb06db9) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Closing a pull request or marking it ready while signed out of GitHub now asks you to sign in.
+
+- [#104](https://github.com/jonathan-fielding/batonstand/pull/104) [`5c0f185`](https://github.com/jonathan-fielding/batonstand/commit/5c0f18574e2be530040a38dc4ed17cb0b30751d5) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Sending a queued message now can no longer start a second turn in a chat that’s already working: the message stays queued.
+
+- [#105](https://github.com/jonathan-fielding/batonstand/pull/105) [`63bcf0a`](https://github.com/jonathan-fielding/batonstand/commit/63bcf0a41f233153c57a3d1695ad795fa90eb79f) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Quitting now stops setup scripts that are still running, instead of leaving them behind.
+
+- [#101](https://github.com/jonathan-fielding/batonstand/pull/101) [`8e7d361`](https://github.com/jonathan-fielding/batonstand/commit/8e7d3611b5da37f7dd4b66316a1a7fb86206a0ab) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Stop the app holding on to bookkeeping for chats that have finished or been closed.
+
 ## 0.15.1
 
 ### Patch Changes
