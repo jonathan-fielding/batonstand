@@ -296,6 +296,26 @@ export function createSessionService({
     >
   >()
 
+  /** Keeps a session's latest promise until it settles, unless a later one has replaced it. */
+  function keep(map: Map<string, Promise<unknown>>, sessionId: string, latest: Promise<unknown>) {
+    map.set(sessionId, latest)
+    const forget = () => {
+      if (map.get(sessionId) === latest) map.delete(sessionId)
+    }
+    void latest.then(forget, forget)
+  }
+
+  /**
+   * Forgets the last turn of a chat that has been closed or archived, unless a message sent
+   * meanwhile has started its agent again.
+   */
+  function forgetTurn(sessionId: string) {
+    if (runners.has(sessionId)) return
+    const turn = latestTurn.get(sessionId)
+    if (turn !== undefined) stopped.delete(turn)
+    latestTurn.delete(sessionId)
+  }
+
   const pendingApprovals = (sessionId: string): ApprovalRequest[] =>
     [...(approvals.get(sessionId)?.values() ?? [])].map((entry) => entry.request)
 
@@ -337,7 +357,8 @@ export function createSessionService({
         publish(sessionId, { kind: 'event', event })
       }
     })
-    writes.set(
+    keep(
+      writes,
       sessionId,
       next.catch((error) =>
         console.error(`[sessions] couldn’t store events for ${sessionId}:`, error),
@@ -486,7 +507,8 @@ export function createSessionService({
             const stoppedByUser = endedTurnId !== undefined && stopped.has(endedTurnId)
             abandonApprovals(session.id)
             const ended = endTurn(session, endedTurnId, stoppedByUser)
-            ending.set(
+            keep(
+              ending,
               session.id,
               ended.catch(() => {}),
             )
@@ -520,6 +542,9 @@ export function createSessionService({
               if (settled) return
               settled = true
               pending.delete(request.requestId)
+              if (pending.size === 0 && approvals.get(session.id) === pending) {
+                approvals.delete(session.id)
+              }
               resolve(response)
               void approvalsChanged(session.id, answered).catch(() => {})
             }
@@ -777,7 +802,7 @@ export function createSessionService({
     // One at a time per session, so two drains can't both send the same message.
     const previous = draining.get(sessionId) ?? Promise.resolve(false)
     const next = previous.catch(() => false).then(() => drainNow(sessionId, endedTurnId))
-    draining.set(sessionId, next)
+    keep(draining, sessionId, next)
     return next
   }
 
@@ -823,7 +848,7 @@ export function createSessionService({
   function inTurn<T>(sessionId: string, send: () => Promise<T>): Promise<T> {
     const previous = sending.get(sessionId) ?? Promise.resolve()
     const next = previous.catch(() => {}).then(send)
-    sending.set(sessionId, next)
+    keep(sending, sessionId, next)
     return next
   }
 
@@ -849,10 +874,12 @@ export function createSessionService({
       if (status && isBusy(status)) await setStatus(sessionId, 'idle')
       if (discard && log.read(sessionId, { includeReverted: true }).length === 0) {
         await db.write('deleteSession', { id: sessionId })
+        forgetTurn(sessionId)
         return
       }
       await unschedule(sessionId)
       await db.write('updateSession', { id: sessionId, closedAt: Date.now(), unread: false })
+      forgetTurn(sessionId)
     },
 
     async reopen(sessionId: string) {
@@ -1590,7 +1617,12 @@ export function createSessionService({
         listener({ kind: 'events', events: history.slice(at, at + REPLAY_BATCH) })
       }
       last = history.at(-1)?.sessionIndex ?? last
-      return () => listeners.delete(deliver)
+      return () => {
+        listeners.delete(deliver)
+        if (listeners.size === 0 && subscribers.get(sessionId) === listeners) {
+          subscribers.delete(sessionId)
+        }
+      }
     },
 
     /**
@@ -1651,6 +1683,7 @@ export function createSessionService({
         const status = db.reads.getSession(session.id)?.status
         if (status && isBusy(status)) await setStatus(session.id, 'idle')
         await unschedule(session.id)
+        forgetTurn(session.id)
       }
     },
 
@@ -1693,6 +1726,12 @@ export function createSessionService({
         listing.set(key, asked)
       }
       return asked
+    },
+
+    /** What is still being remembered about a chat, by name: for tests of the clean-up. */
+    remembered(sessionId: string): string[] {
+      const kept = { subscribers, writes, latestTurn, draining, sending, ending, approvals }
+      return Object.entries(kept).flatMap(([name, map]) => (map.has(sessionId) ? [name] : []))
     },
 
     /** Ends every harness process (the backend is stopping). */

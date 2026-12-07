@@ -163,3 +163,39 @@ describe('tool approvals in the session service', () => {
     runner.finish()
   })
 })
+
+describe('what the session service remembers about a chat', () => {
+  it('drops approvals once the last one settles', async () => {
+    const { sessions, session, runner, status } = await setup()
+    const first = runner.ask('Bash')
+    const second = runner.ask('Write')
+    sessions.resolveApproval(session.id, 'req-Bash', { kind: 'tool', decision: 'allow' })
+    await first
+    expect(sessions.remembered(session.id)).toContain('approvals')
+    sessions.resolveApproval(session.id, 'req-Write', { kind: 'tool', decision: 'allow' })
+    await second
+    expect(sessions.remembered(session.id)).not.toContain('approvals')
+    runner.finish()
+    await until(() => status() === 'idle')
+  })
+
+  it('keeps nothing once a chat is closed and nobody is subscribed', async () => {
+    const { sessions, session, runner, status } = await setup()
+    const stops = [
+      sessions.subscribe(session.id, -1, () => {}),
+      sessions.subscribe(session.id, -1, () => {}),
+    ]
+    runner.finish()
+    await until(() => status() === 'idle')
+    await sessions.close(session.id)
+    for (const stop of stops) stop()
+    // `setup` has a subscriber of its own, which stays.
+    await until(() => sessions.remembered(session.id).join() === 'subscribers')
+
+    const empty = await sessions.create(workspaceId)
+    const stop = sessions.subscribe(empty.id, -1, () => {})
+    await sessions.close(empty.id, { discard: true })
+    stop()
+    expect(sessions.remembered(empty.id)).toEqual([])
+  })
+})
