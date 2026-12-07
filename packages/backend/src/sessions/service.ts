@@ -966,6 +966,8 @@ export function createSessionService({
       // One at a time: fetching what a message mentions takes a while, and another sent
       // meanwhile must find this one's turn running.
       return inTurn(sessionId, async () => {
+        // A turn that's ending still shows as busy: a queued message waits for it to finish.
+        if (queuedId) await ending.get(sessionId)
         const session = db.reads.getSession(sessionId)
         if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
         if (rewinding.has(sessionId) || restoring.has(session.workspaceId)) {
@@ -994,7 +996,9 @@ export function createSessionService({
           })
           return { ...queued, state: 'queued' }
         }
-        if (isBusy(session.status) && !queuedId) {
+        if (isBusy(session.status)) {
+          // A queued message never starts a second turn: it stays where it is.
+          if (queuedId) return { userMessageId: queuedId, state: 'queued' }
           const chosen = mode ?? db.reads.getSetting(FOLLOW_UP_SETTING)
           if (chosen === 'steer') {
             const steered = await service.steer(
@@ -1347,8 +1351,11 @@ export function createSessionService({
       entry.answer(response)
     },
 
-    /** Promotes a queued message: steers it into the running turn, or sends it now. */
-    async steerQueued(sessionId: string, id: string): Promise<{ turnId: string }> {
+    /**
+     * Promotes a queued message: steers it into the running turn, or sends it now. No
+     * `turnId` when the chat is busy with a turn it can't join: it stays queued.
+     */
+    async steerQueued(sessionId: string, id: string): Promise<{ turnId?: string }> {
       const { message } = queuedMessage(sessionId, id)
       const status = db.reads.getSession(sessionId)?.status
       if (status && isBusy(status) && leadingCommand(message.message)) {
@@ -1357,7 +1364,7 @@ export function createSessionService({
       const steered = await service.steer(sessionId, message, id, { wasQueued: true })
       const turnId = steered?.turnId ?? (await service.send(sessionId, message, id)).turnId
       await unpauseEmptyQueue(sessionId)
-      return { turnId: turnId ?? '' }
+      return { turnId }
     },
 
     async pauseQueue(sessionId: string, paused: boolean) {
