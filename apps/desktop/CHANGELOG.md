@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.15.1
+
+### Patch Changes
+
+- [#100](https://github.com/jonathan-fielding/batonstand/pull/100) [`8a24c5c`](https://github.com/jonathan-fielding/batonstand/commit/8a24c5c1107f7b9cd5f1a98db2f95b429e4aa9d7) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Code, diffs and files are now shown in Fira Code, unless your theme names its own monospace font.
+
+- [#94](https://github.com/jonathan-fielding/batonstand/pull/94) [`f688e69`](https://github.com/jonathan-fielding/batonstand/commit/f688e69a70d1f8f7e0896623896061c469c761f9) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Settings are now checked when they're saved: a value of the wrong kind is refused instead of being stored and ignored.
+
+- [#97](https://github.com/jonathan-fielding/batonstand/pull/97) [`8e0c63d`](https://github.com/jonathan-fielding/batonstand/commit/8e0c63d49cc2235eb2c7214700f25f3c1f85d41d) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Drag the sidebar items under Home (Dashboard, Artifacts and extension pages) into the order you like, or use Move up and Move down in their right-click menu.
+
 ## 0.15.0
 
 ### Minor Changes
