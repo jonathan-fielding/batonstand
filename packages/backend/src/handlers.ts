@@ -478,7 +478,11 @@ export function createCommandHandlers({
   const linkedPull = (id: string) => {
     const row = db.reads.getPullRequest(id)
     if (!row) throw new ProtocolError('not_found', 'That pull request is no longer linked.')
-    if (!githubApi) throw new ProtocolError('github_unavailable', 'Sign in to GitHub first.')
+    const signIn = github?.status().state
+    // Signed out is why there's no status, so say that rather than that it wasn't asked.
+    if (!githubApi || (!row.status && (signIn === 'signed_out' || signIn === 'reconnect_needed'))) {
+      throw new ProtocolError('github_unavailable', 'Sign in to GitHub first.')
+    }
     if (!row.status) {
       throw new ProtocolError('invalid_input', 'GitHub hasn’t been asked about it yet.')
     }
@@ -661,25 +665,17 @@ export function createCommandHandlers({
     },
     'pullRequests.close': async ({ id }) => {
       const service = requirePullRequests(pullRequests)
-      const row = db.reads.getPullRequest(id)
-      if (!row) throw new ProtocolError('not_found', 'That pull request is no longer linked.')
-      if (!row.status?.nodeId || !githubApi) {
-        throw new ProtocolError('invalid_input', 'GitHub hasn’t been asked about it yet.')
-      }
-      await closePullRequest(githubApi, { ...row, nodeId: row.status.nodeId })
+      const { row, api, pull } = linkedPull(id)
+      await closePullRequest(api, pull)
       await service.refresh(row.workspaceId)
       return {}
     },
     'pullRequests.markReady': async ({ id }) => {
       const service = requirePullRequests(pullRequests)
-      const row = db.reads.getPullRequest(id)
-      if (!row) throw new ProtocolError('not_found', 'That pull request is no longer linked.')
-      if (!row.status?.nodeId || !githubApi) {
-        throw new ProtocolError('invalid_input', 'GitHub hasn’t been asked about it yet.')
-      }
-      await githubApi.graphql(
+      const { row, api, pull } = linkedPull(id)
+      await api.graphql(
         'mutation ($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { pullRequest { isDraft } } }',
-        { id: row.status.nodeId },
+        { id: pull.nodeId },
       )
       await service.refresh(row.workspaceId)
       return {}
