@@ -700,6 +700,8 @@ export function createSessionService({
     message: string,
     attachments: MessageAttachment[] | undefined,
     fromUser: boolean,
+    /** What the message's words mention, if that has been looked up already. */
+    typed: ExtensionMention[] | undefined,
   ): Promise<string> {
     const session = db.reads.getSession(sessionId)
     const workspace = session && db.reads.getWorkspace(session.workspaceId)
@@ -713,6 +715,8 @@ export function createSessionService({
       attachments,
       template: artifactTemplate,
       ...(fromUser && mentionsIn(workspace.id)),
+      // Not looked for a second time.
+      ...(typed && { typedMentions: async () => typed }),
     })
     return prompt
   }
@@ -1105,12 +1109,12 @@ export function createSessionService({
       const fromUser = !senderSessionId && !senderExtension
       // Files and mentions need naming; anything else goes in as typed.
       const workspaceId = db.reads.getSession(sessionId)?.workspaceId ?? ''
-      const mentions =
-        message.includes('⟦') ||
-        (fromUser && !!(await typedMentions?.(workspaceId, message))?.length)
+      const named = message.includes('⟦')
+      // With mentions in it, enriching looks for typed ones itself, outside them.
+      const typed = fromUser && !named ? await typedMentions?.(workspaceId, message) : undefined
       const prompt =
-        attachments || mentions
-          ? await steeredPrompt(sessionId, message, attachments, fromUser)
+        attachments || named || typed?.length
+          ? await steeredPrompt(sessionId, message, attachments, fromUser, typed)
           : message
       const turnId = runner?.steer({ userMessageId: id, prompt })
       if (!turnId) return undefined

@@ -61,6 +61,8 @@ let runner: ScriptedRunner
 let sessions: ReturnType<typeof createSessionService>
 let sessionId: string
 let announced: string[]
+/** The messages looked through for typed mentions. */
+let lookedUp: string[]
 
 beforeAll(async () => {
   db = await openDatabase({
@@ -87,9 +89,15 @@ beforeEach(async () => {
   await db.write('updateWorkspace', { id: workspace.id, state: 'ready' })
   workspaceId = workspace.id
   announced = []
+  lookedUp = []
   sessions = createSessionService({
     db,
     log,
+    extensionMention: async () => 'mentioned.md',
+    typedMentions: async (_, message) => {
+      lookedUp.push(message)
+      return []
+    },
     onAttention: (event) =>
       announced.push(event.kind === 'needs_input' ? `needs ${event.request}` : event.kind),
     createRunner: async (_, listeners) => {
@@ -295,6 +303,14 @@ describe('the queue', () => {
       .filter((e) => e.type === 'userMessage' && e.steered)
       .map((e) => (e.type === 'userMessage' ? e.turnId : undefined))
     expect(steered).toEqual([turnId, turnId])
+  })
+
+  it('looks for typed mentions once in a steered message', async () => {
+    await send('one')
+    lookedUp = []
+    const attachments = [{ kind: 'file' as const, path: dir.path('a.txt'), name: 'a.txt', size: 1 }]
+    await sessions.send(sessionId, { message: 'with a file', attachments, mode: 'steer' })
+    expect(lookedUp).toEqual(['with a file'])
   })
 
   it('promotes a queued message to a steer, or sends it when nothing runs', async () => {
