@@ -8,6 +8,9 @@ named `@batonstand/theme-<folder>`. The default themes, which ship inside the ap
 | ----------------------------------- | ----------------------------------- |
 | `@batonstand/theme-dracula`         | Dracula                             |
 | `@batonstand/theme-catppuccin-dark` | Catppuccin Frappé, Macchiato, Mocha |
+| `@batonstand/theme-matcha`          | Matcha: light, greens               |
+| `@batonstand/theme-blossom`         | Blossom: light, pinks               |
+| `@batonstand/theme-cotton-candy`    | Cotton Candy: light, pastels        |
 
 ## Adding a theme
 

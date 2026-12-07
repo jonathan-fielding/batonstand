@@ -1,0 +1,39 @@
+{
+  "name": "@batonstand/theme-matcha",
+  "version": "1.0.0",
+  "description": "The Matcha theme for Batonstand",
+  "license": "MIT",
+  "keywords": [
+    "batonstand-plugin",
+    "batonstand-theme",
+    "matcha"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jonathan-fielding/batonstand.git",
+    "directory": "themes/matcha"
+  },
+  "engines": {
+    "batonstand": "^1.0.0"
+  },
+  "files": [
+    "*.json",
+    "syntax",
+    "docs/images/default.png"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "batonstand": {
+    "kind": "theme",
+    "themes": [
+      {
+        "id": "matcha",
+        "label": "Matcha",
+        "appearance": "light",
+        "tokens": "./matcha.json"
+      }
+    ]
+  }
+}

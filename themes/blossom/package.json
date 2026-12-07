@@ -1,0 +1,39 @@
+{
+  "name": "@batonstand/theme-blossom",
+  "version": "1.0.0",
+  "description": "The Blossom theme for Batonstand",
+  "license": "MIT",
+  "keywords": [
+    "batonstand-plugin",
+    "batonstand-theme",
+    "blossom"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jonathan-fielding/batonstand.git",
+    "directory": "themes/blossom"
+  },
+  "engines": {
+    "batonstand": "^1.0.0"
+  },
+  "files": [
+    "*.json",
+    "syntax",
+    "docs/images/default.png"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "batonstand": {
+    "kind": "theme",
+    "themes": [
+      {
+        "id": "blossom",
+        "label": "Blossom",
+        "appearance": "light",
+        "tokens": "./blossom.json"
+      }
+    ]
+  }
+}

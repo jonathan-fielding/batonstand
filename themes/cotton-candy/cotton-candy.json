@@ -1,0 +1,43 @@
+{
+  "ui": {
+    "bg": "#fbf8fd",
+    "bg-elevated": "#efe9f8",
+    "fg": "#161029",
+    "fg-muted": "#3c3557",
+    "border": "#cbc4e4",
+    "accent": "#3b2296",
+    "danger": "#8c0c40",
+    "warning": "#5e3800",
+    "success": "#074c53"
+  },
+  "diff": {
+    "added-bg": "#d5f3fc",
+    "removed-bg": "#fbe0fa",
+    "added-fg": "#074c53",
+    "removed-fg": "#8c0c40"
+  },
+  "terminal": {
+    "background": "#eef8fb",
+    "foreground": "#161029",
+    "cursor": "#3b2296",
+    "ansi": [
+      "#1d1539",
+      "#82113f",
+      "#094a3b",
+      "#563500",
+      "#273593",
+      "#6e197d",
+      "#06485a",
+      "#d8bbff",
+      "#3a2f5b",
+      "#93184b",
+      "#0c5846",
+      "#643f00",
+      "#2b3daf",
+      "#7f238f",
+      "#085569",
+      "#ffffff"
+    ]
+  },
+  "syntax": "./syntax/cotton-candy.json"
+}

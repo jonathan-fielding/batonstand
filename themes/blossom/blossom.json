@@ -1,0 +1,43 @@
+{
+  "ui": {
+    "bg": "#fdf9f9",
+    "bg-elevated": "#f5e7eb",
+    "fg": "#1f0f16",
+    "fg-muted": "#4a323b",
+    "border": "#dcc3cb",
+    "accent": "#85123f",
+    "danger": "#8f0f20",
+    "warning": "#6a4100",
+    "success": "#125436"
+  },
+  "diff": {
+    "added-bg": "#12543626",
+    "removed-bg": "#8f0f2026",
+    "added-fg": "#125436",
+    "removed-fg": "#8f0f20"
+  },
+  "terminal": {
+    "background": "#faf0f2",
+    "foreground": "#1f0f16",
+    "cursor": "#85123f",
+    "ansi": [
+      "#2f131e",
+      "#8d1a2e",
+      "#22583b",
+      "#6a4400",
+      "#3b4486",
+      "#861d55",
+      "#125660",
+      "#e9cdd5",
+      "#63444f",
+      "#a12a40",
+      "#2a6a48",
+      "#7d5200",
+      "#3f4ca7",
+      "#9b2e66",
+      "#1a6974",
+      "#fffdfb"
+    ]
+  },
+  "syntax": "./syntax/blossom.json"
+}
