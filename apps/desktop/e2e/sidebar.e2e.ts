@@ -176,6 +176,20 @@ describe('the sidebar, end to end in the packaged app', () => {
     ).toBe(3)
   })
 
+  it('reorders the items under Home by dragging and by menu', async () => {
+    const items = page.locator('aside[aria-label="Sidebar"] [data-nav]')
+    const order = () => items.evaluateAll((all) => all.map((item) => item.getAttribute('data-nav')))
+    const item = (id: string) => page.locator(`[data-nav="${id}"]`)
+    await expect.poll(order).toEqual(['dashboard', 'artifacts'])
+
+    await item('artifacts').dragTo(item('dashboard'), { targetPosition: { x: 20, y: 4 } })
+    await expect.poll(order).toEqual(['artifacts', 'dashboard'])
+
+    await item('artifacts').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Move down' }).click()
+    await expect.poll(order).toEqual(['dashboard', 'artifacts'])
+  })
+
   it('groups by status from the view menu', async () => {
     await page.getByTestId('sidebar').getByRole('button', { name: 'View options' }).click()
     await page.getByRole('menuitemradio', { name: 'Status' }).click()
