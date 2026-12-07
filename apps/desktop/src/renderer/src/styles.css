@@ -3,6 +3,13 @@
 /* The window shell lives in @batonstand/ui. */
 @source "../../../../../packages/ui/src";
 
+/* The code font (SIL OFL 1.1, see fonts/fira-code/LICENSE). One variable file for all weights. */
+@font-face {
+  font-family: "Fira Code";
+  src: url("./fonts/fira-code/FiraCode-VF.woff2") format("woff2");
+  font-weight: 300 700;
+}
+
 /*
  * Theme tokens become `--baton-*` variables at runtime (applyTheme); Tailwind colours
  * point at them, so `bg-bg`, `text-fg-muted`, `border-border` and so on follow the theme.
@@ -23,7 +30,7 @@
   --color-diff-added-fg: var(--baton-diff-added-fg);
   --color-diff-removed-fg: var(--baton-diff-removed-fg);
   --font-sans: var(--baton-font-ui, -apple-system, BlinkMacSystemFont, system-ui, sans-serif);
-  --font-mono: var(--baton-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  --font-mono: var(--baton-font-mono, "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace);
 }
 
 /*
