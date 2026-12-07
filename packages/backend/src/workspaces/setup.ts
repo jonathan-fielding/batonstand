@@ -36,6 +36,8 @@ export function workspaceEnv(repo: RepoRow, workspace: WorkspaceRow): Env {
 
 /** A stopped script has this long to end before it's killed. */
 const KILL_AFTER_MS = 5000
+/** The same while the app is closing, which can't wait as long. */
+const CLOSING_KILL_AFTER_MS = 1500
 
 /** Signals a script's whole process group. */
 function signalScript(child: ChildProcess, signal: NodeJS.Signals) {
@@ -44,6 +46,17 @@ function signalScript(child: ChildProcess, signal: NodeJS.Signals) {
     process.kill(-child.pid, signal)
   } catch {
     // Already gone.
+  }
+}
+
+/** Whether anything is left in a script's process group. */
+function groupAlive(child: ChildProcess) {
+  if (!child.pid) return false
+  try {
+    process.kill(-child.pid, 0)
+    return true
+  } catch {
+    return false
   }
 }
 
@@ -80,17 +93,28 @@ export function spawnScript(script: string, cwd: string, env: Env, log: NodeJS.W
     const timer = setTimeout(() => signalScript(child, 'SIGKILL'), KILL_AFTER_MS)
     void done.finally(() => clearTimeout(timer))
   }
-  return { done, stop }
+  /** Ends it as `stop` does, sooner, and waits for everything it started to be gone. */
+  const close = async () => {
+    signalScript(child, 'SIGTERM')
+    const deadline = Date.now() + CLOSING_KILL_AFTER_MS
+    while (groupAlive(child) && Date.now() < deadline) await sleep(25)
+    signalScript(child, 'SIGKILL')
+    await done
+  }
+  return { done, stop, close }
 }
 
 interface Job {
   cancelled: boolean
   stop?: () => void
+  close?: () => Promise<void>
   /** Settles once the workspace's state says how it ended. */
   ended: Promise<void>
 }
 
 const running = new Map<string, Job>()
+/** Set once the backend is stopping: no script starts after that. */
+let closing = false
 
 export const isSetupRunning = (workspaceId: string) => running.has(workspaceId)
 
@@ -157,7 +181,7 @@ export async function runSetupScript(
 
   // Registered before anything is awaited, so it can be cancelled from the first moment.
   const ended = Promise.withResolvers<void>()
-  const job: Job = { cancelled: false, ended: ended.promise }
+  const job: Job = { cancelled: closing, ended: ended.promise }
   running.set(workspace.id, job)
   try {
     const logDir = join(logsDir, 'workspaces', workspace.id)
@@ -174,6 +198,7 @@ export async function runSetupScript(
       if (step.folder) log.write(`\n# ${step.folder}\n`)
       const started = spawnScript(step.script, step.cwd, { ...base, ...step.env }, log)
       job.stop = started.stop
+      job.close = started.close
       code = await started.done
       failed = step.folder
       if (code !== 0) break
@@ -182,7 +207,9 @@ export async function runSetupScript(
     const succeeded = code === 0 && !job.cancelled
     const which = failed ? `The setup script of ${failed}` : 'The setup script'
     const error = job.cancelled
-      ? 'Setup was cancelled.'
+      ? closing
+        ? 'Setup was stopped when Batonstand closed.'
+        : 'Setup was cancelled.'
       : typeof code === 'number'
         ? `${which} failed (exit code ${code}).`
         : `${which} couldn’t run: ${code}`
@@ -219,4 +246,16 @@ export async function stopSetupScript(workspaceId: string): Promise<void> {
   if (!job) return
   cancelSetupScript(workspaceId)
   await job.ended
+}
+
+/** Stops every running setup script and everything it started (the backend is stopping). */
+export async function closeSetupScripts(): Promise<void> {
+  closing = true
+  await Promise.all(
+    [...running.values()].map(async (job) => {
+      job.cancelled = true
+      await job.close?.()
+      await job.ended
+    }),
+  )
 }

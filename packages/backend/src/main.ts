@@ -52,6 +52,7 @@ import { createTerminalService } from './terminals/service.ts'
 import { type MessagePortLike, transportFromPort } from './transport.ts'
 import { createUsage } from './usage/usage.ts'
 import { createArchiver } from './workspaces/archive.ts'
+import { closeSetupScripts } from './workspaces/setup.ts'
 import { adoptLoginPath, loginShellEnv } from './workspaces/shell-env.ts'
 
 interface ParentPortLike {
@@ -302,6 +303,7 @@ const backend = startBackend(transportFromPort(connected), {
   pullRequestPollMs: testGitHubUrl ? 1000 : undefined,
   onDisconnect: () => {
     void shutDown([
+      ['setup scripts', () => closeSetupScripts()],
       ['archives', () => archiver.close()],
       ['Spotlight', () => spotlight.close()],
       ['terminals', () => terminals.closeAll()],

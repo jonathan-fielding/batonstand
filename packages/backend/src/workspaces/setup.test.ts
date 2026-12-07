@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ENVIRONMENT_SETTING } from '@batonstand/protocol'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -6,7 +6,7 @@ import { type Database, openDatabase } from '../db/index.ts'
 import { inspectRepository } from '../git/repository.ts'
 import { fixtureDir, initRepo } from '../git/test-repos.ts'
 import { createWorkspace, type WorkspacePaths } from './create.ts'
-import { cancelSetupScript, isSetupRunning, runSetupScript } from './setup.ts'
+import { cancelSetupScript, closeSetupScripts, isSetupRunning, runSetupScript } from './setup.ts'
 import { parseEnvOutput } from './shell-env.ts'
 
 const dir = fixtureDir()
@@ -47,6 +47,15 @@ async function workspaceWithScript(setupScript: string | null) {
     { shellEnv },
   )
   return { repo: withScript, workspace, initialized }
+}
+
+function isAlive(pid: number) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
 }
 
 const logOf = (row: { setupLogPath: string | null }) => readFileSync(row.setupLogPath ?? '', 'utf8')
@@ -121,6 +130,26 @@ describe('setup script', () => {
   it('goes straight to ready without a script', async () => {
     const { initialized } = await workspaceWithScript(null)
     expect(await initialized).toMatchObject({ state: 'ready', setupLogPath: null })
+  })
+
+  // Last: once closed, no setup script starts again.
+  it('is stopped when the backend closes, even if what it started ignores the request', async () => {
+    const pidFile = dir.path('stubborn.pid')
+    const { initialized } = await workspaceWithScript(
+      `(trap '' TERM; exec sleep 30) &\necho $! > '${pidFile}'\nwait`,
+    )
+    await expect.poll(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8')).toBeTruthy()
+    const pid = Number(readFileSync(pidFile, 'utf8'))
+
+    await closeSetupScripts()
+
+    expect(await initialized).toMatchObject({
+      state: 'failed',
+      error: 'Setup was stopped when Batonstand closed.',
+    })
+    await expect.poll(() => isAlive(pid)).toBe(false)
+    const after = await workspaceWithScript('echo too late')
+    expect(logOf(await after.initialized)).not.toContain('\ntoo late')
   })
 })
 
