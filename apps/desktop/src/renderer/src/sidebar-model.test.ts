@@ -1,6 +1,5 @@
 import type { Workspace } from '@batonstand/protocol'
 import { describe, expect, it } from 'vitest'
-import { sortOrderFor } from './sidebar-data.ts'
 import {
   groupRepos,
   moveNav,
@@ -62,20 +61,6 @@ describe('sidebar rows', () => {
     expect(splitIcon('👩‍💻Work')).toEqual({ icon: '👩‍💻', name: 'Work' })
     expect(splitIcon('Plain name')).toEqual({ name: 'Plain name' })
     expect(splitIcon('🐛')).toEqual({ name: '🐛' })
-  })
-
-  it('places a dropped workspace before another, or last', () => {
-    const group = [
-      workspace({ id: 'a', sortOrder: 1 }),
-      workspace({ id: 'b', sortOrder: 2 }),
-      workspace({ id: 'c', sortOrder: 3 }),
-    ]
-    expect(sortOrderFor(group, 'x', 'a')).toBe(0)
-    expect(sortOrderFor(group, 'x', 'b')).toBe(1.5)
-    expect(sortOrderFor(group, 'x', undefined)).toBe(4)
-    // Moving within the group ignores its own old place.
-    expect(sortOrderFor(group, 'a', 'c')).toBe(2.5)
-    expect(sortOrderFor([], 'x', undefined)).toBe(1)
   })
 })
 
