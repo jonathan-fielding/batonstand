@@ -64,6 +64,8 @@ const config: Configuration = {
   // electron-builder signs every binary inside the app, these included. `gh` and `rg` are
   // fetched by scripts/fetch-*.mjs.
   extraResources: [
+    // The bundled code font's licence has to ship with it.
+    { from: 'src/renderer/src/fonts/fira-code/LICENSE', to: 'licenses/fira-code-LICENSE' },
     // The built-in themes, as packages like any other.
     { from: 'themes', to: 'themes' },
     { from: '../../resources', to: 'bin', filter: ['**/*', '!.gitkeep', '!gh/**', '!rg/**'] },

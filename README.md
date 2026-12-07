@@ -71,3 +71,5 @@ publishes the app.
 ## Licence
 
 MIT
+
+The bundled code font, [Fira Code](https://github.com/tonsky/FiraCode), is under the [SIL Open Font License 1.1](apps/desktop/src/renderer/src/fonts/fira-code/LICENSE).
