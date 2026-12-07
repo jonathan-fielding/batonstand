@@ -767,10 +767,13 @@ export const commands = {
     input: z.object({ sessionId: z.string(), id: z.string() }),
     output: z.object({}),
   }),
-  /** Sends a queued message now: into the running turn, or as a new turn when idle. */
+  /**
+   * Sends a queued message now: into the running turn, or as a new turn when idle. No
+   * `turnId` when it stays queued, behind a busy turn it can't join.
+   */
   'sessions.steerQueued': defineCommand({
     input: z.object({ sessionId: z.string(), id: z.string() }),
-    output: z.object({ turnId: z.string() }),
+    output: z.object({ turnId: z.string().optional() }),
   }),
   /** Holds a queued message back while the user edits it; releasing it may send it. */
   'sessions.holdQueued': defineCommand({

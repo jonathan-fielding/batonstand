@@ -329,6 +329,19 @@ describe('the queue', () => {
     expect(prompts().at(-1)).toBe('b')
   })
 
+  it('leaves a promoted message queued when the busy chat has no turn to join', async () => {
+    await send('one')
+    const { userMessageId } = await send('two')
+    // The agent takes no steer, though the chat still shows as working.
+    runner.status = 'idle'
+    expect(await sessions.steerQueued(sessionId, userMessageId)).toEqual({ turnId: undefined })
+    expect(runner.turns).toHaveLength(1)
+    expect(queue()).toEqual(['two'])
+    runner.finish()
+    await until(() => runner.turns.length === 2)
+    expect(prompts().at(-1)).toBe('two')
+  })
+
   it('holds a message while it is edited, then sends it on release', async () => {
     await send('one')
     const { userMessageId } = await send('editing')
