@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.1
+
+### Patch Changes
+
+- [#133](https://github.com/jonathan-fielding/batonstand/pull/133) [`4631219`](https://github.com/jonathan-fielding/batonstand/commit/4631219abd3d8f0d42fec8d07fdf91dfd3cabbf7) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Code blocks in Claude's replies now have a copy button, shown when you hover the block, so you can copy a command in one click.
+
 ## 0.16.0
 
 ### Minor Changes
