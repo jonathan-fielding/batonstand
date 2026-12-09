@@ -28,6 +28,8 @@ export interface TurnRequest extends TurnConfig {
    * harness only runs a command its own text starts with.
    */
   context?: string
+  /** Pictures to send along as image blocks, for a harness that takes them that way. */
+  images?: { path: string; mimeType: string }[]
   /** Plan mode (⇧Tab): the agent plans and asks for approval before changing anything. */
   planMode?: boolean
   /** Tools that can change files wait for this: the turn's start checkpoint being saved. */

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, resolve, sep } from 'node:path'
 import type {
   AgentRunner,
@@ -137,6 +137,8 @@ export class CopilotRunner implements AgentRunner {
   private defaultModel: string | undefined
   private models: string[] = []
   private effort: string | undefined
+  /** Whether Copilot takes images in a prompt, as it said when it started. */
+  private images = false
   private efforts: string[] = []
   /** `session/load` replays the old conversation: it's not for the transcript. */
   private loading = false
@@ -267,7 +269,10 @@ export class CopilotRunner implements AgentRunner {
       onStderr,
     )
     this.conn = conn
-    await conn.request('initialize', { protocolVersion: 1, clientCapabilities: {} })
+    const init = await conn.request<{
+      agentCapabilities?: { promptCapabilities?: { image?: boolean } }
+    }>('initialize', { protocolVersion: 1, clientCapabilities: {} })
+    this.images = init?.agentCapabilities?.promptCapabilities?.image === true
     const mcpServers = await this.mcpServers()
     let session: SessionResult | undefined
     if (this.sessionId) {
@@ -354,6 +359,23 @@ export class CopilotRunner implements AgentRunner {
     this.listeners.onOutput({ rawPayload, turnId: turn.turnId, userMessageId: turn.userMessageId })
   }
 
+  /** The pictures as image blocks; any that can't be read are left out. */
+  private imageBlocks(images: { path: string; mimeType: string }[]): Record<string, unknown>[] {
+    const blocks: Record<string, unknown>[] = []
+    for (const image of images) {
+      try {
+        blocks.push({
+          type: 'image',
+          mimeType: image.mimeType,
+          data: readFileSync(image.path).toString('base64'),
+        })
+      } catch (error) {
+        this.options.onStderr?.(`couldn’t read ${image.path}: ${String(error)}`)
+      }
+    }
+    return blocks
+  }
+
   private async run(turn: TurnRequest): Promise<void> {
     const started = Date.now()
     let translator: Translator | undefined
@@ -370,13 +392,25 @@ export class CopilotRunner implements AgentRunner {
       this.active = { turn, translator, abort: new AbortController() }
       await this.configure(session.conn, sessionId, turn)
       // A command is the whole prompt; anything else may have what the agent should know first.
-      const prompt =
+      const prompt: Record<string, unknown>[] =
         turn.context && !turn.prompt.startsWith('/')
           ? [
               { type: 'text', text: turn.context },
               { type: 'text', text: turn.prompt },
             ]
           : [{ type: 'text', text: turn.prompt }]
+      if (turn.images?.length) {
+        const sent = this.images ? this.imageBlocks(turn.images) : []
+        prompt.push(...sent)
+        if (sent.length < turn.images.length) {
+          const model = this.model ?? 'The selected model'
+          translator.note(
+            this.images
+              ? 'Some of the attached images couldn’t be read, so they weren’t sent.'
+              : `${model} can’t see images, so the attached pictures weren’t sent. Choose a model that can see images to send them.`,
+          )
+        }
+      }
       const result = await session.conn.request<PromptResult>('session/prompt', {
         sessionId,
         prompt,
