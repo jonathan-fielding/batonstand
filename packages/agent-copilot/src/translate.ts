@@ -317,6 +317,12 @@ export class Translator {
     })
   }
 
+  /** Tells the user something in the chat, apart from what the agent says. */
+  note(text: string): void {
+    this.flush()
+    this.options.emit(this.assistant([{ type: 'text', text }], false))
+  }
+
   /** Sends the words so far as one assistant message. */
   private flush(): void {
     const content = this.blocks.filter((block) => String(block.text ?? block.thinking ?? '').trim())

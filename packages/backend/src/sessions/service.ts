@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { extname, resolve } from 'node:path'
 import {
   type AgentRunner,
   type ApprovalRequest,
@@ -133,6 +134,28 @@ async function workspaceContext(
 const isBusy = (status: Session['status']) => status === 'running' || status === 'waiting_for_user'
 
 /** Whether an event brought an extension's words into its chat: a message, or a tool's use. */
+const IMAGE_TYPES: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+}
+
+/** The attached pictures, by path (absolute) and type. */
+function imageAttachments(
+  attachments: readonly MessageAttachment[] | undefined,
+  directory: string,
+): { path: string; mimeType: string }[] {
+  const images: { path: string; mimeType: string }[] = []
+  for (const attachment of attachments ?? []) {
+    if (attachment.kind !== 'file') continue
+    const mimeType = IMAGE_TYPES[extname(attachment.path).toLowerCase()]
+    if (mimeType) images.push({ path: resolve(directory, attachment.path), mimeType })
+  }
+  return images
+}
+
 function fromExtension(event: StoredSessionEvent): boolean {
   if (event.type === 'userMessage') return event.state === 'sent' && !!event.senderExtension
   if (event.type !== 'agent') return false
@@ -1118,7 +1141,20 @@ export function createSessionService({
           writesAllowed = takeCheckpoint(sessionId, workspace, turnId, 'start')
           startCheckpoints.set(turnId, writesAllowed)
         }
-        runner.send({ turnId, userMessageId, ...enriched, model, effort, planMode, writesAllowed })
+        const images =
+          session.agentType === 'copilot'
+            ? imageAttachments(attachments, workspace.directoryPath)
+            : []
+        runner.send({
+          turnId,
+          userMessageId,
+          ...enriched,
+          ...(images.length && { images }),
+          model,
+          effort,
+          planMode,
+          writesAllowed,
+        })
         if (first) {
           onFirstMessage?.({ session, workspace, repo, message: displayMessage(message) })
         }

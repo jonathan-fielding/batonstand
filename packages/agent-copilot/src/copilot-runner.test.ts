@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync } from 'node:fs'
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ApprovalRequest, ApprovalResponse, RunnerOutput } from '@batonstand/protocol'
@@ -133,6 +133,34 @@ describe('CopilotRunner', () => {
       { type: 'text', text: 'prompt t1' },
     ])
     expect(prompts[1]).toEqual([{ type: 'text', text: '/compact' }])
+  })
+
+  it('sends pictures as image blocks when Copilot takes them', async () => {
+    const { agent, runner, settled } = setup()
+    agent.handlers.initialize = () => ({
+      protocolVersion: 1,
+      agentCapabilities: { promptCapabilities: { image: true } },
+    })
+    const path = join(cwd, 'pic.png')
+    writeFileSync(path, 'png-bytes')
+    runner.send(turn('t1', { images: [{ path, mimeType: 'image/png' }] }))
+    await settled()
+    const prompt = agent.received.find((r) => r.method === 'session/prompt')?.params.prompt
+    expect(prompt).toEqual([
+      { type: 'text', text: 'prompt t1' },
+      { type: 'image', mimeType: 'image/png', data: Buffer.from('png-bytes').toString('base64') },
+    ])
+  })
+
+  it('says so when Copilot can’t take pictures, and sends the text alone', async () => {
+    const { agent, runner, outputs, settled } = setup()
+    const path = join(cwd, 'pic2.png')
+    writeFileSync(path, 'x')
+    runner.send(turn('t1', { images: [{ path, mimeType: 'image/png' }] }))
+    await settled()
+    const prompt = agent.received.find((r) => r.method === 'session/prompt')?.params.prompt
+    expect(prompt).toEqual([{ type: 'text', text: 'prompt t1' }])
+    expect(JSON.stringify(outputs.map((o) => o.rawPayload))).toContain('can’t see images')
   })
 
   it('sets the model and effort before the prompt, only when they change', async () => {
