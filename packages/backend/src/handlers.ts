@@ -9,6 +9,7 @@ import {
   DISABLE_EXTENSIONS_SETTING,
   derivedStatus,
   describeZodError,
+  KEEP_AWAKE_SETTING,
   MAX_ATTACHMENT_DATA_BYTES,
   mergeMethodSetting,
   ProtocolError,
@@ -347,6 +348,7 @@ export function createCommandHandlers({
   secrets,
   paths,
   sessions,
+  changes,
   terminals,
   signInCommand,
   spotlight,
@@ -548,6 +550,8 @@ export function createCommandHandlers({
         throw new ProtocolError('invalid_input', `${key}: ${describeZodError(checked.error)}`)
       }
       const result = await db.write('setSetting', { key, value })
+      // Takes effect on a turn already running.
+      if (key === KEEP_AWAKE_SETTING) changes?.notify()
       // Runners pick up the new permission mode before their next turn.
       if (key === CLAUDE_TOOL_APPROVALS_SETTING) sessions?.refreshRunners()
       // Not waited for: one that's slow to stop doesn't hold up the switch.

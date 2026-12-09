@@ -73,6 +73,7 @@ describe('host call handler', () => {
       attention as unknown as AttentionCenter,
       {} as PreviewAgent,
       {} as Parameters<typeof createHostCallHandler>[3],
+      { set: () => {} },
     )
     // These answer at once.
     const call = (id: number, method: string, input: unknown) =>

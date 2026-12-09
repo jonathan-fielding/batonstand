@@ -180,6 +180,24 @@ describe('notifications, end to end in the packaged app', () => {
     await page.locator('[role="tab"][data-chat]').first().click()
   }, 90_000)
 
+  it('keeps the Mac awake for a turn, once asked to', async () => {
+    const [first] = names as [string]
+    await app.clickMenuItem('open-settings')
+    await page.getByRole('button', { name: 'Chat', exact: true }).click()
+    const toggle = page.getByLabel('Caffeinate while agents are running')
+    await toggle.click()
+    await open(first)
+    expect(app.output()).not.toContain('[power]')
+    await send('stay up')
+    await expect
+      .poll(() => app.output(), { timeout: 20_000 })
+      .toMatch(/\[power\] keeping the Mac awake[\s\S]*\[power\] letting the Mac sleep/)
+    await app.clickMenuItem('open-settings')
+    await page.getByRole('button', { name: 'Chat', exact: true }).click()
+    await toggle.click()
+    await open(first)
+  }, 60_000)
+
   it('follow the settings', async () => {
     const [first] = names as [string]
     await app.clickMenuItem('open-settings')

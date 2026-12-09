@@ -30,6 +30,7 @@ import {
   GitHubSource,
   type GitHubStatus,
   isBranchPrefix,
+  KEEP_AWAKE_SETTING,
   MAX_SCROLLBACK,
   MIN_SCROLLBACK,
   NEW_CHAT_EFFORT_SETTING,
@@ -97,7 +98,7 @@ const GROUPS = [
         title: 'Chat',
         description: 'What new chats start with, and how messages reach the agent.',
         keywords:
-          'model effort default new chats follow-up behavior queue steer send expand collapse tool calls',
+          'model effort default new chats follow-up behavior queue steer send expand collapse tool calls caffeinate keep awake sleep',
       },
       {
         id: 'notifications',
@@ -1038,6 +1039,8 @@ function ChatPage() {
   const set = useSetSetting(FOLLOW_UP_SETTING)
   const expand = useSetting(EXPAND_TOOL_CALLS_SETTING).value
   const setExpand = useSetSetting(EXPAND_TOOL_CALLS_SETTING)
+  const keepAwake = useSetting(KEEP_AWAKE_SETTING).value
+  const setKeepAwake = useSetSetting(KEEP_AWAKE_SETTING)
   return (
     <>
       <Row
@@ -1071,6 +1074,16 @@ function ChatPage() {
           label="Expand tool calls"
           checked={expand}
           onChange={(on) => setExpand.mutate(on)}
+        />
+      </Row>
+      <Row
+        title="Caffeinate while agents are running"
+        description="Keep your Mac from going to sleep while a chat is working. The display can still sleep, and closing the lid still sleeps the Mac."
+      >
+        <Switch
+          label="Caffeinate while agents are running"
+          checked={keepAwake}
+          onChange={(on) => setKeepAwake.mutate(on)}
         />
       </Row>
     </>

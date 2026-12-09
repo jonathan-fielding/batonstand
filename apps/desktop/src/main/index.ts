@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, BrowserWindow, safeStorage, session } from 'electron'
+import { app, BrowserWindow, powerSaveBlocker, safeStorage, session } from 'electron'
 import { createAppearance } from './appearance.ts'
 import { handleArtifactScheme } from './artifacts.ts'
 import { createAttentionCenter } from './attention.ts'
@@ -17,6 +17,7 @@ import {
   registerPreviewIpc,
   registerProtocolRelay,
 } from './ipc.ts'
+import { createKeepAwake } from './keep-awake.ts'
 import { setUpMainLogging } from './logging.ts'
 import { setApplicationMenu } from './menu.ts'
 import { createPreviewAgent } from './preview-agent.ts'
@@ -148,6 +149,8 @@ const attention = createAttentionCenter(
   }),
 )
 
+const keepAwake = createKeepAwake(powerSaveBlocker, (line) => console.log(`[power] ${line}`))
+
 const extensions = {
   processes: createExtensionProcesses({
     entryPath: join(import.meta.dirname, 'extension-host.js'),
@@ -179,11 +182,15 @@ const backend: BackendHost = new BackendHost({
     attention,
     createPreviewAgent(() => mainWindow),
     extensions,
+    keepAwake,
   ),
 })
-// A backend that goes takes its extensions with it; the next one starts its own.
+// A backend that goes takes its extensions with it; the next one starts its own. Its agents
+// stop too, so the Mac may sleep.
 backend.onStatus((status) => {
-  if (status.state !== 'running') extensions.processes.stopAll()
+  if (status.state === 'running') return
+  extensions.processes.stopAll()
+  keepAwake.set(false)
 })
 
 function createWindow(): BrowserWindow {
