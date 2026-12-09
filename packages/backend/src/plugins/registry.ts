@@ -1,6 +1,12 @@
-import { PLUGIN_KEYWORD, ProtocolError, registryAllowed } from '@batonstand/protocol'
+import {
+  DEFAULT_NPM_REGISTRY,
+  PLUGIN_KEYWORD,
+  ProtocolError,
+  registryAllowed,
+} from '@batonstand/protocol'
 import { z } from 'zod'
 import { refused } from './refused.ts'
+import { RegistryKeys } from './signatures.ts'
 import { MAX_TARBALL_BYTES } from './tarball.ts'
 
 /**
@@ -38,6 +44,7 @@ export const VersionDoc = PackageJson.extend({
   dist: z.looseObject({
     tarball: z.string(),
     integrity: z.string().optional(),
+    signatures: z.unknown().optional(),
     attestations: z
       .looseObject({ url: z.string(), provenance: z.unknown().optional() })
       .optional()
@@ -46,7 +53,9 @@ export const VersionDoc = PackageJson.extend({
 })
 export type VersionDoc = z.infer<typeof VersionDoc>
 
-const Packument = z.looseObject({ versions: z.record(z.string(), z.unknown()) })
+const Packument = z.looseObject({
+  versions: z.record(z.string(), z.unknown()),
+})
 
 const Search = z.looseObject({
   objects: z.array(
@@ -168,6 +177,13 @@ export function createRegistry(address: () => string, fetchImpl: typeof fetch = 
       if (!bytes) throw unavailable('doesn’t have the package’s download')
       return bytes
     },
+    /** The keys the registry signs with; null if it publishes none. */
+    async keys(): Promise<RegistryKeys | null> {
+      const found = await json(new URL('-/npm/v1/keys', base()))
+      return found === null ? null : read(RegistryKeys, found).keys
+    },
+    /** Whether the registry in use is npm's own. */
+    isDefault: () => base().origin === new URL(DEFAULT_NPM_REGISTRY).origin,
     /** A version's attestations, always from the registry in use. */
     async attestations(address: string): Promise<unknown> {
       const root = base()

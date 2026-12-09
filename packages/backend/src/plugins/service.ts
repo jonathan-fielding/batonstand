@@ -23,6 +23,7 @@ import { createLockfile, type LockEntry } from './lockfile.ts'
 import { checkProvenance } from './provenance.ts'
 import { refused } from './refused.ts'
 import { createRegistry, PackageJson, type VersionDoc, webAddress } from './registry.ts'
+import { checkSignature } from './signatures.ts'
 import { type PackageFile, readTarball } from './tarball.ts'
 
 /**
@@ -240,6 +241,16 @@ export function createPluginService(options: PluginServiceOptions) {
     const integrity = doc.dist.integrity?.split(/\s+/).find((one) => one.startsWith('sha512-'))
     if (!integrity) throw refused('The registry has no SHA-512 checksum for it.')
     const tarball = await registry.tarball(doc.dist.tarball)
+    // npm's own registry must have signed it. A mirror of the user's choosing may sign with its
+    // own keys or not at all: if it publishes keys it must sign with them, and if not, it's
+    // trusted as the user chose.
+    const keys = await registry.keys()
+    if (keys === null && registry.isDefault()) {
+      throw refused('The registry’s signing keys are missing, so its signatures can’t be checked.')
+    }
+    if (keys !== null) {
+      checkSignature({ name: doc.name, version: doc.version, integrity }, doc.dist.signatures, keys)
+    }
     const digest = createHash('sha512').update(tarball).digest()
     if (integrity !== `sha512-${digest.toString('base64')}`) {
       throw refused(
@@ -284,7 +295,9 @@ export function createPluginService(options: PluginServiceOptions) {
       await writeFile(file, kept)
       return kept
     })
-    return { image: data.length > 0 ? `data:image/png;base64,${data.toString('base64')}` : null }
+    return {
+      image: data.length > 0 ? `data:image/png;base64,${data.toString('base64')}` : null,
+    }
   }
 
   /** Refuses a name that belongs to something else. */
@@ -371,7 +384,10 @@ export function createPluginService(options: PluginServiceOptions) {
     const manifest = files.find((file) => file.path === 'package.json')
     let packed: VersionDoc | undefined
     try {
-      packed = { ...JSON.parse(manifest?.data.toString('utf8') ?? ''), dist: doc.dist }
+      packed = {
+        ...JSON.parse(manifest?.data.toString('utf8') ?? ''),
+        dist: doc.dist,
+      }
     } catch {
       throw refused('The package has no readable package.json.')
     }
@@ -456,7 +472,10 @@ export function createPluginService(options: PluginServiceOptions) {
       await rm(join(home, installed.version), { recursive: true, force: true })
     }
     pending.delete(candidate.token)
-    options.onPluginChange?.({ kind: entry.kind, action: installed ? 'updated' : 'installed' })
+    options.onPluginChange?.({
+      kind: entry.kind,
+      action: installed ? 'updated' : 'installed',
+    })
   }
 
   const shown = (entry: LockEntry): InstalledPlugin => ({
