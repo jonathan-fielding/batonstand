@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.16.0
+
+### Minor Changes
+
+- [#108](https://github.com/jonathan-fielding/batonstand/pull/108) [`5d0cdb5`](https://github.com/jonathan-fielding/batonstand/commit/5d0cdb5021b3fc67d46d2d3a19dd70d7f146b48a) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - New setting, **Branch name format** (Settings → Git): lay out renamed branches like `{type}/{ticketId}-{description}`. Batonstand fills in each part from your first message, and leaves out any it can't find, such as a ticket id, along with its separator.
+
+- [#106](https://github.com/jonathan-fielding/batonstand/pull/106) [`9ca5741`](https://github.com/jonathan-fielding/batonstand/commit/9ca5741bcc4e1b6035ce05a5a8bc6e735985bfe8) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - New setting, **Caffeinate while agents are running** (Settings → Chat): keeps your Mac from going to sleep while a chat is working. Off unless you turn it on.
+
+- [#109](https://github.com/jonathan-fielding/batonstand/pull/109) [`9e57771`](https://github.com/jonathan-fielding/batonstand/commit/9e57771970a4c778aba5a0c3d2a8ee73aa722b7c) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - GitHub Copilot is now available as a second agent. Pick it under **Settings → Chat → Agent for new chats**; each chat keeps the agent it started with. It uses the Copilot CLI you already have (run `gh copilot` once to download it, then `copilot login`), and gets Batonstand's tools and your MCP servers. It asks before commands and edits when tool approvals are on, and is stopped from editing outside the workspace. Plan mode and rewind aren't available in Copilot chats yet. To use your own model provider, set the `COPILOT_PROVIDER_*` variables in Settings → Environment.
+
+### Patch Changes
+
+- [#119](https://github.com/jonathan-fielding/batonstand/pull/119) [`cb4601e`](https://github.com/jonathan-fielding/batonstand/commit/cb4601ea82bc56388400d402bdfe6a02fe9e6ed3) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Pictures you attach or paste in a Copilot chat are now sent to Copilot as images, so models that can see images look at them directly. If Copilot can't take images, the chat says so.
+
 ## 0.15.2
 
 ### Patch Changes
