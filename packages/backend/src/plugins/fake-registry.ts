@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { gzipSync } from 'node:zlib'
@@ -53,13 +53,26 @@ export interface Published {
   deprecated?: string
   /** Serve different bytes from those the checksum is of. */
   tamper?: boolean
+  /** Leave out the registry's signature. */
+  unsigned?: boolean
+  /** Serve a changed tarball with a checksum to match, as a mirror could; the signature stays. */
+  rewritten?: boolean
 }
 
 interface Release extends Published {
   tarball: Buffer
 }
 
-export async function createFakeRegistry() {
+/** The same bytes with one changed. */
+function changed(tarball: Buffer): Buffer {
+  const copy = Buffer.from(tarball)
+  copy[copy.length - 1] = (copy[copy.length - 1] ?? 0) ^ 1
+  return copy
+}
+
+export async function createFakeRegistry({ keys = true }: { keys?: boolean } = {}) {
+  const pair = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+  const keyid = 'SHA256:fake-registry-key'
   const packages = new Map<string, Map<string, Release>>()
   const latest = new Map<string, string>()
   /** The paths asked for, in order. */
@@ -72,15 +85,38 @@ export async function createFakeRegistry() {
     latest.set(name, version)
   }
 
-  const document = ({ manifest, publisher, attestations, deprecated, tarball }: Release) => {
+  const document = ({
+    manifest,
+    publisher,
+    attestations,
+    deprecated,
+    tarball,
+    unsigned,
+    rewritten,
+  }: Release) => {
     const { name, version } = manifest
+    const sum = (bytes: Buffer) => `sha512-${createHash('sha512').update(bytes).digest('base64')}`
+    const integrity = sum(tarball)
+    const served = rewritten ? changed(tarball) : tarball
     return {
       ...manifest,
       deprecated,
       _npmUser: { name: publisher ?? 'someone' },
       dist: {
         tarball: `${url}/tarballs/${name}/${version}.tgz`,
-        integrity: `sha512-${createHash('sha512').update(tarball).digest('base64')}`,
+        integrity: sum(served),
+        signatures: unsigned
+          ? undefined
+          : [
+              {
+                keyid,
+                sig: sign(
+                  'sha256',
+                  Buffer.from(`${name}@${version}:${integrity}`),
+                  pair.privateKey,
+                ).toString('base64'),
+              },
+            ],
         attestations: attestations
           ? {
               url: `${url}/-/npm/v1/attestations/${name}@${version}`,
@@ -108,10 +144,21 @@ export async function createFakeRegistry() {
     if (tarball) {
       const release = packages.get(tarball[1] ?? '')?.get(tarball[2] ?? '')
       if (!release) return undefined
-      if (!release.tamper) return release.tarball
-      const changed = Buffer.from(release.tarball)
-      changed[changed.length - 1] = (changed[changed.length - 1] ?? 0) ^ 1
-      return changed
+      return release.tamper || release.rewritten ? changed(release.tarball) : release.tarball
+    }
+    if (path === '-/npm/v1/keys') {
+      if (!keys) return undefined
+      return {
+        keys: [
+          {
+            keyid,
+            keytype: 'ecdsa-sha2-nistp256',
+            scheme: 'ecdsa-sha2-nistp256',
+            key: pair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
+            expires: null,
+          },
+        ],
+      }
     }
     if (packages.has(path)) {
       const versions = packages.get(path) ?? new Map<string, Release>()
@@ -156,7 +203,10 @@ export async function createFakeRegistry() {
       add(name, version, {
         ...release,
         tarball: packTarball([
-          { path: 'package/package.json', data: JSON.stringify(release.manifest) },
+          {
+            path: 'package/package.json',
+            data: JSON.stringify(release.manifest),
+          },
           ...files,
         ]),
       })

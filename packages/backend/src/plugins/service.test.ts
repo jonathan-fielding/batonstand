@@ -111,7 +111,9 @@ describe('installing', () => {
   }
 
   it('loads a package from a folder, and again when asked, never asking npm', async () => {
-    const { manifest, files } = themePackage('midnight', '1.0.0', { label: 'Midnight' })
+    const { manifest, files } = themePackage('midnight', '1.0.0', {
+      label: 'Midnight',
+    })
     const folder = folderOf({
       ...files,
       'package.json': manifest,
@@ -132,7 +134,10 @@ describe('installing', () => {
     await plugins.confirm(preview.token)
     const installed = join(dir, 'midnight/1.0.0')
     expect(readdirSync(installed).sort()).toEqual(['one.json', 'package.json'])
-    expect((await plugins.list()).plugins[0]).toMatchObject({ folder, enabled: true })
+    expect((await plugins.list()).plugins[0]).toMatchObject({
+      folder,
+      enabled: true,
+    })
 
     // Changed in the folder: the same version is copied again.
     writeFileSync(join(folder, 'one.json'), JSON.stringify({ ui: { bg: '#203040' } }))
@@ -143,7 +148,10 @@ describe('installing', () => {
 
     expect(await plugins.checkUpdates()).toEqual({ updated: [] })
     expect(npm.requests).toEqual([])
-    expect((await plugins.list()).plugins[0]).toMatchObject({ folder, unpublished: false })
+    expect((await plugins.list()).plugins[0]).toMatchObject({
+      folder,
+      unpublished: false,
+    })
   })
 
   it('says when a folder would replace what came from npm', async () => {
@@ -202,6 +210,41 @@ describe('installing', () => {
     await expect(plugins.prepare('nobody')).rejects.toThrow(/npm has no package nobody/)
   })
 
+  it('refuses a download rewritten along with its checksum', async () => {
+    npm.publish({ ...themePackage('midnight', '1.0.0'), rewritten: true })
+    await expect(service().prepare('midnight')).rejects.toMatchObject({
+      code: 'plugin_refused',
+      message: expect.stringMatching(/registry signature/),
+    })
+    expect(staged()).toEqual([])
+  })
+
+  it('refuses a package the registry didn’t sign', async () => {
+    npm.publish({ ...themePackage('midnight', '1.0.0'), unsigned: true })
+    await expect(service().prepare('midnight')).rejects.toMatchObject({
+      code: 'plugin_refused',
+      message: expect.stringMatching(/hasn’t signed/),
+    })
+  })
+
+  it('trusts a custom registry that publishes no keys', async () => {
+    const quiet = await createFakeRegistry({ keys: false })
+    try {
+      quiet.publish({ ...themePackage('midnight', '1.0.0'), unsigned: true })
+      const plugins = createPluginService({
+        dir,
+        registry: () => quiet.url,
+        requireProvenance: () => false,
+        reserved: createThemeService(BUILT_IN).builtInPackages,
+        notices: createNotices(),
+        now: () => time,
+      })
+      await expect(plugins.prepare('midnight')).resolves.toBeDefined()
+    } finally {
+      await quiet.close()
+    }
+  })
+
   it('refuses a tampered download', async () => {
     npm.publish({ ...themePackage('midnight', '1.0.0'), tamper: true })
     await expect(service().prepare('midnight')).rejects.toMatchObject({
@@ -248,7 +291,12 @@ describe('installing', () => {
     const marker = join(dir, '..', 'ran')
     npm.publish(
       themePackage('scripted', '1.0.0', {
-        manifest: { scripts: { preinstall: `touch ${marker}`, postinstall: `touch ${marker}` } },
+        manifest: {
+          scripts: {
+            preinstall: `touch ${marker}`,
+            postinstall: `touch ${marker}`,
+          },
+        },
       }),
     )
     await install(service(), 'scripted')
@@ -350,7 +398,9 @@ describe('extensions', () => {
       }),
     )
     const prepared = await service().prepare('hello')
-    expect(prepared).toMatchObject({ adds: ['Board: Issues', 'Things to mention after #'] })
+    expect(prepared).toMatchObject({
+      adds: ['Board: Issues', 'Things to mention after #'],
+    })
   })
 
   it('refuses one whose main file isn’t there', async () => {
@@ -395,7 +445,11 @@ describe('extensions', () => {
 describe('searching', () => {
   it('lists packages with what’s known about each', async () => {
     npm.publish(themePackage('midnight', '1.0.0', { label: 'Midnight' }))
-    npm.publish({ ...themePackage('noon', '2.0.0'), publisher: 'ada', attestations })
+    npm.publish({
+      ...themePackage('noon', '2.0.0'),
+      publisher: 'ada',
+      attestations,
+    })
     const { results } = await service().search('')
     expect(results).toEqual([
       {
@@ -408,7 +462,11 @@ describe('searching', () => {
         hasProvenance: false,
         kind: 'theme',
       },
-      expect.objectContaining({ name: 'noon', publisher: 'ada', hasProvenance: true }),
+      expect.objectContaining({
+        name: 'noon',
+        publisher: 'ada',
+        hasProvenance: true,
+      }),
     ])
     expect((await service().search('noon')).results.map((r) => r.name)).toEqual(['noon'])
   })
@@ -416,7 +474,9 @@ describe('searching', () => {
   it('says when the registry can’t be reached', async () => {
     const plugins = service()
     await npm.close()
-    await expect(plugins.search('')).rejects.toMatchObject({ code: 'registry_unavailable' })
+    await expect(plugins.search('')).rejects.toMatchObject({
+      code: 'registry_unavailable',
+    })
   })
 })
 
@@ -436,7 +496,11 @@ describe('updating', () => {
     expect(await plugins.checkUpdates()).toEqual({ updated: ['midnight'] })
     const [plugin] = (await plugins.list()).plugins
     // Still off, as it was.
-    expect(plugin).toMatchObject({ version: '1.1.0', enabled: false, update: null })
+    expect(plugin).toMatchObject({
+      version: '1.1.0',
+      enabled: false,
+      update: null,
+    })
     expect(existsSync(join(dir, 'midnight/1.0.0'))).toBe(false)
     expect(notices).toMatchObject([{ text: 'Updated midnight to 1.1.0.', plugins: true }])
   })
@@ -456,7 +520,10 @@ describe('updating', () => {
     const preview = await install(plugins, 'midnight', '1.1.0')
     expect(preview.replaces).toBe('1.0.0')
     expect(preview.warnings).toEqual(plugin?.update?.reasons)
-    expect((await plugins.list()).plugins[0]).toMatchObject({ version: '1.1.0', update: null })
+    expect((await plugins.list()).plugins[0]).toMatchObject({
+      version: '1.1.0',
+      update: null,
+    })
   })
 
   it('leaves a tampered update uninstalled, and says so', async () => {
@@ -469,7 +536,10 @@ describe('updating', () => {
 
   it('reports a deprecated version, and turns off an unpublished one', async () => {
     const plugins = await installed()
-    npm.publish({ ...themePackage('midnight', '1.0.0'), deprecated: 'Use noon.' })
+    npm.publish({
+      ...themePackage('midnight', '1.0.0'),
+      deprecated: 'Use noon.',
+    })
     await plugins.checkUpdates()
     expect((await plugins.list()).plugins[0]).toMatchObject({
       deprecated: 'Use noon.',
@@ -478,7 +548,10 @@ describe('updating', () => {
     npm.unpublish('midnight')
     await plugins.checkUpdates()
     await plugins.checkUpdates()
-    expect((await plugins.list()).plugins[0]).toMatchObject({ unpublished: true, enabled: false })
+    expect((await plugins.list()).plugins[0]).toMatchObject({
+      unpublished: true,
+      enabled: false,
+    })
     expect(notices.filter((n) => n.tone === 'warning')).toHaveLength(1)
   })
 
@@ -506,7 +579,10 @@ describe('pictures', () => {
     const theme = themePackage(name, '1.0.0')
     npm.publish({
       ...theme,
-      files: { ...theme.files, ...(picture ? { 'docs/images/default.png': picture } : {}) },
+      files: {
+        ...theme.files,
+        ...(picture ? { 'docs/images/default.png': picture } : {}),
+      },
     })
   }
 

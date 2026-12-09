@@ -11,8 +11,15 @@ Every package carries the keyword `batonstand-plugin`, an `engines.batonstand` r
 [`themes/`](../themes) and [`plugins/`](../plugins) are working examples.
 
 People install plugins at their own risk, and the app checks a package before installing it
-(its checksum, and its provenance when it has any). Publish with provenance so users can see
-where your package was built.
+(its checksum, the registry's signature, and its provenance when it has any). Publish with
+provenance so users can see where your package was built.
+
+The registry's signature is npm's own: the app checks it against the keys at the registry's
+`/-/npm/v1/keys`, on install and on update, and refuses a package whose signature is missing or
+wrong. With the default registry (npmjs.org) this needs no setup. With a custom registry address
+(**Settings → Plugins**), the check applies if the registry publishes keys, so it must then sign
+every package with them. A registry that publishes no keys is trusted as you chose it, and only its
+checksum is checked.
 
 ## A theme
 
