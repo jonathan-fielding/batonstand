@@ -1,4 +1,5 @@
-import { createContext, memo, type ReactNode, useContext } from 'react'
+import { Check, Copy } from 'lucide-react'
+import { createContext, memo, type ReactNode, useContext, useState } from 'react'
 import ReactMarkdown, { type Components, defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { CodeBlock } from './CodeBlock.tsx'
@@ -18,6 +19,31 @@ function MarkdownImage({ src, alt }: { src: string; alt: string }) {
   if (src.startsWith('data:image/')) return <img src={src} alt={alt} className="max-w-full" />
   if (render && src) return render(src, alt)
   return <span className="text-fg-muted">{alt || src}</span>
+}
+
+/** Copies a code block; shown on hover or keyboard focus. */
+function CopyCodeButton({ code }: { code: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <button
+      type="button"
+      aria-label={copied ? 'Copied' : 'Copy code'}
+      title={copied ? 'Copied' : 'Copy code'}
+      onClick={() =>
+        void navigator.clipboard.writeText(code).then(() => {
+          setCopied(true)
+          setTimeout(() => setCopied(false), 1500)
+        })
+      }
+      className="absolute top-1.5 right-1.5 rounded border border-border bg-bg p-1 text-fg-muted opacity-0 group-hover:opacity-100 hover:text-fg focus-visible:opacity-100"
+    >
+      {copied ? (
+        <Check className="size-3.5" aria-hidden />
+      ) : (
+        <Copy className="size-3.5" aria-hidden />
+      )}
+    </button>
+  )
 }
 
 const components: Components = {
@@ -56,12 +82,16 @@ const components: Components = {
     if (!fence && !text.includes('\n')) {
       return <code className="rounded bg-fg/10 px-1 py-0.5 font-mono text-[0.85em]">{text}</code>
     }
+    const code = text.replace(/\n$/, '')
     return (
-      <CodeBlock
-        code={text.replace(/\n$/, '')}
-        language={languageFor(fence?.[1])}
-        className="my-2 rounded-md border border-border bg-fg/5 p-3"
-      />
+      <div className="group relative my-2">
+        <CodeBlock
+          code={code}
+          language={languageFor(fence?.[1])}
+          className="rounded-md border border-border bg-fg/5 p-3"
+        />
+        <CopyCodeButton code={code} />
+      </div>
     )
   },
 }
