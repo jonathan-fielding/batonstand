@@ -1,6 +1,10 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { AUTO_RENAME_SETTING, BRANCH_RENAME_PROMPT_SETTING } from '@batonstand/protocol'
+import {
+  AUTO_RENAME_SETTING,
+  BRANCH_RENAME_PROMPT_SETTING,
+  BRANCH_TEMPLATE_SETTING,
+} from '@batonstand/protocol'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Database, openDatabase } from '../db/index.ts'
 import { fixtureDir, initRepo, runGit } from '../git/test-repos.ts'
@@ -9,9 +13,12 @@ import {
   type GenerateText,
   nameAfterFirstMessage,
   namingPrompt,
+  namingSystemPrompt,
   normaliseBranch,
+  normaliseTicket,
   normaliseTitle,
   parseSuggestion,
+  renderBranchTemplate,
 } from './naming.ts'
 
 describe('naming helpers', () => {
@@ -34,6 +41,27 @@ describe('naming helpers', () => {
   it('tidies titles', () => {
     expect(normaliseTitle('"Fix the  login\nredirect."')).toBe('Fix the login redirect')
     expect(normaliseTitle('x'.repeat(80))).toHaveLength(60)
+  })
+
+  it('fills a branch name template and drops what is missing', () => {
+    const t = '{type}/{ticketId}-{description}'
+    expect(
+      renderBranchTemplate(t, { type: 'feat', ticketId: 'ABC-12', description: 'add-cart' }),
+    ).toBe('feat/ABC-12-add-cart')
+    expect(renderBranchTemplate(t, { type: 'feat', ticketId: '', description: 'add-cart' })).toBe(
+      'feat/add-cart',
+    )
+    expect(renderBranchTemplate(t, { description: 'add-cart' })).toBe('add-cart')
+    expect(normaliseTicket('none')).toBe('')
+    expect(normaliseTicket(' abc_12 ')).toBe('abc-12')
+  })
+
+  it('asks for the template’s parts', () => {
+    expect(namingSystemPrompt()).not.toContain('ticket:')
+    const prompt = namingSystemPrompt(new Set(['type', 'ticketId', 'description']))
+    expect(prompt).toContain('exactly 4 lines')
+    expect(prompt).toContain('ticket:')
+    expect(prompt).toContain('type:')
   })
 
   it('adds a suffix when a name is taken', () => {
@@ -114,6 +142,28 @@ describe('naming after the first message', () => {
     })
     expect(requests[0]?.cwd).toBe(ws.workspace.directoryPath)
     expect(requests[0]?.prompt).toContain('Fix the login redirect')
+  })
+
+  it('names the branch from a template, leaving out a missing ticket', async () => {
+    await db.write('setSetting', {
+      key: BRANCH_TEMPLATE_SETTING,
+      value: '{type}/{ticketId}-{description}',
+    })
+    const withTicket = await workspace()
+    expect(
+      (
+        await name(
+          withTicket,
+          answer('branch: add-cart\ntype: feat\nticket: ABC-12\ntitle: Add a cart'),
+        )
+      ).checkedOut,
+    ).toBe('feat/ABC-12-add-cart')
+    const without = await workspace()
+    expect(
+      (await name(without, answer('branch: fix-nav\ntype: fix\nticket: none\ntitle: Fix nav')))
+        .checkedOut,
+    ).toBe('fix/fix-nav')
+    await db.write('setSetting', { key: BRANCH_TEMPLATE_SETTING, value: '' })
   })
 
   it('doesn’t rename a branch while git is mid-operation', async () => {

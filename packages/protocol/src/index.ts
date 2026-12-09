@@ -163,6 +163,11 @@ export {
   AUTO_RENAME_SETTING,
   BRANCH_PREFIX_SETTING,
   BRANCH_RENAME_PROMPT_SETTING,
+  BRANCH_TEMPLATE_FIELDS,
+  BRANCH_TEMPLATE_SETTING,
+  type BranchTemplateField,
+  branchTemplateParts,
+  branchTemplateProblem,
   DELETE_BRANCH_SETTING,
   isBranchPrefix,
 } from './git-settings.ts'
