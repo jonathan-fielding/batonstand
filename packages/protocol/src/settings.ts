@@ -46,6 +46,7 @@ import {
 } from './models.ts'
 import { OPEN_IN_SETTING } from './open-in.ts'
 import { NPM_REGISTRY_SETTING, REQUIRE_PROVENANCE_SETTING } from './plugins.ts'
+import { KEEP_AWAKE_SETTING } from './power.ts'
 import { EXPAND_TOOL_CALLS_SETTING, FOLLOW_UP_MODES, FOLLOW_UP_SETTING } from './queue.ts'
 import { REVIEW_MODEL_SETTING, REVIEW_PREFERENCES_SETTING } from './review.ts'
 import { REWIND_RESETS_FILES_SETTING } from './rewind.ts'
@@ -133,6 +134,7 @@ export const SETTING_DEFINITIONS = {
   [GITHUB_APP_SLUG_SETTING]: text,
   [GITHUB_CLIENT_ID_SETTING]: text,
   [GITHUB_SOURCE_SETTING]: setting<GitHubSource>(GitHubSource, 'app'),
+  [KEEP_AWAKE_SETTING]: flag(false),
   [KEYBOARD_SHORTCUTS_SETTING]: {
     schema: ShortcutOverrides,
     read: readOverrides,

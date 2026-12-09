@@ -29,6 +29,7 @@ import type { PullRequestService } from './github/pull-requests.ts'
 import type { HostClient } from './host-client.ts'
 import { createMcpService } from './mcp/service.ts'
 import { recordedOpenIn } from './open-in/service.ts'
+import { createKeepAwake } from './power.ts'
 import { createBrowser } from './preview/tools.ts'
 import { createReviewService } from './reviews/service.ts'
 import type { Secrets } from './secrets.ts'
@@ -327,6 +328,7 @@ controlTools = createControlTools({
 })
 connected.start()
 attention = createAttention({ db, host: backend.host, changes })
+createKeepAwake({ db, host: backend.host, changes })
 console.log('[backend] ready')
 // Archives the app was closed in the middle of, then any Spotlight it was closed during.
 void archiver

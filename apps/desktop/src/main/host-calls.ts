@@ -8,6 +8,7 @@ import {
 import type { AttentionCenter, Notice } from './attention.ts'
 import type { ExtensionPages } from './extension-pages.ts'
 import type { ExtensionProcesses } from './extension-processes.ts'
+import type { KeepAwake } from './keep-awake.ts'
 import type { PreviewAgent } from './preview-agent.ts'
 import type { SecretStore } from './secret-store.ts'
 
@@ -19,6 +20,7 @@ export function createHostCallHandler(
   attention: AttentionCenter,
   preview: PreviewAgent,
   extensions: { processes: ExtensionProcesses; pages: ExtensionPages },
+  keepAwake: KeepAwake,
 ) {
   const handlers = {
     'extensions.start': ({ key, name }: { key: string; name: string }) => {
@@ -40,6 +42,10 @@ export function createHostCallHandler(
     },
     'attention.badge': ({ count }: { count: number }) => {
       attention.badge(count)
+      return {}
+    },
+    'power.keepAwake': ({ on }: { on: boolean }) => {
+      keepAwake.set(on)
       return {}
     },
     'secrets.get': ({ key }: { key: string }) => ({ value: secrets.get(key) ?? null }),

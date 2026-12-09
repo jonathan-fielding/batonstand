@@ -74,6 +74,11 @@ export const hostCalls = {
     input: z.object({ count: z.int().nonnegative() }),
     output: z.object({}),
   }),
+  /** Whether to keep the Mac from sleeping. */
+  'power.keepAwake': defineCommand({
+    input: z.object({ on: z.boolean() }),
+    output: z.object({}),
+  }),
 } satisfies Record<string, CommandDefinition>
 
 type HostCalls = typeof hostCalls

@@ -236,6 +236,7 @@ export {
 export { Notice } from './notices.ts'
 export { OPEN_IN_SETTING, OpenApp } from './open-in.ts'
 export * from './plugins.ts'
+export { KEEP_AWAKE_SETTING } from './power.ts'
 export {
   isLocalHost,
   MAX_PREVIEW_TABS,
