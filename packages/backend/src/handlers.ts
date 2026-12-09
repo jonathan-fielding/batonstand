@@ -573,6 +573,11 @@ export function createCommandHandlers({
       return {}
     },
     'claude.defaultModel': async () => ({ model: (await sessions?.defaultModel()) ?? null }),
+    'copilot.models': async () =>
+      (await sessions?.copilotModels()) ?? {
+        models: [],
+        problem: 'GitHub Copilot isn’t available.',
+      },
     'secrets.status': async ({ key }) => ({ status: await secrets.status(key) }),
     'github.signIn': () => requireGitHub(github).signIn(),
     'github.cancelSignIn': () => {

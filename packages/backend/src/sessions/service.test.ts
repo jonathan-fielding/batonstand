@@ -5,6 +5,7 @@ import {
   deriveTurns,
   GENERAL_PROMPT_SETTING,
   isPersistedAgentPayload,
+  NEW_CHAT_AGENT_SETTING,
   NEW_CHAT_EFFORT_SETTING,
   NEW_CHAT_MODEL_SETTING,
   ProtocolError,
@@ -498,5 +499,90 @@ describe('the default model', () => {
       throw new Error('Claude Code isn’t installed')
     })
     expect(await sessions.defaultModel()).toBe('claude-model-2')
+  })
+})
+
+describe('the agent of a chat', () => {
+  const sessions = () =>
+    createSessionService({ db, log, createRunner: async () => undefined as never })
+
+  it('is Claude Code unless Settings names another for new chats', async () => {
+    const service = sessions()
+    await db.write('setSetting', { key: NEW_CHAT_AGENT_SETTING, value: 'claude' })
+    expect((await service.create(workspaceId)).agentType).toBe('claude')
+    await db.write('setSetting', { key: NEW_CHAT_AGENT_SETTING, value: 'copilot' })
+    const made = await service.create(workspaceId)
+    expect(made.agentType).toBe('copilot')
+    // A chat keeps its agent when the setting changes.
+    await db.write('setSetting', { key: NEW_CHAT_AGENT_SETTING, value: 'claude' })
+    expect(service.list(workspaceId).find((s) => s.id === made.id)?.agentType).toBe('copilot')
+    // A value that isn't an agent is ignored.
+    await db.write('setSetting', { key: NEW_CHAT_AGENT_SETTING, value: 'nonsense' })
+    expect((await service.create(workspaceId)).agentType).toBe('claude')
+    await db.write('setSetting', { key: NEW_CHAT_AGENT_SETTING, value: 'claude' })
+  })
+
+  it('starts a Copilot chat with its own model, not the Claude one from Settings', async () => {
+    const service = sessions()
+    await db.write('setSetting', { key: NEW_CHAT_MODEL_SETTING, value: 'claude-sonnet-5-5' })
+    await db.write('setSetting', { key: NEW_CHAT_EFFORT_SETTING, value: 'low' })
+    await db.write('setSetting', { key: NEW_CHAT_AGENT_SETTING, value: 'copilot' })
+    const copilot = await service.create(workspaceId)
+    expect(service.openingChoice(copilot.id)).toEqual({ effort: 'low' })
+    await db.write('setSetting', { key: NEW_CHAT_AGENT_SETTING, value: 'claude' })
+    const claude = await service.create(workspaceId)
+    expect(service.openingChoice(claude.id)).toMatchObject({ model: 'claude-sonnet-5-5' })
+  })
+
+  it('can’t be rewound in a Copilot chat', async () => {
+    const service = sessions()
+    await db.write('setSetting', { key: NEW_CHAT_AGENT_SETTING, value: 'copilot' })
+    const copilot = await service.create(workspaceId)
+    await db.write('setSetting', { key: NEW_CHAT_AGENT_SETTING, value: 'claude' })
+    await expect(service.rewind(copilot.id, 'any', { resetFiles: false })).rejects.toMatchObject({
+      code: 'invalid_input',
+      message: expect.stringContaining('Rewinding'),
+    })
+  })
+})
+
+describe('the Copilot models', () => {
+  const withProbe = (
+    probeCopilotModels?: () => Promise<{ models: { id: string; label: string }[]; problem: null }>,
+  ) =>
+    createSessionService({
+      db,
+      log,
+      createRunner: async () => undefined as never,
+      probeCopilotModels,
+    })
+
+  it('are asked of Copilot once and kept for a while', async () => {
+    let asked = 0
+    const service = withProbe(async () => ({
+      models: [{ id: `m${++asked}`, label: 'M' }],
+      problem: null,
+    }))
+    expect((await service.copilotModels()).models[0]?.id).toBe('m1')
+    expect((await service.copilotModels()).models[0]?.id).toBe('m1')
+    expect(asked).toBe(1)
+  })
+
+  it('come with the reason when Copilot can’t be asked, and are asked again next time', async () => {
+    let fail = true
+    const service = withProbe(async () => {
+      if (fail) throw new Error('GitHub Copilot isn’t signed in.')
+      return { models: [{ id: 'm', label: 'M' }], problem: null }
+    })
+    expect(await service.copilotModels()).toEqual({
+      models: [],
+      problem: 'GitHub Copilot isn’t signed in.',
+    })
+    fail = false
+    expect((await service.copilotModels()).models).toHaveLength(1)
+  })
+
+  it('are none when there is nothing to ask', async () => {
+    expect((await withProbe().copilotModels()).problem).toMatch(/isn’t available/)
   })
 })

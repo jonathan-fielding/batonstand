@@ -19,7 +19,7 @@ import { composerKey } from './chats.ts'
 import { useComposerState } from './composer-state.ts'
 import { useMentionSearch } from './extensions.ts'
 import { useSelection } from './selection.ts'
-import { useDefaultModel, useNewChatChoice } from './settings.ts'
+import { useCopilotModels, useDefaultModel, useNewChatAgent, useNewChatChoice } from './settings.ts'
 import { openMcpSettings, useSlashCommands } from './slash-commands.ts'
 
 /** The composer draft and model choice of the New workspace dialog. */
@@ -100,7 +100,9 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
 
   const defaultModel = useDefaultModel()
   const slashCommands = useSlashCommands()
-  const forNew = useNewChatChoice()
+  const agent = useNewChatAgent()
+  const forNew = useNewChatChoice(agent)
+  const copilotModels = useCopilotModels(agent === 'copilot').models
   const picked = useComposerState((state) => state.choices[DRAFT_KEY])
   const choice: ModelChoice = picked ?? forNew
   const { setDraft, setChoice, clearChoice, removeFiles } = useComposerState.getState()
@@ -252,7 +254,9 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
         onStop={() => {}}
         choice={choice}
         onChoiceChange={(next) => setChoice(DRAFT_KEY, next)}
-        defaultModel={defaultModel}
+        defaultModel={agent === 'claude' ? defaultModel : undefined}
+        agent={agent}
+        copilotModels={copilotModels}
         submitLabel="Create workspace"
         tall
         autoFocus

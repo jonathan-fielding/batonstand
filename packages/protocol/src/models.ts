@@ -1,4 +1,4 @@
-import type { EffortLevel } from './agent-runner.ts'
+import type { AgentType, EffortLevel } from './agent-runner.ts'
 import type { SessionEvent } from './session-events.ts'
 
 /**
@@ -29,6 +29,21 @@ export const CLAUDE_DEFAULT_MODEL_SETTING = 'claude.defaultModel'
 export const NEW_CHAT_MODEL_SETTING = 'chat.newChatModel'
 /** Settings → Chat: the effort new chats start with. Unset or empty: Claude Code's own. */
 export const NEW_CHAT_EFFORT_SETTING = 'chat.newChatEffort'
+
+/** The agents a chat can have, as Settings names them. */
+export const AGENT_TYPES = ['claude', 'copilot'] as const satisfies readonly AgentType[]
+
+export const AGENT_LABELS: Record<AgentType, string> = {
+  claude: 'Claude Code',
+  copilot: 'GitHub Copilot',
+}
+
+/** Settings → Chat: the agent new chats start with. Unset: Claude Code. */
+export const NEW_CHAT_AGENT_SETTING = 'chat.newChatAgent'
+
+/** Whether `agent` is one of ours, for a value stored or sent by someone. */
+export const isAgentType = (agent: unknown): agent is AgentType =>
+  AGENT_TYPES.some((type) => type === agent)
 
 /** The model and effort a message is sent with; whatever is unset is Claude Code's own. */
 export interface ChatChoice {
@@ -62,6 +77,15 @@ export function chatChoice(
     ...(asked?.model && { model: asked.model }),
     ...(asked?.effort && { effort: asked.effort }),
   }
+}
+
+/**
+ * The models the user's Copilot account offers (they differ by plan), as `copilot.models` says;
+ * `problem` is why there are none, such as Copilot not being installed.
+ */
+export interface CopilotModels {
+  models: ModelOption[]
+  problem: string | null
 }
 
 /** A model's name for people: its label, or its id when it isn't one of ours. */

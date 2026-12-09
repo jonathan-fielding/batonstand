@@ -62,7 +62,7 @@ publishes the app.
 - `packages/ui`: React components
 - `packages/theme-schema`: theme tokens and the theme package format
 - `packages/extension-api`: the types extensions are written against
-- `packages/agent-claude`, `packages/logger`: the Claude Code runner and logging
+- `packages/agent-claude`, `packages/agent-copilot`, `packages/logger`: the Claude Code and GitHub Copilot runners, and logging
 - `themes/`: official themes people can install, published to npm (see `themes/README.md`)
 - `plugins/`: official plugins people can install, published to npm (see `plugins/README.md`)
 - `docs/`: guides, such as writing a plugin

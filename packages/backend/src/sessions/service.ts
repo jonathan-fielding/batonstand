@@ -6,6 +6,7 @@ import {
   abandonedResponse,
   type ChatChoice,
   CLAUDE_DEFAULT_MODEL_SETTING,
+  type CopilotModels,
   chatChoice,
   clearsConversation,
   deriveTurns,
@@ -18,8 +19,10 @@ import {
   FOLLOW_UP_SETTING,
   type FollowUpMode,
   GENERAL_PROMPT_SETTING,
+  isAgentType,
   leadingCommand,
   type MessageAttachment,
+  NEW_CHAT_AGENT_SETTING,
   NEW_CHAT_EFFORT_SETTING,
   NEW_CHAT_MODEL_SETTING,
   newChatChoice,
@@ -203,6 +206,7 @@ export function createSessionService({
   onAttention,
   onTurnEnd,
   probeDefaultModel,
+  probeCopilotModels,
   probeCommands,
   usage,
 }: {
@@ -240,6 +244,8 @@ export function createSessionService({
   }) => void
   /** Asks Claude Code which model it uses when none is chosen, without starting a chat. */
   probeDefaultModel?: () => Promise<string | undefined>
+  /** Asks GitHub Copilot which models the user's account offers, without starting a chat. */
+  probeCopilotModels?: () => Promise<CopilotModels>
   /** Asks the agent harness which `/` commands it has in a repository or one of its workspaces. */
   probeCommands?: (context: { repo: RepoRow; workspace?: WorkspaceRow }) => Promise<SlashCommand[]>
 }) {
@@ -270,6 +276,15 @@ export function createSessionService({
   const dropped = new WeakSet<Promise<AgentRunner>>()
   /** Claude Code being asked for its default model: once per launch, or per sign-in change. */
   let probing: Promise<void> | undefined
+  /** What Copilot offered, kept for a while: asking starts a process. */
+  let copilotAsked: { at: number; models: CopilotModels } | undefined
+  const COPILOT_MODELS_TTL_MS = 10 * 60_000
+
+  /** The agent new chats start with (Settings → Chat). */
+  function newChatAgent() {
+    const stored = db.reads.getSetting(NEW_CHAT_AGENT_SETTING)
+    return isAgentType(stored) ? stored : 'claude'
+  }
   const saveDefaultModel = async (model: string) => {
     if (db.reads.getSetting(CLAUDE_DEFAULT_MODEL_SETTING) === model) return
     await db.write('setSetting', settingWrite(CLAUDE_DEFAULT_MODEL_SETTING, model))
@@ -905,7 +920,7 @@ export function createSessionService({
       requireUnarchived(workspaceId)
       const made = await db.write('createSession', {
         workspaceId,
-        agentType: 'claude',
+        agentType: newChatAgent(),
         ...(id && { id }),
         ...(title && { title }),
         ...(model && { model }),
@@ -921,11 +936,13 @@ export function createSessionService({
     openingChoice(sessionId: string): ChatChoice {
       const events = log.read(sessionId, { types: ['userMessage'] })
       if (events.some((e) => e.type === 'userMessage')) return {}
+      const session = db.reads.getSession(sessionId)
+      // The model setting names a Claude model: another agent starts with its own default.
       const forNew = newChatChoice(
-        db.reads.getSetting(NEW_CHAT_MODEL_SETTING),
+        session?.agentType === 'copilot' ? undefined : db.reads.getSetting(NEW_CHAT_MODEL_SETTING),
         db.reads.getSetting(NEW_CHAT_EFFORT_SETTING),
       )
-      return chatChoice(events, db.reads.getSession(sessionId)?.model, forNew)
+      return chatChoice(events, session?.model, forNew)
     },
 
     /**
@@ -1217,6 +1234,13 @@ export function createSessionService({
       const session = db.reads.getSession(sessionId)
       if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
       requireUnarchived(session.workspaceId)
+      // Copilot has no way to continue a conversation from an earlier point.
+      if (session.agentType !== 'claude') {
+        throw new ProtocolError(
+          'invalid_input',
+          'Rewinding isn’t available in chats with this agent yet.',
+        )
+      }
       // Checked before anything is stopped.
       if (resetFiles) await requireWorkspaceGitIdle(session.workspaceId, 'resetting its files')
       const events = log.read(sessionId, { types: ['userMessage', 'checkpointCreated'] })
@@ -1714,6 +1738,24 @@ export function createSessionService({
       })
       await probing
       return db.reads.getSetting(CLAUDE_DEFAULT_MODEL_SETTING) || null
+    },
+
+    /**
+     * The models the user's Copilot account offers. Asked the first time and then every ten
+     * minutes; a failure is reported, not kept, so fixing it (signing in) shows at once.
+     */
+    async copilotModels(): Promise<CopilotModels> {
+      if (copilotAsked && Date.now() - copilotAsked.at < COPILOT_MODELS_TTL_MS) {
+        return copilotAsked.models
+      }
+      if (!probeCopilotModels) return { models: [], problem: 'GitHub Copilot isn’t available.' }
+      try {
+        const models = await probeCopilotModels()
+        copilotAsked = { at: Date.now(), models }
+        return models
+      } catch (error) {
+        return { models: [], problem: error instanceof Error ? error.message : String(error) }
+      }
     },
 
     /** The `/` commands of a workspace's chats, or of those a repository's new one would have. */

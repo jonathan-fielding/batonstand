@@ -39,8 +39,10 @@ import {
   MergeMethod,
 } from './github.ts'
 import {
+  AGENT_TYPES,
   CLAUDE_DEFAULT_MODEL_SETTING,
   EFFORT_LEVELS,
+  NEW_CHAT_AGENT_SETTING,
   NEW_CHAT_EFFORT_SETTING,
   NEW_CHAT_MODEL_SETTING,
 } from './models.ts'
@@ -140,6 +142,7 @@ export const SETTING_DEFINITIONS = {
     read: readOverrides,
   },
   [LIGHT_THEME_SETTING]: text,
+  [NEW_CHAT_AGENT_SETTING]: setting<(typeof AGENT_TYPES)[number]>(z.enum(AGENT_TYPES), 'claude'),
   [NEW_CHAT_EFFORT_SETTING]: setting<(typeof EFFORT_LEVELS)[number] | ''>(
     z.enum([...EFFORT_LEVELS, '']),
     '',

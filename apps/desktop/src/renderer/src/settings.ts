@@ -1,5 +1,8 @@
 import {
+  type AgentType,
   type ChatChoice,
+  type CopilotModels,
+  NEW_CHAT_AGENT_SETTING,
   NEW_CHAT_EFFORT_SETTING,
   NEW_CHAT_MODEL_SETTING,
   newChatChoice,
@@ -43,11 +46,36 @@ export function useSetSetting<K extends SettingKey>(key: K) {
   })
 }
 
-/** The model and effort new chats start with (Settings → Chat). */
-export function useNewChatChoice(): ChatChoice {
+/** The agent new chats start with (Settings → Chat). */
+export function useNewChatAgent(): AgentType {
+  return useSetting(NEW_CHAT_AGENT_SETTING).value
+}
+
+/**
+ * The model and effort new chats start with (Settings → Chat). The model setting names a
+ * Claude model, so another agent's chats start with its own default.
+ */
+export function useNewChatChoice(agent: AgentType = 'claude'): ChatChoice {
   const model = useSetting(NEW_CHAT_MODEL_SETTING).value
   const effort = useSetting(NEW_CHAT_EFFORT_SETTING).value
-  return newChatChoice(model, effort)
+  return newChatChoice(agent === 'claude' ? model : undefined, effort)
+}
+
+const COPILOT_MODELS_KEY = ['copilot.models'] as const
+const NO_COPILOT_MODELS: CopilotModels = { models: [], problem: null }
+
+/**
+ * The models the user's Copilot account offers, once `enabled` (a chat or a setting is for
+ * Copilot): asking starts Copilot, so nothing asks before that.
+ */
+export function useCopilotModels(enabled: boolean): CopilotModels {
+  const asked = useQuery({
+    queryKey: COPILOT_MODELS_KEY,
+    queryFn: async () => unwrap(await window.api.invoke('copilot.models', {})),
+    staleTime: 5 * 60_000,
+    enabled,
+  })
+  return asked.data ?? NO_COPILOT_MODELS
 }
 
 const DEFAULT_MODEL_KEY = ['claude.defaultModel'] as const

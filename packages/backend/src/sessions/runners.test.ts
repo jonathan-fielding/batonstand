@@ -3,8 +3,15 @@ import { join } from 'node:path'
 import { type RecordedTurn, recordedQuery } from '@batonstand/agent-claude'
 import { ANTHROPIC_API_KEY_SECRET } from '@batonstand/protocol'
 import { describe, expect, it } from 'vitest'
+import { FakeAgent } from '../../../agent-copilot/src/fake-agent.ts'
 import { loginShellEnv } from '../workspaces/shell-env.ts'
-import { claudeRunnerFactory, locateClaude } from './runners.ts'
+import {
+  agentRunnerFactory,
+  claudeRunnerFactory,
+  copilotModelLister,
+  copilotRunnerFactory,
+  locateClaude,
+} from './runners.ts'
 import type { RunnerFactory } from './service.ts'
 
 const turns: RecordedTurn[] = JSON.parse(
@@ -72,5 +79,119 @@ describe('locateClaude', () => {
 
   it('looks on the PATH when none is chosen', () => {
     expect(locateClaude({ PATH: '/nonexistent' }, undefined)).not.toBe('/nonexistent/claude')
+  })
+})
+
+/** A fake Copilot that answers a session and its prompts. */
+function fakeCopilot() {
+  const agent = new FakeAgent()
+  agent.handlers.initialize = () => ({ protocolVersion: 1 })
+  agent.handlers['session/new'] = () => ({
+    sessionId: 'copilot-session',
+    models: {
+      currentModelId: 'auto',
+      availableModels: [
+        { modelId: 'auto', name: 'Auto' },
+        { modelId: 'claude-haiku-4.5', name: 'Claude Haiku 4.5', _meta: { copilotUsage: '0.33x' } },
+      ],
+    },
+  })
+  agent.handlers['session/prompt'] = () => ({ stopReason: 'end_turn' })
+  return agent
+}
+
+describe('copilotRunnerFactory', () => {
+  it('starts Copilot in the workspace and tells the app the session to resume', async () => {
+    const agent = fakeCopilot()
+    const factory = copilotRunnerFactory({ copilotConnect: agent.connect })
+    const ids: string[] = []
+    let idle: () => void = () => {}
+    const done = new Promise<void>((resolve) => (idle = resolve))
+    const runner = await factory(rows, {
+      onOutput: () => {},
+      onStatus: (status) => status === 'idle' && idle(),
+      onHarnessSessionId: (id) => ids.push(id),
+    })
+    expect(runner.agentType).toBe('copilot')
+    runner.send({ turnId: 't1', userMessageId: 'm1', prompt: 'hi' })
+    await done
+    runner.close()
+    expect(agent.methods()).toEqual(['initialize', 'session/new', 'session/prompt'])
+    expect(agent.received[1]?.params.cwd).toBe('/work/oak')
+    expect(ids).toEqual(['copilot-session'])
+  })
+
+  it('resumes the session a chat stored', async () => {
+    const agent = fakeCopilot()
+    agent.handlers['session/load'] = () => ({})
+    const factory = copilotRunnerFactory({ copilotConnect: agent.connect })
+    let idle: () => void = () => {}
+    const done = new Promise<void>((resolve) => (idle = resolve))
+    const stored = {
+      ...rows,
+      session: { id: 'session-1', harnessSessionId: 'earlier' },
+    } as unknown as Parameters<RunnerFactory>[0]
+    const runner = await factory(stored, {
+      onOutput: () => {},
+      onStatus: (status) => status === 'idle' && idle(),
+    })
+    runner.send({ turnId: 't1', userMessageId: 'm1', prompt: 'hi' })
+    await done
+    runner.close()
+    expect(agent.methods()).toEqual(['initialize', 'session/load', 'session/prompt'])
+    expect(agent.received[1]?.params.sessionId).toBe('earlier')
+  })
+})
+
+describe('agentRunnerFactory', () => {
+  it('gives each chat the runner of its own agent', async () => {
+    const agent = fakeCopilot()
+    const factory = agentRunnerFactory({
+      copilotConnect: agent.connect,
+      query: recordedQuery(turns).fake,
+    })
+    const copilot = await factory(
+      {
+        ...rows,
+        session: { id: 's', harnessSessionId: null, agentType: 'copilot' },
+      } as unknown as Parameters<RunnerFactory>[0],
+      { onOutput: () => {}, onStatus: () => {} },
+    )
+    const claude = await factory(
+      {
+        ...rows,
+        session: { id: 's', harnessSessionId: null, agentType: 'claude' },
+      } as unknown as Parameters<RunnerFactory>[0],
+      { onOutput: () => {}, onStatus: () => {} },
+    )
+    expect(copilot.agentType).toBe('copilot')
+    expect(claude.agentType).toBe('claude')
+    copilot.close()
+    claude.close()
+  })
+})
+
+describe('copilotModelLister', () => {
+  it('lists the models of the account, with their cost', async () => {
+    const agent = fakeCopilot()
+    const list = copilotModelLister({ copilotConnect: agent.connect })
+    expect(await list()).toEqual({
+      models: [
+        { id: 'auto', label: 'Auto' },
+        { id: 'claude-haiku-4.5', label: 'Claude Haiku 4.5 (0.33x)' },
+      ],
+      problem: null,
+    })
+  })
+
+  it('says to sign in when Copilot wants authentication', async () => {
+    const agent = fakeCopilot()
+    agent.handlers['session/new'] = () => {
+      throw new Error('Authentication required')
+    }
+    await expect(copilotModelLister({ copilotConnect: agent.connect })()).rejects.toMatchObject({
+      code: 'agent_unavailable',
+      message: expect.stringContaining('copilot login'),
+    })
   })
 })
