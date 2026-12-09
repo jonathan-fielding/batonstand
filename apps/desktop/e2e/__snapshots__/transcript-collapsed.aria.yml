@@ -33,6 +33,7 @@
               - cell "subtracts the second from the first"
         - paragraph: "Use it like this:"
         - code: "import { add } from './math' add(1, 2) // 3"
+        - button "Copy code"
         - list:
           - listitem:
             - text: Install with
