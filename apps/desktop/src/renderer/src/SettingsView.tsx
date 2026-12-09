@@ -11,6 +11,8 @@ import {
   AUTO_RENAME_SETTING,
   BRANCH_PREFIX_SETTING,
   BRANCH_RENAME_PROMPT_SETTING,
+  BRANCH_TEMPLATE_SETTING,
+  branchTemplateProblem,
   CLAUDE_EXECUTABLE_SETTING,
   CLAUDE_MODELS,
   CLAUDE_TOOL_APPROVALS_SETTING,
@@ -478,6 +480,17 @@ function GitPage() {
           problem={(value) =>
             isBranchPrefix(value) ? undefined : 'Git can’t start a branch name with that.'
           }
+        />
+      </Row>
+      <Row
+        title="Branch name format"
+        description="Optional. How a renamed branch is laid out, using {type}, {ticketId} and {description}. Parts that can’t be filled in, such as a ticket when there is none, are left out with their separator."
+      >
+        <TextSetting
+          settingKey={BRANCH_TEMPLATE_SETTING}
+          label="Branch name format"
+          placeholder="{type}/{ticketId}-{description}"
+          problem={branchTemplateProblem}
         />
       </Row>
       <Row
