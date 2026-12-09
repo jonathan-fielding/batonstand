@@ -1,4 +1,5 @@
 import {
+  type AgentType,
   awaitsExtensionPlan,
   chatChoice,
   clearsConversation,
@@ -7,6 +8,7 @@ import {
   type FileAttachment,
   FOLLOW_UP_SETTING,
   type FollowUpMode,
+  isAgentType,
   leadingCommand,
   pendingMessages,
   signInFailureOf,
@@ -56,7 +58,13 @@ import {
   useSendMessage,
   useUsageLimitActions,
 } from './sessions.ts'
-import { useDefaultModel, useNewChatChoice, useSetSetting, useSetting } from './settings.ts'
+import {
+  useCopilotModels,
+  useDefaultModel,
+  useNewChatChoice,
+  useSetSetting,
+  useSetting,
+} from './settings.ts'
 import { useShortcuts } from './shortcuts.ts'
 import { openMcpSettings, useSlashCommands } from './slash-commands.ts'
 import { reportUsage } from './usage.ts'
@@ -100,7 +108,9 @@ export function ChatView({
   const files = useComposerState((state) => state.files[draftKey]) ?? NO_FILES
   const attach = useAttach(workspace.id, draftKey)
   const picked = useComposerState((state) => state.choices[draftKey])
-  const forNew = useNewChatChoice()
+  const agent: AgentType = isAgentType(session?.agentType) ? session.agentType : 'claude'
+  const forNew = useNewChatChoice(agent)
+  const copilotModels = useCopilotModels(agent === 'copilot').models
   const chosen: ModelChoice =
     picked ?? (session ? chatChoice(feed.events, session.model, forNew) : forNew)
   // An extension's message was sent to be planned: replies are too, until a plan is approved.
@@ -302,7 +312,8 @@ export function ChatView({
             renderImage={
               archived ? undefined : (file) => <SentImage workspaceId={workspace.id} file={file} />
             }
-            onRewind={session && !archived ? setRewindTo : undefined}
+            // Only Claude Code can carry on a conversation from an earlier point.
+            onRewind={session && !archived && agent === 'claude' ? setRewindTo : undefined}
             onFork={session && !archived ? (turnId) => onFork(session.id, turnId) : undefined}
             onShowTurn={
               session && !archived
@@ -472,7 +483,9 @@ export function ChatView({
           onStop={() => session && interrupt.mutate(session.id)}
           choice={choice}
           onChoiceChange={(next) => setChoice(draftKey, next)}
-          defaultModel={defaultModel}
+          defaultModel={agent === 'claude' ? defaultModel : undefined}
+          agent={agent}
+          copilotModels={copilotModels}
           searchFiles={
             takesFiles
               ? async (query) =>

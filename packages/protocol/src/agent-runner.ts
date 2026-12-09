@@ -1,10 +1,10 @@
 /**
  * The harness-neutral agent runner, implemented by the agent packages
- * (`@batonstand/agent-claude` first). Types only. One runner drives one chat session. Runners emit raw harness messages in the Claude Agent SDK
+ * (`@batonstand/agent-claude` and `@batonstand/agent-copilot`). Types only. One runner drives one chat session. Runners emit raw harness messages in the Claude Agent SDK
  * shape, tagged with the turn they belong to, and say when they are working or idle.
  */
 
-export type AgentType = 'claude'
+export type AgentType = 'claude' | 'copilot'
 
 import type { ApprovalRequest, ApprovalResponse } from './approvals.ts'
 import type { EFFORT_LEVELS } from './models.ts'

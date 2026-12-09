@@ -11,13 +11,24 @@ import {
   type RecordedTurn,
   type RemoteMcpServer,
   recordedQuery,
+  type ServerTool,
+  serverTools,
   slashCommands,
   toolServer,
 } from '@batonstand/agent-claude'
+import {
+  COPILOT_NOT_INSTALLED,
+  type CopilotModel,
+  CopilotRunner,
+  type CopilotRunnerOptions,
+  copilotModels,
+  findInstalledCopilot,
+} from '@batonstand/agent-copilot'
 import type { Logger } from '@batonstand/logger'
 import {
   ANTHROPIC_API_KEY_SECRET,
   agentToolShape,
+  type CopilotModels,
   ProtocolError,
   SESSION_TOOLS_SERVER,
 } from '@batonstand/protocol'
@@ -68,6 +79,10 @@ export interface RunnerFactoryOptions {
   secrets?: Pick<Secrets, 'get'>
   /** Whether "Claude Code tool approvals" is on, read when a runner starts. */
   toolApprovals?: () => boolean
+  /** The GitHub Copilot CLI to run; the one found on the PATH or where `gh copilot` keeps it. */
+  copilotExecutable?: () => string | undefined
+  /** Tests: where Copilot's agent comes from, in place of starting `copilot`. */
+  copilotConnect?: CopilotRunnerOptions['connect']
   /** Tests: the SDK's `query` to use in place of the real one. */
   query?: ClaudeRunnerOptions['query']
   /**
@@ -288,25 +303,57 @@ function extensionServers(
   return { servers, asking, names: offered.map((one) => one.extension) }
 }
 
+/**
+ * The tools every chat gets, whichever agent it has: the session tools, and the artifact,
+ * browser and control tools while those are on. Undefined `tools` when the services behind
+ * them don't exist yet.
+ */
+function appTools(
+  {
+    sessionTools,
+    diffCommentsTool,
+    controlTools,
+    artifactTools,
+    artifactsEnabled = () => true,
+    browser: browserTools,
+  }: RunnerFactoryOptions,
+  rateLimit: ReturnType<typeof createRateLimiter>,
+  caller: { sessionId: string; workspaceId: string },
+  log: Logger | undefined,
+): { tools?: ServerTool[]; control?: ControlToolHandlers; browser?: Browser } {
+  const handlers = sessionTools?.()
+  const control = controlTools?.()
+  const artifacts = artifactsEnabled() ? artifactTools?.() : undefined
+  const browser = browserTools?.()
+  if (control) log?.info('with the control tools')
+  const tools = handlers && [
+    ...sessionServerTools(handlers, caller, { diffComments: diffCommentsTool?.() ?? true }),
+    ...(artifacts
+      ? artifactServerTools(artifacts, caller, {
+          templateWrites: control !== undefined,
+          enabled: artifactsEnabled,
+        })
+      : []),
+    ...(browser ? browserServerTools(browser, caller) : []),
+    ...(control ? controlServerTools(control, caller, rateLimit) : []),
+  ]
+  return { ...(tools && { tools }), ...(control && { control }), ...(browser && { browser }) }
+}
+
 /** Claude Code runners for sessions, using the installed `claude`. */
-export function claudeRunnerFactory({
-  agentLog,
-  secrets,
-  toolApprovals,
-  query: testQuery,
-  testRecording,
-  githubEnv,
-  sessionTools,
-  diffCommentsTool,
-  controlTools,
-  artifactTools,
-  artifactsEnabled = () => true,
-  browser: browserTools,
-  userMcpServers,
-  extensionTools,
-  environment,
-  claudeExecutable,
-}: RunnerFactoryOptions): RunnerFactory {
+export function claudeRunnerFactory(options: RunnerFactoryOptions): RunnerFactory {
+  const {
+    agentLog,
+    secrets,
+    toolApprovals,
+    query: testQuery,
+    testRecording,
+    githubEnv,
+    userMcpServers,
+    extensionTools,
+    environment,
+    claudeExecutable,
+  } = options
   const rateLimit = createRateLimiter()
   const recorded = testRecording && {
     turns: (JSON.parse(readFileSync(testRecording.path, 'utf8')) as { turns: RecordedTurn[] })
@@ -345,12 +392,8 @@ export function claudeRunnerFactory({
         `, signing in with ${apiKey ? 'the API key from Settings' : 'Claude Code’s own login'}` +
         (toolApprovals?.() ? ', asking before tool calls' : ''),
     )
-    const handlers = sessionTools?.()
-    const control = controlTools?.()
-    const artifacts = artifactsEnabled() ? artifactTools?.() : undefined
     const caller = { sessionId: session.id, workspaceId: workspace.id }
-    const browser = browserTools?.()
-    if (control) log?.info('with the control tools')
+    const { tools, control, browser } = appTools(options, rateLimit, caller, log)
     const userServers = (await userMcpServers?.(repo.id)) ?? {}
     // Their names only: the addresses and headers stay out of the log.
     const names = Object.keys(userServers)
@@ -370,22 +413,8 @@ export function claudeRunnerFactory({
         askBeforeWeb,
         userServers: { ...userServers, ...theirs.servers },
         onStderr: (line) => log?.warn(line.trimEnd()),
-        ...(handlers && {
-          mcpServers: {
-            [SESSION_TOOLS_SERVER]: toolServer(SESSION_TOOLS_SERVER, [
-              ...sessionServerTools(handlers, caller, {
-                diffComments: diffCommentsTool?.() ?? true,
-              }),
-              ...(artifacts
-                ? artifactServerTools(artifacts, caller, {
-                    templateWrites: control !== undefined,
-                    enabled: artifactsEnabled,
-                  })
-                : []),
-              ...(browser ? browserServerTools(browser, caller) : []),
-              ...(control ? controlServerTools(control, caller, rateLimit) : []),
-            ]),
-          },
+        ...(tools && {
+          mcpServers: { [SESSION_TOOLS_SERVER]: toolServer(SESSION_TOOLS_SERVER, tools) },
         }),
         ...(alwaysAsk.length > 0 && { alwaysAsk, askNotes: theirs.asking }),
         ...(browser && {
@@ -395,4 +424,111 @@ export function claudeRunnerFactory({
       listeners,
     )
   }
+}
+
+/**
+ * The GitHub Copilot CLI to run: the one chosen when there is one, else `copilot` on the PATH or
+ * where `gh copilot` keeps its download.
+ */
+function locateCopilot(
+  env: Record<string, string | undefined>,
+  chosen: string | undefined,
+): string {
+  const path = chosen ?? findInstalledCopilot(env)
+  if (!path) throw new ProtocolError('agent_unavailable', COPILOT_NOT_INSTALLED)
+  return path
+}
+
+/**
+ * GitHub Copilot runners for sessions, using the installed `copilot`. The app's tools, the
+ * user's MCP servers and extensions' tools reach it as MCP servers over HTTP, as it has no
+ * other way to take them.
+ */
+export function copilotRunnerFactory(options: RunnerFactoryOptions): RunnerFactory {
+  const {
+    agentLog,
+    toolApprovals,
+    githubEnv,
+    userMcpServers,
+    extensionTools,
+    environment,
+    copilotExecutable,
+    copilotConnect,
+  } = options
+  const rateLimit = createRateLimiter()
+  return async ({ session, workspace, repo }, listeners) => {
+    const base = {
+      ...(await loginShellEnv()),
+      ...environment?.(repo.id),
+      ...workspaceEnv(repo, workspace),
+    }
+    const env: Record<string, string> = githubEnv ? await githubEnv.forProcess(base) : base
+    const log = agentLog?.child(`copilot:${session.id.slice(0, 8)}`)
+    const executablePath = copilotConnect ? undefined : locateCopilot(env, copilotExecutable?.())
+    log?.info(
+      `starting in ${workspace.directoryPath}` +
+        (session.harnessSessionId ? `, resuming ${session.harnessSessionId}` : '') +
+        (toolApprovals?.() ? ', asking before tool calls' : ''),
+    )
+    const caller = { sessionId: session.id, workspaceId: workspace.id }
+    const { tools, control, browser } = appTools(options, rateLimit, caller, log)
+    const userServers = (await userMcpServers?.(repo.id)) ?? {}
+    const names = Object.keys(userServers)
+    if (names.length) log?.info(`with the MCP servers ${names.join(', ')}`)
+    const theirs = extensionServers((await extensionTools?.(repo.id)) ?? [], caller)
+    if (theirs.names.length) log?.info(`with the tools of ${theirs.names.join(', ')}`)
+    const alwaysAsk = [...(control ? ASKING_TOOL_NAMES : []), ...Object.keys(theirs.asking)]
+    const runnerOptions: CopilotRunnerOptions = {
+      cwd: workspace.directoryPath,
+      resume: session.harnessSessionId ?? undefined,
+      executablePath,
+      env,
+      connect: copilotConnect,
+      toolApprovals: toolApprovals?.() ?? false,
+      onStderr: (line) => log?.warn(line.trimEnd()),
+      userServers,
+      extensionTools: Object.fromEntries(
+        Object.entries(theirs.servers).map(([name, server]) => [name, serverTools(server)]),
+      ),
+      ...(tools && { ownTools: { [SESSION_TOOLS_SERVER]: tools } }),
+      ...(alwaysAsk.length > 0 && { alwaysAsk, askNotes: theirs.asking }),
+      ...(browser && {
+        askBefore: (tool: string, input: unknown, planning: boolean) =>
+          browser.askBefore(caller, tool, input, planning),
+      }),
+    }
+    return new CopilotRunner(runnerOptions, listeners)
+  }
+}
+
+/**
+ * Asks Copilot, started as a chat's would be, which models the account offers. Rejects with a
+ * message for the user when it isn't installed or signed in.
+ */
+export function copilotModelLister({ copilotExecutable, copilotConnect }: RunnerFactoryOptions) {
+  return async (): Promise<CopilotModels> => {
+    const env: Record<string, string> = { ...(await loginShellEnv()) }
+    const executablePath = copilotConnect ? undefined : locateCopilot(env, copilotExecutable?.())
+    let models: CopilotModel[]
+    try {
+      models = await copilotModels({ executablePath, env, cwd: homedir(), connect: copilotConnect })
+    } catch (error) {
+      const said = error instanceof Error ? error.message : String(error)
+      throw new ProtocolError(
+        'agent_unavailable',
+        /auth/i.test(said)
+          ? 'GitHub Copilot isn’t signed in. Run `copilot login` in a terminal, then try again.'
+          : `Couldn’t ask GitHub Copilot for its models (${said}).`,
+      )
+    }
+    return { models, problem: null }
+  }
+}
+
+/** Runners for every agent: each chat gets the one its `agentType` names. */
+export function agentRunnerFactory(options: RunnerFactoryOptions): RunnerFactory {
+  const claude = claudeRunnerFactory(options)
+  const copilot = copilotRunnerFactory(options)
+  return (context, listeners) =>
+    (context.session.agentType === 'copilot' ? copilot : claude)(context, listeners)
 }

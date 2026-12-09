@@ -269,6 +269,18 @@ export const commands = {
     input: z.object({}),
     output: z.object({ model: z.string().nullable() }),
   }),
+  /**
+   * The models the user's GitHub Copilot account offers. Never fails: when Copilot isn't
+   * installed or signed in there are none, and `problem` says why. The first call starts
+   * Copilot, which takes a few seconds.
+   */
+  'copilot.models': defineCommand({
+    input: z.object({}),
+    output: z.object({
+      models: z.array(z.object({ id: z.string(), label: z.string() })),
+      problem: z.string().nullable(),
+    }),
+  }),
   /** Repositories in sidebar order. */
   'repos.list': defineCommand({
     input: z.object({}),
@@ -515,7 +527,10 @@ export const commands = {
     input: z.object({ workspaceId: z.string() }),
     output: z.object({ sessions: z.array(Session) }),
   }),
-  /** Starts a new chat session in a workspace, with Claude Code. */
+  /**
+   * Starts a new chat session in a workspace, with the agent Settings → Chat names for new
+   * chats (Claude Code unless changed).
+   */
   'sessions.create': defineCommand({
     input: z.object({ workspaceId: z.string() }),
     output: z.object({ session: Session }),

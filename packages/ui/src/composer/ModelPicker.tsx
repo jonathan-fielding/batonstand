@@ -1,8 +1,10 @@
 import {
+  type AgentType,
   CLAUDE_MODELS,
   claudeModelLabel,
   EFFORT_LEVELS,
   type EffortLevel,
+  type ModelOption,
 } from '@batonstand/protocol'
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import { Check, ChevronDown } from 'lucide-react'
@@ -27,8 +29,11 @@ export const EFFORT_LABELS: Record<EffortLevel, string> = {
 }
 
 /** "Default", with the model it stands for when that's known. */
-const defaultLabel = (prefix: string, defaultModel: string | undefined) =>
-  defaultModel ? `${prefix} (${claudeModelLabel(defaultModel)})` : prefix
+const defaultLabel = (
+  prefix: string,
+  defaultModel: string | undefined,
+  label: (id: string) => string,
+) => (defaultModel ? `${prefix} (${label(defaultModel)})` : prefix)
 
 const ITEM =
   'relative flex cursor-default items-center rounded px-2 py-1 pl-7 text-sm outline-none select-none data-[highlighted]:bg-fg/10'
@@ -46,12 +51,15 @@ function Radio({ value, label }: { value: string; label: string }) {
 
 /**
  * The composer's model and effort picker: the trigger reads
- * "<model> · <effort>". Only Claude Code for now, so there's no agent submenu.
+ * "<model> · <effort>". A chat has one agent, so there's no agent submenu: `agent` says whose
+ * models are listed (Copilot's come from `copilotModels`, as its account offers them).
  */
 export function ModelPicker({
   value,
   onChange,
   defaultModel,
+  agent = 'claude',
+  copilotModels = [],
   disabled,
   container,
   open,
@@ -61,6 +69,10 @@ export function ModelPicker({
   onChange: (value: ModelChoice) => void
   /** The model Claude Code uses when none is chosen, when known. */
   defaultModel?: string
+  /** Whose models to offer (default Claude Code). */
+  agent?: AgentType
+  /** The models a Copilot account offers, for `agent` `copilot`. */
+  copilotModels?: readonly ModelOption[]
   disabled?: boolean
   /** Where the menu opens (default: the end of the page). */
   container?: HTMLElement | null
@@ -68,8 +80,13 @@ export function ModelPicker({
   open?: boolean
   onOpenChange?: (open: boolean) => void
 }) {
+  const models = agent === 'copilot' ? copilotModels : CLAUDE_MODELS
+  const label = (id: string) =>
+    agent === 'copilot'
+      ? (models.find((model) => model.id === id)?.label ?? id)
+      : claudeModelLabel(id)
   const shown = [
-    value.model ? claudeModelLabel(value.model) : defaultLabel('Default model', defaultModel),
+    value.model ? label(value.model) : defaultLabel('Default model', defaultModel, label),
     ...(value.effort ? [EFFORT_LABELS[value.effort]] : []),
   ].join(' · ')
   return (
@@ -97,8 +114,8 @@ export function ModelPicker({
               onChange({ ...value, model: model === DEFAULT ? undefined : model })
             }
           >
-            <Radio value={DEFAULT} label={defaultLabel('Default', defaultModel)} />
-            {CLAUDE_MODELS.map((model) => (
+            <Radio value={DEFAULT} label={defaultLabel('Default', defaultModel, label)} />
+            {models.map((model) => (
               <Radio key={model.id} value={model.id} label={model.label} />
             ))}
           </Menu.RadioGroup>

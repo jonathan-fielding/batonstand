@@ -1,6 +1,8 @@
 import {
   AGENT_CONTROL_SETTING,
+  AGENT_LABELS,
   AGENT_PREVIEW_SETTING,
+  AGENT_TYPES,
   ANTHROPIC_API_KEY_SECRET,
   ARCHIVE_ON_MERGE_SETTING,
   ARTIFACTS_ENABLED_SETTING,
@@ -33,6 +35,7 @@ import {
   KEEP_AWAKE_SETTING,
   MAX_SCROLLBACK,
   MIN_SCROLLBACK,
+  NEW_CHAT_AGENT_SETTING,
   NEW_CHAT_EFFORT_SETTING,
   NEW_CHAT_MODEL_SETTING,
   NOTIFICATIONS_SETTING,
@@ -623,7 +626,7 @@ function ClaudeCodePage() {
       </Row>
       <Row
         title="Tool approvals"
-        description="Ask before Claude runs commands or edits files that your Claude Code settings don’t already allow. Off, Claude works without asking. Edits outside the workspace are refused either way. Applies from each chat’s next message."
+        description="Ask before Claude runs commands or edits files that your Claude Code settings don’t already allow. Off, Claude works without asking. GitHub Copilot chats follow this too: they ask before commands, edits and MCP tools, and always allow only once. Edits outside the workspace are refused either way. Applies from each chat’s next message."
       >
         <Switch
           label="Ask before tool calls"
@@ -988,6 +991,27 @@ function UpdatesPage() {
   )
 }
 
+function NewChatAgent() {
+  const stored = useSetting(NEW_CHAT_AGENT_SETTING).value
+  const set = useSetSetting(NEW_CHAT_AGENT_SETTING)
+  return (
+    <select
+      aria-label="Agent for new chats"
+      value={stored}
+      onChange={(event) =>
+        set.mutate(AGENT_TYPES.find((agent) => agent === event.target.value) ?? 'claude')
+      }
+      className="rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm"
+    >
+      {AGENT_TYPES.map((agent) => (
+        <option key={agent} value={agent}>
+          {AGENT_LABELS[agent]}
+        </option>
+      ))}
+    </select>
+  )
+}
+
 function NewChatModel() {
   const stored = useSetting(NEW_CHAT_MODEL_SETTING).value
   const set = useSetSetting(NEW_CHAT_MODEL_SETTING)
@@ -1044,8 +1068,14 @@ function ChatPage() {
   return (
     <>
       <Row
+        title="Agent for new chats"
+        description="Which agent a new chat or workspace starts with; a chat keeps its agent. GitHub Copilot needs the Copilot CLI (run `gh copilot` once to download it) and `copilot login`. To use your own model provider with it, set COPILOT_PROVIDER_* in Settings → Environment. Copilot chats have no plan mode or rewind yet."
+      >
+        <NewChatAgent />
+      </Row>
+      <Row
         title="Model for new chats"
-        description="What a new chat or workspace starts with. Picking another in a chat changes that chat only."
+        description="What a new Claude Code chat or workspace starts with. Picking another in a chat changes that chat only. Copilot chats start with Copilot’s own default."
       >
         <NewChatModel />
       </Row>

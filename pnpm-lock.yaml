@@ -313,11 +313,23 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
+  packages/agent-copilot:
+    dependencies:
+      '@batonstand/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+
   packages/backend:
     dependencies:
       '@batonstand/agent-claude':
         specifier: workspace:*
         version: link:../agent-claude
+      '@batonstand/agent-copilot':
+        specifier: workspace:*
+        version: link:../agent-copilot
       '@batonstand/extension-api':
         specifier: workspace:*
         version: link:../extension-api

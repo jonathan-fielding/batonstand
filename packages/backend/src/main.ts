@@ -38,12 +38,13 @@ import { type ControlToolHandlers, createControlTools } from './sessions/control
 import { createSessionLog } from './sessions/log.ts'
 import { nameAfterFirstMessage } from './sessions/naming.ts'
 import {
+  agentRunnerFactory,
   claudeCommandLister,
   claudeDefaultModel,
   claudeProbe,
-  claudeRunnerFactory,
   claudeSignInCommand,
   claudeTextGenerator,
+  copilotModelLister,
 } from './sessions/runners.ts'
 import { createSessionService } from './sessions/service.ts'
 import { createSessionTools, type SessionToolHandlers } from './sessions/session-tools.ts'
@@ -214,8 +215,9 @@ const sessions = createSessionService({
   db,
   log: sessionLog,
   usage,
-  createRunner: claudeRunnerFactory(agentOptions),
+  createRunner: agentRunnerFactory(agentOptions),
   probeDefaultModel: claudeDefaultModel(agentOptions),
+  probeCopilotModels: copilotModelLister(agentOptions),
   probeCommands: claudeCommandLister(agentOptions),
   artifactTemplate: (id) => artifacts.mentioned(id),
   extensionMention: async (workspaceId, mention, typed) => {

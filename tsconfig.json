@@ -17,6 +17,9 @@
       "path": "packages/agent-claude"
     },
     {
+      "path": "packages/agent-copilot"
+    },
+    {
       "path": "packages/backend"
     },
     {

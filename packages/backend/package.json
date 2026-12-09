@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@batonstand/agent-claude": "workspace:*",
+    "@batonstand/agent-copilot": "workspace:*",
     "@batonstand/extension-api": "workspace:*",
     "@batonstand/logger": "workspace:*",
     "@batonstand/protocol": "workspace:*",

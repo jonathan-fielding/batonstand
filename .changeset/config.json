@@ -12,6 +12,7 @@
   "updateInternalDependencies": "patch",
   "ignore": [
     "@batonstand/agent-claude",
+    "@batonstand/agent-copilot",
     "@batonstand/backend",
     "@batonstand/extension-api",
     "@batonstand/logger",

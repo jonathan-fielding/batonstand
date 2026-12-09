@@ -1,3 +1,4 @@
+import type { AgentType, ModelOption } from '@batonstand/protocol'
 import { Document } from '@tiptap/extension-document'
 import { Paragraph } from '@tiptap/extension-paragraph'
 import { Text } from '@tiptap/extension-text'
@@ -52,6 +53,10 @@ export interface ComposerProps {
   onChoiceChange: (choice: ModelChoice) => void
   /** The model Claude Code uses when none is chosen, when known (shown in the picker). */
   defaultModel?: string
+  /** The chat's agent (default Claude Code): it decides the models, and whether plan mode is offered. */
+  agent?: AgentType
+  /** The models a Copilot account offers, for a chat with Copilot. */
+  copilotModels?: readonly ModelOption[]
   /** The send button's name, for screen readers and its tooltip (default "Send"). */
   submitLabel?: string
   /** Taller editor (the New workspace dialog). */
@@ -172,7 +177,9 @@ export function Composer(props: ComposerProps) {
         }
         // ⇧Tab: plan mode on or off.
         if (event.key === 'Tab' && event.shiftKey && !event.metaKey && !event.ctrlKey) {
-          const { choice, onChoiceChange } = latest.current
+          const { choice, onChoiceChange, agent } = latest.current
+          // Only Claude Code has plan mode.
+          if ((agent ?? 'claude') !== 'claude') return false
           onChoiceChange({ ...choice, planMode: !choice.planMode })
           return true
         }
@@ -247,20 +254,24 @@ export function Composer(props: ComposerProps) {
           value={props.choice}
           onChange={props.onChoiceChange}
           defaultModel={props.defaultModel}
+          agent={props.agent}
+          copilotModels={props.copilotModels}
           container={props.menuContainer}
         />
-        <button
-          type="button"
-          aria-pressed={Boolean(props.choice.planMode)}
-          title="Plan mode (⇧Tab): Claude plans first and asks you to approve the plan"
-          onClick={() =>
-            props.onChoiceChange({ ...props.choice, planMode: !props.choice.planMode })
-          }
-          className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-xs ${props.choice.planMode ? 'bg-accent/15 text-accent' : 'text-fg-muted hover:text-fg'}`}
-        >
-          <ClipboardList className="size-3.5" aria-hidden />
-          Plan
-        </button>
+        {(props.agent ?? 'claude') === 'claude' && (
+          <button
+            type="button"
+            aria-pressed={Boolean(props.choice.planMode)}
+            title="Plan mode (⇧Tab): Claude plans first and asks you to approve the plan"
+            onClick={() =>
+              props.onChoiceChange({ ...props.choice, planMode: !props.choice.planMode })
+            }
+            className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-xs ${props.choice.planMode ? 'bg-accent/15 text-accent' : 'text-fg-muted hover:text-fg'}`}
+          >
+            <ClipboardList className="size-3.5" aria-hidden />
+            Plan
+          </button>
+        )}
         {props.running && props.followUpMode && !nothing && (
           <span data-testid="follow-up-hint" className="ml-auto text-xs text-fg-muted">
             ↵ {props.followUpMode === 'queue' ? 'queue' : 'steer'} · ⌘↵{' '}
