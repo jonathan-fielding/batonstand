@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.17.0
+
+### Minor Changes
+
+- [#135](https://github.com/jonathan-fielding/batonstand/pull/135) [`8165732`](https://github.com/jonathan-fielding/batonstand/commit/8165732631041422999f80be816bf30488f2a3ce) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - GitHub Copilot now has its own page under Agents & environment. It shows whether the Copilot CLI is found and whether you're signed in, with a Check again button, and lists the models your account offers so you can untick the ones you don't want in the model pickers. "Model for new chats" is now one list across both agents, such as "Sonnet 5.5 (Claude Code)" or a Copilot model, and replaces the separate "Agent for new chats" setting. New chats can start with a Copilot model, not only Copilot's default. In a chat nothing has been said in yet, and in the New workspace dialog, the model menu also lists the other agent's models; picking one switches the chat to that agent. In a chat that already has messages, picking the other agent's model asks how to continue: a new chat, a handoff summary written by the current agent, or the whole conversation as a file.
+
+- [#138](https://github.com/jonathan-fielding/batonstand/pull/138) [`4eab9fb`](https://github.com/jonathan-fielding/batonstand/commit/4eab9fb421f008e60d9556e0bff014e7ec00774f) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Right-click a repository in the sidebar and choose "Open GitHub repository" to open it on GitHub. The item only appears for repositories whose remote is on GitHub.
+
+- [#139](https://github.com/jonathan-fielding/batonstand/pull/139) [`4e280d4`](https://github.com/jonathan-fielding/batonstand/commit/4e280d4a7bc79801e9bd4daf937f01856f7646ea) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Add a setting to start new chats in plan mode (Settings → Chat).
+
+### Patch Changes
+
+- [#136](https://github.com/jonathan-fielding/batonstand/pull/136) [`9f8a897`](https://github.com/jonathan-fielding/batonstand/commit/9f8a89729f3de0afe98088d5e750d45eacc0ff60) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Pull requests opened with `gh pr create` from a branch that hasn't been renamed yet are now linked to the workspace.
+
 ## 0.16.1
 
 ### Patch Changes
