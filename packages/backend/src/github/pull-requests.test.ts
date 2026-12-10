@@ -402,11 +402,12 @@ describe('linking', () => {
     expect(t.server.pending()).toEqual([])
   })
 
-  it('doesn’t search for the placeholder branch a new workspace starts on', async () => {
-    const t = await setup([])
-    await db.write('updateWorkspace', { id: t.workspace.id, branch: t.workspace.name })
+  it('finds a pull request opened from the placeholder branch, as `gh pr create` does', async () => {
+    const t = await setup([get(BRANCH_QUERY, [pull(8)]), statusAnswer([{ number: 8 }])])
+    // The branch still ends in the workspace's name, as a new one does.
+    await db.write('updateWorkspace', { id: t.workspace.id, name: 'add-widgets' })
     await t.service.refresh(t.workspace.id)
-    expect(t.server.sent).toEqual([])
+    expect(t.service.list(t.workspace.id)[0]).toMatchObject({ number: 8 })
   })
 })
 
