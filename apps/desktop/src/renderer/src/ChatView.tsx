@@ -33,13 +33,14 @@ import {
 import { useQueryClient } from '@tanstack/react-query'
 import { MessageSquare } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AgentSwitchDialog } from './AgentSwitchDialog.tsx'
 import { ArtifactEmbed } from './ArtifactViews.tsx'
 import { Chip, FileChip, SentImage } from './AttachmentChips.tsx'
 import { useArtifactsEnabled, useMentionTemplates } from './artifacts.ts'
 import { useAttach, useAttachRequest } from './attachments.ts'
 import { ChatAnnouncer } from './ChatAnnouncer.tsx'
 import { ClearChatDialog, type ClearChoice } from './ClearChatDialog.tsx'
-import { composerKey, useChats } from './chats.ts'
+import { composerKey, type useChatActions, useChats } from './chats.ts'
 import { openClaudeSettings, useClaudeSignIn } from './claude-sign-in.ts'
 import { useCommands } from './commands.ts'
 import { useComposerRequests, useComposerState, useDraftReloads } from './composer-state.ts'
@@ -56,11 +57,13 @@ import {
   useResolveApproval,
   useRetryAfterSignIn,
   useSendMessage,
+  useSetAgent,
   useUsageLimitActions,
 } from './sessions.ts'
 import {
   useCopilotModels,
   useDefaultModel,
+  useNewChatAgent,
   useNewChatChoice,
   useSetSetting,
   useSetting,
@@ -83,13 +86,16 @@ export function ChatView({
   hasSetup,
   onFork,
   onNewChat,
+  handOff,
 }: {
   workspace: Workspace
   /** Whether a setup script runs for the workspace, so has a log to show. */
   hasSetup: boolean
   /** Starts a new chat from this one, up to a turn's end. */
   onFork: (sessionId: string, turnId?: string) => void
-  onNewChat: () => void
+  /** Opens a new chat; with `agent`, one for that agent, started with `choice` and `draftFrom`'s message. */
+  handOff: ReturnType<typeof useChatActions>['handOff']
+  onNewChat: (options?: { agent: AgentType; choice: ModelChoice; draftFrom: string }) => void
 }) {
   const { active: session, open } = useChats(workspace.id)
   useSessionStream(session?.id)
@@ -108,9 +114,14 @@ export function ChatView({
   const files = useComposerState((state) => state.files[draftKey]) ?? NO_FILES
   const attach = useAttach(workspace.id, draftKey)
   const picked = useComposerState((state) => state.choices[draftKey])
-  const agent: AgentType = isAgentType(session?.agentType) ? session.agentType : 'claude'
+  // Before the first message makes a chat, it starts with the agent Settings names, or the one
+  // picked here.
+  const [pickedAgent, setPickedAgent] = useState<AgentType>()
+  const settingAgent = useNewChatAgent()
+  const agent: AgentType = isAgentType(session?.agentType)
+    ? session.agentType
+    : (pickedAgent ?? settingAgent)
   const forNew = useNewChatChoice(agent)
-  const copilotModels = useCopilotModels(agent === 'copilot').models
   const chosen: ModelChoice =
     picked ?? (session ? chatChoice(feed.events, session.model, forNew) : forNew)
   // An extension's message was sent to be planned: replies are too, until a plan is approved.
@@ -205,6 +216,12 @@ export function ChatView({
   /** Nothing said yet, in a chat that can be spoken to. */
   const empty =
     ready && (!session || feed.connected) && !feed.events.some((e) => e.type === 'userMessage')
+  // Both agents' models are always offered. While nothing is said, picking the other agent's
+  // switches this chat; after that a chat keeps its agent, so it opens a new one.
+  const said = feed.events.some((e) => e.type === 'userMessage')
+  const copilotModels = useCopilotModels(true).models
+  const [switching, setSwitching] = useState<{ agent: AgentType; choice: ModelChoice }>()
+  const setAgent = useSetAgent(workspace.id)
   /** The files from before a message's turn were saved. */
   const filesSavedBefore = (messageId: string) => {
     const turnId = feed.events.flatMap((e) =>
@@ -486,6 +503,17 @@ export function ChatView({
           defaultModel={agent === 'claude' ? defaultModel : undefined}
           agent={agent}
           copilotModels={copilotModels}
+          onAgentChange={(next, picked) => {
+            if (!session) {
+              setPickedAgent(next)
+              setChoice(draftKey, picked)
+            } else if (!said) {
+              setAgent.mutate({ sessionId: session.id, agent: next })
+              setChoice(draftKey, picked)
+            } else {
+              setSwitching({ agent: next, choice: picked })
+            }
+          }}
           searchFiles={
             takesFiles
               ? async (query) =>
@@ -558,6 +586,7 @@ export function ChatView({
             try {
               const { sessionId } = await send.mutateAsync({
                 session,
+                agent,
                 message: message || (sent.length > 0 ? LOOK_AT_FILES : ADDRESS_COMMENTS),
                 mode,
                 ...choice,
@@ -578,6 +607,30 @@ export function ChatView({
             } catch {
               return false // The error shows above the composer; the draft stays.
             }
+          }}
+        />
+      )}
+      {switching && session && (
+        <AgentSwitchDialog
+          from={agent}
+          to={switching.agent}
+          busy={handOff.isPending}
+          error={handOff.error?.message}
+          onCancel={() => {
+            if (handOff.isPending) return
+            handOff.reset()
+            setSwitching(undefined)
+          }}
+          onConfirm={(kind) => {
+            if (kind === 'new') {
+              onNewChat({ agent: switching.agent, choice: switching.choice, draftFrom: draftKey })
+              setSwitching(undefined)
+              return
+            }
+            handOff.mutate(
+              { sessionId: session.id, agent: switching.agent, kind, choice: switching.choice },
+              { onSuccess: () => setSwitching(undefined) },
+            )
           }}
         />
       )}

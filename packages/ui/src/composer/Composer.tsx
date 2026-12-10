@@ -57,6 +57,8 @@ export interface ComposerProps {
   agent?: AgentType
   /** The models a Copilot account offers, for a chat with Copilot. */
   copilotModels?: readonly ModelOption[]
+  /** Given when the other agent's models are offered too: see `ModelPicker`. */
+  onAgentChange?: (agent: AgentType, choice: ModelChoice) => void
   /** The send button's name, for screen readers and its tooltip (default "Send"). */
   submitLabel?: string
   /** Taller editor (the New workspace dialog). */
@@ -256,6 +258,7 @@ export function Composer(props: ComposerProps) {
           defaultModel={props.defaultModel}
           agent={props.agent}
           copilotModels={props.copilotModels}
+          onAgentChange={props.onAgentChange}
           container={props.menuContainer}
         />
         {(props.agent ?? 'claude') === 'claude' && (

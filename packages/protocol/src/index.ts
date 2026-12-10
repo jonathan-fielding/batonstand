@@ -232,6 +232,7 @@ export {
   type ChatChoice,
   CLAUDE_DEFAULT_MODEL_SETTING,
   CLAUDE_MODELS,
+  COPILOT_HIDDEN_MODELS_SETTING,
   type CopilotModels,
   chatChoice,
   claudeModelLabel,
@@ -242,6 +243,7 @@ export {
   NEW_CHAT_EFFORT_SETTING,
   NEW_CHAT_MODEL_SETTING,
   newChatChoice,
+  shownCopilotModels,
 } from './models.ts'
 export { Notice } from './notices.ts'
 export { OPEN_IN_SETTING, OpenApp } from './open-in.ts'

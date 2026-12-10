@@ -181,6 +181,7 @@ describe('copilotModelLister', () => {
         { id: 'claude-haiku-4.5', label: 'Claude Haiku 4.5 (0.33x)' },
       ],
       problem: null,
+      executable: null,
     })
   })
 
@@ -189,9 +190,9 @@ describe('copilotModelLister', () => {
     agent.handlers['session/new'] = () => {
       throw new Error('Authentication required')
     }
-    await expect(copilotModelLister({ copilotConnect: agent.connect })()).rejects.toMatchObject({
-      code: 'agent_unavailable',
-      message: expect.stringContaining('copilot login'),
+    expect(await copilotModelLister({ copilotConnect: agent.connect })()).toMatchObject({
+      models: [],
+      problem: expect.stringContaining('copilot login'),
     })
   })
 })

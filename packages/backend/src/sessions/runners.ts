@@ -508,20 +508,30 @@ export function copilotRunnerFactory(options: RunnerFactoryOptions): RunnerFacto
 export function copilotModelLister({ copilotExecutable, copilotConnect }: RunnerFactoryOptions) {
   return async (): Promise<CopilotModels> => {
     const env: Record<string, string> = { ...(await loginShellEnv()) }
-    const executablePath = copilotConnect ? undefined : locateCopilot(env, copilotExecutable?.())
+    const found = copilotConnect ? undefined : (copilotExecutable?.() ?? findInstalledCopilot(env))
+    // Not installed is an answer for the Settings page to show, not a failure.
+    if (!copilotConnect && !found) {
+      return { models: [], problem: COPILOT_NOT_INSTALLED, executable: null }
+    }
     let models: CopilotModel[]
     try {
-      models = await copilotModels({ executablePath, env, cwd: homedir(), connect: copilotConnect })
+      models = await copilotModels({
+        executablePath: found,
+        env,
+        cwd: homedir(),
+        connect: copilotConnect,
+      })
     } catch (error) {
       const said = error instanceof Error ? error.message : String(error)
-      throw new ProtocolError(
-        'agent_unavailable',
-        /auth/i.test(said)
+      return {
+        models: [],
+        problem: /auth/i.test(said)
           ? 'GitHub Copilot isn’t signed in. Run `copilot login` in a terminal, then try again.'
           : `Couldn’t ask GitHub Copilot for its models (${said}).`,
-      )
+        executable: found ?? null,
+      }
     }
-    return { models, problem: null }
+    return { models, problem: null, executable: found ?? null }
   }
 }
 

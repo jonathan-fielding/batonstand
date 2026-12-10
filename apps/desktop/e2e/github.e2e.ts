@@ -93,7 +93,7 @@ beforeAll(async () => {
   await app.clickMenuItem('open-settings')
   await page
     .getByRole('navigation', { name: 'Settings' })
-    .getByRole('button', { name: 'GitHub' })
+    .getByRole('button', { name: 'GitHub', exact: true })
     .click()
 }, 30_000)
 
@@ -154,7 +154,7 @@ describe('GitHub sign-in, end to end in the packaged app', () => {
     await app.clickMenuItem('open-settings')
     await page
       .getByRole('navigation', { name: 'Settings' })
-      .getByRole('button', { name: 'GitHub' })
+      .getByRole('button', { name: 'GitHub', exact: true })
       .click()
   }, 60_000)
 
@@ -351,7 +351,7 @@ describe('GitHub sign-in, end to end in the packaged app', () => {
     await app.clickMenuItem('open-settings')
     await page
       .getByRole('navigation', { name: 'Settings' })
-      .getByRole('button', { name: 'GitHub' })
+      .getByRole('button', { name: 'GitHub', exact: true })
       .click()
   }, 120_000)
 
@@ -526,7 +526,7 @@ describe('GitHub sign-in, end to end in the packaged app', () => {
     await app.clickMenuItem('open-settings')
     await page
       .getByRole('navigation', { name: 'Settings' })
-      .getByRole('button', { name: 'GitHub' })
+      .getByRole('button', { name: 'GitHub', exact: true })
       .click()
   }, 180_000)
 

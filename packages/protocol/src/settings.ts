@@ -42,6 +42,7 @@ import {
 import {
   AGENT_TYPES,
   CLAUDE_DEFAULT_MODEL_SETTING,
+  COPILOT_HIDDEN_MODELS_SETTING,
   EFFORT_LEVELS,
   NEW_CHAT_AGENT_SETTING,
   NEW_CHAT_EFFORT_SETTING,
@@ -121,6 +122,11 @@ export const SETTING_DEFINITIONS = {
   [CLAUDE_DEFAULT_MODEL_SETTING]: text,
   [CLAUDE_EXECUTABLE_SETTING]: text,
   [CLAUDE_TOOL_APPROVALS_SETTING]: flag(false),
+  [COPILOT_HIDDEN_MODELS_SETTING]: {
+    schema: z.array(z.string()),
+    read: (stored: unknown): string[] =>
+      Array.isArray(stored) ? stored.filter((id) => typeof id === 'string') : [],
+  },
   [DARK_THEME_SETTING]: text,
   [DELETE_BRANCH_SETTING]: flag(false),
   [DIFF_COMMENTS_TOOL_SETTING]: flag(true),

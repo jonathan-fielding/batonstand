@@ -29,6 +29,7 @@ import { useRunSelection } from './runs.ts'
 import { SettingsView } from './SettingsView.tsx'
 import { Sidebar } from './Sidebar.tsx'
 import { type Page, type Selection, useSelection } from './selection.ts'
+import { usePrefetchCopilotModels } from './settings.ts'
 import { useShortcuts, useSyncShortcuts } from './shortcuts.ts'
 import { useMarkViewed, useSidebarChanges } from './sidebar-data.ts'
 import { TerminalPanel } from './TerminalPanel.tsx'
@@ -321,6 +322,7 @@ export function App() {
   useSyncShortcuts()
   useSyncUpdatePreferences()
   useReportedPages(selection, extensions.data)
+  usePrefetchCopilotModels()
   const shortcut = useShortcuts()
   // A clicked notification opens its chat.
   useEffect(

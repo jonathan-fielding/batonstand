@@ -17,6 +17,7 @@ import {
   CLAUDE_MODELS,
   CLAUDE_TOOL_APPROVALS_SETTING,
   COMPLETION_SOUNDS,
+  COPILOT_HIDDEN_MODELS_SETTING,
   CompletionSound,
   claudeModelLabel,
   DEFAULT_GITHUB_APP_SLUG,
@@ -86,7 +87,13 @@ import { FindPluginsPage, InstalledPluginsPage, PluginOptionsPage } from './Plug
 import { useRepos } from './repositories.ts'
 import { ShortcutsPage } from './ShortcutsPage.tsx'
 import { useSelection } from './selection.ts'
-import { useDefaultModel, useSetSetting, useSetting } from './settings.ts'
+import {
+  useCopilotModels,
+  useCopilotStatus,
+  useDefaultModel,
+  useSetSetting,
+  useSetting,
+} from './settings.ts'
 import { pageMatches } from './settings-search.ts'
 import { TemplateLibrary } from './TemplateLibrary.tsx'
 import { BUTTON, PAGE_TITLE, Switch } from './ui.tsx'
@@ -190,6 +197,14 @@ const GROUPS = [
         description: 'How Claude Code runs in your workspaces.',
         keywords:
           'sign in tool approvals api key review comments edit workspaces review model preferences',
+      },
+      {
+        id: 'copilot',
+        icon: Bot,
+        title: 'GitHub Copilot',
+        description: 'Whether the Copilot CLI is found, and which of its models you can pick.',
+        keywords:
+          'copilot github cli install sign in login models model picker agent gh copilot status',
       },
       {
         id: 'environment',
@@ -1004,44 +1019,52 @@ function UpdatesPage() {
   )
 }
 
-function NewChatAgent() {
-  const stored = useSetting(NEW_CHAT_AGENT_SETTING).value
-  const set = useSetSetting(NEW_CHAT_AGENT_SETTING)
-  return (
-    <select
-      aria-label="Agent for new chats"
-      value={stored}
-      onChange={(event) =>
-        set.mutate(AGENT_TYPES.find((agent) => agent === event.target.value) ?? 'claude')
-      }
-      className="rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm"
-    >
-      {AGENT_TYPES.map((agent) => (
-        <option key={agent} value={agent}>
-          {AGENT_LABELS[agent]}
-        </option>
-      ))}
-    </select>
-  )
-}
-
+/**
+ * The model new chats start with, from every agent in one list. Picking one also picks the
+ * agent: each option is `agent:model`, with nothing after the colon for that agent's own default.
+ */
 function NewChatModel() {
-  const stored = useSetting(NEW_CHAT_MODEL_SETTING).value
-  const set = useSetSetting(NEW_CHAT_MODEL_SETTING)
+  const agent = useSetting(NEW_CHAT_AGENT_SETTING).value
+  const model = useSetting(NEW_CHAT_MODEL_SETTING).value
+  const setAgent = useSetSetting(NEW_CHAT_AGENT_SETTING)
+  const setModel = useSetSetting(NEW_CHAT_MODEL_SETTING)
   const defaultModel = useDefaultModel()
+  const copilot = useCopilotModels(true).models
+  const current = `${agent}:${model}`
+  const options = [
+    {
+      value: 'claude:',
+      label: `Default${defaultModel ? ` (${claudeModelLabel(defaultModel)})` : ''} (${AGENT_LABELS.claude})`,
+    },
+    ...CLAUDE_MODELS.map((one) => ({
+      value: `claude:${one.id}`,
+      label: `${one.label} (${AGENT_LABELS.claude})`,
+    })),
+    { value: 'copilot:', label: `Default (${AGENT_LABELS.copilot})` },
+    ...copilot.map((one) => ({
+      value: `copilot:${one.id}`,
+      label: `${one.label} (${AGENT_LABELS.copilot})`,
+    })),
+  ]
+  // A choice that's no longer offered (a model turned off, or Copilot signed out) still shows.
+  if (!options.some((option) => option.value === current)) {
+    options.push({ value: current, label: `${model} (${AGENT_LABELS[agent]})` })
+  }
   return (
     <select
       aria-label="Model for new chats"
-      value={stored}
-      onChange={(event) => set.mutate(event.target.value)}
+      value={current}
+      onChange={(event) => {
+        const [which, ...rest] = event.target.value.split(':')
+        const next = AGENT_TYPES.find((one) => one === which) ?? 'claude'
+        setAgent.mutate(next)
+        setModel.mutate(rest.join(':'))
+      }}
       className="rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm"
     >
-      <option value="">
-        Claude Code’s default{defaultModel ? ` (${claudeModelLabel(defaultModel)})` : ''}
-      </option>
-      {CLAUDE_MODELS.map((model) => (
-        <option key={model.id} value={model.id}>
-          {model.label}
+      {options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
         </option>
       ))}
     </select>
@@ -1070,6 +1093,80 @@ function NewChatEffort() {
   )
 }
 
+/** Agents & environment → GitHub Copilot: whether it's found, and which of its models to offer. */
+function CopilotPage() {
+  const { status, asking, refresh } = useCopilotStatus(true)
+  const hidden = useSetting(COPILOT_HIDDEN_MODELS_SETTING).value
+  const setHidden = useSetSetting(COPILOT_HIDDEN_MODELS_SETTING)
+  const installed = status.executable !== null
+  const signedIn = installed && status.problem === null
+  const toggle = (id: string, on: boolean) =>
+    setHidden.mutate(on ? hidden.filter((one) => one !== id) : [...hidden, id])
+  return (
+    <>
+      <Row
+        title="Copilot CLI"
+        description={
+          asking && !installed ? (
+            'Looking for it…'
+          ) : installed ? (
+            <>
+              Found at <code className="break-all">{status.executable}</code>.
+            </>
+          ) : (
+            <>
+              Not found. Run <code>gh copilot</code> once in a terminal to download it, or install
+              it from github.com/features/copilot/cli.
+            </>
+          )
+        }
+      >
+        <button type="button" disabled={asking} onClick={refresh} className={BUTTON}>
+          {asking ? 'Checking…' : 'Check again'}
+        </button>
+      </Row>
+      <Row
+        title="Sign-in"
+        description={
+          !installed
+            ? 'Needs the CLI first.'
+            : signedIn
+              ? 'Signed in; Copilot answered with your account’s models.'
+              : `${status.problem} Run \`copilot login\` in a terminal, then check again.`
+        }
+      />
+      <Row
+        title="Models"
+        description={
+          signedIn
+            ? 'The models your Copilot account offers. Untick one to leave it out of the model pickers. A model your account gains later is on until you untick it.'
+            : 'Your account’s models show here once Copilot is found and signed in.'
+        }
+      />
+      {signedIn && (
+        <ul aria-label="Copilot models" className="flex flex-col">
+          {status.models.map((model) => (
+            <li key={model.id} className="border-b border-border last:border-b-0">
+              <label className="flex items-center gap-3 py-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={!hidden.includes(model.id)}
+                  onChange={(event) => toggle(model.id, event.target.checked)}
+                />
+                <span>{model.label}</span>
+                <span className="text-xs text-fg-muted">{model.id}</span>
+              </label>
+            </li>
+          ))}
+          {status.models.length === 0 && (
+            <li className="py-2 text-sm text-fg-muted">Copilot offered no models.</li>
+          )}
+        </ul>
+      )}
+    </>
+  )
+}
+
 /** General → Chat: what new chats start with, what a message sent while the agent works does, and how chats read. */
 function ChatPage() {
   const value = useSetting(FOLLOW_UP_SETTING).value
@@ -1081,14 +1178,8 @@ function ChatPage() {
   return (
     <>
       <Row
-        title="Agent for new chats"
-        description="Which agent a new chat or workspace starts with; a chat keeps its agent. GitHub Copilot needs the Copilot CLI (run `gh copilot` once to download it) and `copilot login`. To use your own model provider with it, set COPILOT_PROVIDER_* in Settings → Environment. Copilot chats have no plan mode or rewind yet."
-      >
-        <NewChatAgent />
-      </Row>
-      <Row
         title="Model for new chats"
-        description="What a new Claude Code chat or workspace starts with. Picking another in a chat changes that chat only. Copilot chats start with Copilot’s own default."
+        description="What a new chat or workspace starts with, from Claude Code or GitHub Copilot; a chat keeps its agent. Picking another in a chat changes that chat only. Choose which Copilot models appear under Agents & environment → GitHub Copilot."
       >
         <NewChatModel />
       </Row>
@@ -1336,6 +1427,7 @@ export function SettingsView({ page }: { page: PageId }) {
         <p className="mt-1 text-sm text-fg-muted">{current?.description}</p>
         <div className="mt-4">
           {page === 'claude-code' && <ClaudeCodePage />}
+          {page === 'copilot' && <CopilotPage />}
           {page === 'chat' && <ChatPage />}
           {page === 'notifications' && <NotificationsPage />}
           {page === 'appearance' && <AppearancePage />}

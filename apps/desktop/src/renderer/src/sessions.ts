@@ -1,4 +1,5 @@
 import {
+  type AgentType,
   type CommandInput,
   type CommandOutput,
   type FollowUpMode,
@@ -28,17 +29,31 @@ export function useSendMessage(workspaceId: string) {
     ProtocolError,
     {
       session: Session | undefined
+      /** The agent of the chat made when there is no session yet. */
+      agent?: AgentType
       message: string
       mode?: FollowUpMode
       files?: string[]
       reviewThreadIds?: string[]
     } & ModelChoice
   >({
-    mutationFn: async ({ session, ...message }) => {
+    mutationFn: async ({ session, agent, ...message }) => {
       const target =
-        session ?? unwrap(await window.api.invoke('sessions.create', { workspaceId })).session
+        session ??
+        unwrap(await window.api.invoke('sessions.create', { workspaceId, agent })).session
       unwrap(await window.api.invoke('sessions.send', { sessionId: target.id, ...message }))
       return { sessionId: target.id }
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: sessionsKey(workspaceId) }),
+  })
+}
+
+/** Gives a chat nothing has been said in the other agent (picking its model in the composer). */
+export function useSetAgent(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation<void, ProtocolError, { sessionId: string; agent: AgentType }>({
+    mutationFn: async (input) => {
+      unwrap(await window.api.invoke('sessions.setAgent', input))
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: sessionsKey(workspaceId) }),
   })

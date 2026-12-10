@@ -502,6 +502,7 @@ export const writeOps = {
         | 'harnessSessionId'
         | 'title'
         | 'model'
+        | 'agentType'
         | 'queuePaused'
         | 'usageLimit'
         | 'closedAt'

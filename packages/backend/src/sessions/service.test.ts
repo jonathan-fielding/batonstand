@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ClaudeRunner, type RecordedTurn, recordedQuery } from '@batonstand/agent-claude'
 import {
+  type CopilotModels,
   deriveTurns,
   GENERAL_PROMPT_SETTING,
   isPersistedAgentPayload,
@@ -522,16 +523,30 @@ describe('the agent of a chat', () => {
     await db.write('setSetting', { key: NEW_CHAT_AGENT_SETTING, value: 'claude' })
   })
 
-  it('starts a Copilot chat with its own model, not the Claude one from Settings', async () => {
+  it('starts a chat with the model of the agent it was made with, and no other’s', async () => {
     const service = sessions()
-    await db.write('setSetting', { key: NEW_CHAT_MODEL_SETTING, value: 'claude-sonnet-5-5' })
+    await db.write('setSetting', { key: NEW_CHAT_MODEL_SETTING, value: 'gpt-5' })
     await db.write('setSetting', { key: NEW_CHAT_EFFORT_SETTING, value: 'low' })
     await db.write('setSetting', { key: NEW_CHAT_AGENT_SETTING, value: 'copilot' })
     const copilot = await service.create(workspaceId)
-    expect(service.openingChoice(copilot.id)).toEqual({ effort: 'low' })
+    expect(service.openingChoice(copilot.id)).toEqual({ model: 'gpt-5', effort: 'low' })
+    // The setting now names a Claude model: the Copilot chat starts with its own default.
     await db.write('setSetting', { key: NEW_CHAT_AGENT_SETTING, value: 'claude' })
+    await db.write('setSetting', { key: NEW_CHAT_MODEL_SETTING, value: 'claude-sonnet-5-5' })
+    expect(service.openingChoice(copilot.id)).toEqual({ effort: 'low' })
     const claude = await service.create(workspaceId)
     expect(service.openingChoice(claude.id)).toMatchObject({ model: 'claude-sonnet-5-5' })
+  })
+
+  it('lets an empty chat change agent, and no other', async () => {
+    const service = sessions()
+    const made = await service.create(workspaceId, { agent: 'claude' })
+    expect((await service.setAgent(made.id, 'copilot')).agentType).toBe('copilot')
+    expect(service.list(workspaceId).find((s) => s.id === made.id)?.agentType).toBe('copilot')
+    await service.queue(made.id, { message: 'hello' })
+    await expect(service.setAgent(made.id, 'claude')).rejects.toMatchObject({
+      code: 'invalid_input',
+    })
   })
 
   it('can’t be rewound in a Copilot chat', async () => {
@@ -547,9 +562,7 @@ describe('the agent of a chat', () => {
 })
 
 describe('the Copilot models', () => {
-  const withProbe = (
-    probeCopilotModels?: () => Promise<{ models: { id: string; label: string }[]; problem: null }>,
-  ) =>
+  const withProbe = (probeCopilotModels?: () => Promise<CopilotModels>) =>
     createSessionService({
       db,
       log,
@@ -562,24 +575,57 @@ describe('the Copilot models', () => {
     const service = withProbe(async () => ({
       models: [{ id: `m${++asked}`, label: 'M' }],
       problem: null,
+      executable: '/bin/copilot',
     }))
     expect((await service.copilotModels()).models[0]?.id).toBe('m1')
     expect((await service.copilotModels()).models[0]?.id).toBe('m1')
     expect(asked).toBe(1)
+    expect((await service.copilotModels(true)).models[0]?.id).toBe('m2')
   })
 
   it('come with the reason when Copilot can’t be asked, and are asked again next time', async () => {
     let fail = true
     const service = withProbe(async () => {
       if (fail) throw new Error('GitHub Copilot isn’t signed in.')
-      return { models: [{ id: 'm', label: 'M' }], problem: null }
+      return { models: [{ id: 'm', label: 'M' }], problem: null, executable: null }
     })
     expect(await service.copilotModels()).toEqual({
       models: [],
       problem: 'GitHub Copilot isn’t signed in.',
+      executable: null,
     })
     fail = false
     expect((await service.copilotModels()).models).toHaveLength(1)
+  })
+
+  it('are warmed once, shared by who ask meanwhile, and kept for an hour', async () => {
+    let asked = 0
+    const service = withProbe(async () => {
+      asked++
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      return { models: [{ id: 'm', label: 'M' }], problem: null, executable: '/bin/copilot' }
+    })
+    service.warmCopilotModels()
+    service.warmCopilotModels()
+    const [one, two] = await Promise.all([service.copilotModels(), service.copilotModels()])
+    expect(one).toEqual(two)
+    expect(asked).toBe(1)
+    service.warmCopilotModels()
+    await service.copilotModels()
+    expect(asked).toBe(1)
+  })
+
+  it('aren’t warmed again at once when Copilot has a problem', async () => {
+    let asked = 0
+    const service = withProbe(async () => {
+      asked++
+      return { models: [], problem: 'GitHub Copilot isn’t signed in.', executable: '/bin/copilot' }
+    })
+    service.warmCopilotModels()
+    await service.copilotModels()
+    service.warmCopilotModels()
+    await service.copilotModels()
+    expect(asked).toBe(2) // the warm one, then the call; the second warm held off
   })
 
   it('are none when there is nothing to ask', async () => {
