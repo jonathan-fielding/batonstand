@@ -10,6 +10,7 @@ import {
   type FollowUpMode,
   isAgentType,
   leadingCommand,
+  NEW_CHAT_PLAN_SETTING,
   pendingMessages,
   signInFailureOf,
   unwrap,
@@ -126,7 +127,12 @@ export function ChatView({
     picked ?? (session ? chatChoice(feed.events, session.model, forNew) : forNew)
   // An extension's message was sent to be planned: replies are too, until a plan is approved.
   const planFirst = useMemo(() => awaitsExtensionPlan(feed.events), [feed.events])
-  const choice = planFirst && chosen.planMode === undefined ? { ...chosen, planMode: true } : chosen
+  // A chat not yet started is in plan mode when Settings says new chats are.
+  const newChatPlan = useSetting(NEW_CHAT_PLAN_SETTING).value && !session
+  const choice =
+    (planFirst || newChatPlan) && chosen.planMode === undefined
+      ? { ...chosen, planMode: true }
+      : chosen
   const { setDraft, setChoice, promote, detachReviews, addFile, removeFiles } =
     useComposerState.getState()
   const queryClient = useQueryClient()

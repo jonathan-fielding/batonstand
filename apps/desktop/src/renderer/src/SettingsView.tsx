@@ -41,6 +41,7 @@ import {
   NEW_CHAT_AGENT_SETTING,
   NEW_CHAT_EFFORT_SETTING,
   NEW_CHAT_MODEL_SETTING,
+  NEW_CHAT_PLAN_SETTING,
   NOTIFICATIONS_SETTING,
   type ProtocolError,
   parseScrollback,
@@ -1173,6 +1174,8 @@ function ChatPage() {
   const set = useSetSetting(FOLLOW_UP_SETTING)
   const expand = useSetting(EXPAND_TOOL_CALLS_SETTING).value
   const setExpand = useSetSetting(EXPAND_TOOL_CALLS_SETTING)
+  const newChatPlan = useSetting(NEW_CHAT_PLAN_SETTING).value
+  const setNewChatPlan = useSetSetting(NEW_CHAT_PLAN_SETTING)
   const keepAwake = useSetting(KEEP_AWAKE_SETTING).value
   const setKeepAwake = useSetSetting(KEEP_AWAKE_SETTING)
   return (
@@ -1185,6 +1188,16 @@ function ChatPage() {
       </Row>
       <Row title="Effort for new chats" description="How hard a new chat starts out thinking.">
         <NewChatEffort />
+      </Row>
+      <Row
+        title="Plan mode for new chats"
+        description="New chats start in plan mode: the agent plans and asks before it changes anything. Switch it off in a chat's composer for that chat."
+      >
+        <Switch
+          label="Plan mode for new chats"
+          checked={newChatPlan}
+          onChange={(on) => setNewChatPlan.mutate(on)}
+        />
       </Row>
       <Row
         title="Follow-up behavior"

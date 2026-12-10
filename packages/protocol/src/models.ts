@@ -29,6 +29,8 @@ export const CLAUDE_DEFAULT_MODEL_SETTING = 'claude.defaultModel'
 export const NEW_CHAT_MODEL_SETTING = 'chat.newChatModel'
 /** Settings → Chat: the effort new chats start with. Unset or empty: Claude Code's own. */
 export const NEW_CHAT_EFFORT_SETTING = 'chat.newChatEffort'
+/** Settings → Chat: new chats start in plan mode. Off when unset. */
+export const NEW_CHAT_PLAN_SETTING = 'chat.newChatPlan'
 
 /** The agents a chat can have, as Settings names them. */
 export const AGENT_TYPES = ['claude', 'copilot'] as const satisfies readonly AgentType[]

@@ -47,6 +47,7 @@ import {
   NEW_CHAT_AGENT_SETTING,
   NEW_CHAT_EFFORT_SETTING,
   NEW_CHAT_MODEL_SETTING,
+  NEW_CHAT_PLAN_SETTING,
 } from './models.ts'
 import { OPEN_IN_SETTING } from './open-in.ts'
 import { NPM_REGISTRY_SETTING, REQUIRE_PROVENANCE_SETTING } from './plugins.ts'
@@ -151,6 +152,7 @@ export const SETTING_DEFINITIONS = {
   },
   [LIGHT_THEME_SETTING]: text,
   [NEW_CHAT_AGENT_SETTING]: setting<(typeof AGENT_TYPES)[number]>(z.enum(AGENT_TYPES), 'claude'),
+  [NEW_CHAT_PLAN_SETTING]: flag(false),
   [NEW_CHAT_EFFORT_SETTING]: setting<(typeof EFFORT_LEVELS)[number] | ''>(
     z.enum([...EFFORT_LEVELS, '']),
     '',
