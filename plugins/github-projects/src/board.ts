@@ -119,10 +119,9 @@ export function createBoard(
       columnId,
       title: (content.title || reference || 'Untitled').slice(0, 500),
       // The number first, so a long repository name is what gets cut off on the card.
-      subtitle: (
-        content.repository && content.number !== undefined
-          ? `#${content.number} · ${content.repository.nameWithOwner}`
-          : 'Draft issue'
+      subtitle: (content.repository && content.number !== undefined
+        ? `#${content.number} · ${content.repository.nameWithOwner}`
+        : 'Draft issue'
       ).slice(0, 200),
       badges: [
         TYPE_BADGE[content.__typename],
