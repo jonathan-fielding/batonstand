@@ -27,6 +27,7 @@ import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { dispatchCommand } from './commands.ts'
 import { useComposerState } from './composer-state.ts'
 import { extensionPageId, showExtensionPage, useExtensions } from './extensions.ts'
+import { gitHubName } from './GitActions.tsx'
 import { useInstalledPlugins } from './plugins.ts'
 import { projectMembers, useNewProject } from './projects.ts'
 import { removeLabel, useRemoveRequest } from './RemoveRepository.tsx'
@@ -657,6 +658,7 @@ function RepoHeader({
   menu?: ReactNode
 }) {
   const { selection, select } = useSelection()
+  const gitHub = repo.kind === 'project' ? undefined : gitHubName(repo.remoteUrl)
   const header = (
     <div
       title={
@@ -710,6 +712,14 @@ function RepoHeader({
           >
             Settings
           </ContextMenu.Item>
+          {gitHub && (
+            <ContextMenu.Item
+              className={CONTEXT_ITEM}
+              onSelect={() => window.open(`https://github.com/${gitHub}`)}
+            >
+              Open GitHub repository
+            </ContextMenu.Item>
+          )}
           <ContextMenu.Item
             className={CONTEXT_ITEM}
             onSelect={() => useRemoveRequest.getState().ask(repo.id)}

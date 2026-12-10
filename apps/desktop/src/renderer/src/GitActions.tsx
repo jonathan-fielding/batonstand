@@ -55,7 +55,7 @@ const METHOD_LABELS: Record<MergeMethod, string> = {
 }
 
 /** `owner/name` of a remote URL on GitHub (https or ssh), in lower case. */
-const gitHubName = (url: string | null | undefined) =>
+export const gitHubName = (url: string | null | undefined) =>
   /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([^/]+\/[^/]+?)(?:\.git)?\/?$/
     .exec(url ?? '')?.[1]
     ?.toLowerCase()
