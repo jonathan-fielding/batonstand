@@ -52,7 +52,12 @@ import {
 import { OPEN_IN_SETTING } from './open-in.ts'
 import { NPM_REGISTRY_SETTING, REQUIRE_PROVENANCE_SETTING } from './plugins.ts'
 import { KEEP_AWAKE_SETTING } from './power.ts'
-import { EXPAND_TOOL_CALLS_SETTING, FOLLOW_UP_MODES, FOLLOW_UP_SETTING } from './queue.ts'
+import {
+  EXPAND_TOOL_CALLS_SETTING,
+  FOLLOW_UP_MODES,
+  FOLLOW_UP_SETTING,
+  SEND_WITH_COMMAND_SETTING,
+} from './queue.ts'
 import { REVIEW_MODEL_SETTING, REVIEW_PREFERENCES_SETTING } from './review.ts'
 import { REWIND_RESETS_FILES_SETTING } from './rewind.ts'
 import { DIFF_COMMENTS_TOOL_SETTING } from './session-tools.ts'
@@ -139,6 +144,7 @@ export const SETTING_DEFINITIONS = {
   },
   [ENVIRONMENT_SETTING]: environment,
   [EXPAND_TOOL_CALLS_SETTING]: flag(false),
+  [SEND_WITH_COMMAND_SETTING]: flag(false),
   [EXTENSION_PLAN_SETTING]: flag(true),
   [FOLLOW_UP_SETTING]: setting<(typeof FOLLOW_UP_MODES)[number]>(z.enum(FOLLOW_UP_MODES), 'queue'),
   [GENERAL_PROMPT_SETTING]: text,

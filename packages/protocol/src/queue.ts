@@ -8,6 +8,8 @@ export const FOLLOW_UP_SETTING = 'chat.followUpBehavior'
 
 /** Chats open with every tool call and folded turn expanded (⌃O). Off when unset. */
 export const EXPAND_TOOL_CALLS_SETTING = 'chat.expandToolCalls'
+/** Settings → Chat: messages are sent with ⌘↵ and ↵ starts a new line. Off (↵ sends) when unset. */
+export const SEND_WITH_COMMAND_SETTING = 'chat.sendWithCommand'
 export const FOLLOW_UP_MODES = ['queue', 'steer'] as const
 export type FollowUpMode = (typeof FOLLOW_UP_MODES)[number]
 

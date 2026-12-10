@@ -48,6 +48,11 @@ export interface ComposerProps {
   running: boolean
   /** What ↵ does with a message while a turn runs (the "Follow-up behavior" setting). */
   followUpMode?: 'queue' | 'steer'
+  /**
+   * ⌘↵ sends and ↵ starts a new line (the "Send messages with" setting). A message sent while a
+   * turn runs then always follows `followUpMode`.
+   */
+  sendWithCommand?: boolean
   onStop: () => void
   choice: ModelChoice
   onChoiceChange: (choice: ModelChoice) => void
@@ -192,6 +197,11 @@ export function Composer(props: ComposerProps) {
           editorRef.current?.commands.splitBlock()
           return true
         }
+        if (latest.current.sendWithCommand) {
+          if (!(event.metaKey || event.ctrlKey)) return false
+          void submitRef.current()
+          return true
+        }
         if (event.metaKey || event.ctrlKey) {
           if (!latest.current.running || !latest.current.followUpMode) return false
           void submitRef.current(true)
@@ -277,8 +287,9 @@ export function Composer(props: ComposerProps) {
         )}
         {props.running && props.followUpMode && !nothing && (
           <span data-testid="follow-up-hint" className="ml-auto text-xs text-fg-muted">
-            ↵ {props.followUpMode === 'queue' ? 'queue' : 'steer'} · ⌘↵{' '}
-            {props.followUpMode === 'queue' ? 'steer' : 'queue'}
+            {props.sendWithCommand
+              ? `⌘↵ ${props.followUpMode === 'queue' ? 'queue' : 'steer'}`
+              : `↵ ${props.followUpMode === 'queue' ? 'queue' : 'steer'} · ⌘↵ ${props.followUpMode === 'queue' ? 'steer' : 'queue'}`}
           </span>
         )}
         {props.running ? (

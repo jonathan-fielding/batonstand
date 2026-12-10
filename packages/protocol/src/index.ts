@@ -274,6 +274,7 @@ export {
   pendingMessages,
   type QueuedMessage,
   queuePosition,
+  SEND_WITH_COMMAND_SETTING,
 } from './queue.ts'
 export {
   DiffSide,

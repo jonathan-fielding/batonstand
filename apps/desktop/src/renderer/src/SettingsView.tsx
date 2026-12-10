@@ -47,6 +47,7 @@ import {
   parseScrollback,
   REVIEW_MODEL_SETTING,
   REVIEW_PREFERENCES_SETTING,
+  SEND_WITH_COMMAND_SETTING,
   type SecretStatus,
   type SettingKeyOf,
   SKIPPED_VERSION_SETTING,
@@ -1176,6 +1177,8 @@ function ChatPage() {
   const setExpand = useSetSetting(EXPAND_TOOL_CALLS_SETTING)
   const newChatPlan = useSetting(NEW_CHAT_PLAN_SETTING).value
   const setNewChatPlan = useSetSetting(NEW_CHAT_PLAN_SETTING)
+  const sendWithCommand = useSetting(SEND_WITH_COMMAND_SETTING).value
+  const setSendWithCommand = useSetSetting(SEND_WITH_COMMAND_SETTING)
   const keepAwake = useSetting(KEEP_AWAKE_SETTING).value
   const setKeepAwake = useSetSetting(KEEP_AWAKE_SETTING)
   return (
@@ -1197,6 +1200,16 @@ function ChatPage() {
           label="Plan mode for new chats"
           checked={newChatPlan}
           onChange={(on) => setNewChatPlan.mutate(on)}
+        />
+      </Row>
+      <Row
+        title="Send messages with ⌘↵"
+        description="⌘↵ sends a message and ↵ starts a new line. Off, ↵ sends and ⇧↵ starts a new line."
+      >
+        <Switch
+          label="Send messages with ⌘↵"
+          checked={sendWithCommand}
+          onChange={(on) => setSendWithCommand.mutate(on)}
         />
       </Row>
       <Row

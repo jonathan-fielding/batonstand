@@ -12,6 +12,7 @@ import {
   leadingCommand,
   NEW_CHAT_PLAN_SETTING,
   pendingMessages,
+  SEND_WITH_COMMAND_SETTING,
   signInFailureOf,
   unwrap,
   type Workspace,
@@ -149,6 +150,7 @@ export function ChatView({
   const limitError =
     limitActions.resume.error ?? limitActions.schedule.error ?? limitActions.dismiss.error
   const followUpMode = useSetting(FOLLOW_UP_SETTING).value
+  const sendWithCommand = useSetting(SEND_WITH_COMMAND_SETTING).value
   const ready = workspace.state === 'ready'
   const archived = workspace.state === 'archived'
   // Messages sent while it's set up wait for setup (once there's a chat to queue them in).
@@ -503,6 +505,7 @@ export function ChatView({
           }
           running={running}
           followUpMode={followUpMode}
+          sendWithCommand={sendWithCommand}
           onStop={() => session && interrupt.mutate(session.id)}
           choice={choice}
           onChoiceChange={(next) => setChoice(draftKey, next)}
