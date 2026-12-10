@@ -403,9 +403,18 @@ describe('linking', () => {
   })
 
   it('finds a pull request opened from the placeholder branch, as `gh pr create` does', async () => {
-    const t = await setup([get(BRANCH_QUERY, [pull(8)]), statusAnswer([{ number: 8 }])])
-    // The branch still ends in the workspace's name, as a new one does.
-    await db.write('updateWorkspace', { id: t.workspace.id, name: 'add-widgets' })
+    const exchanges: Exchange[] = []
+    const t = await setup(exchanges)
+    // The branch is still the workspace's name, as a new one is.
+    const { name } = t.workspace
+    await db.write('updateWorkspace', { id: t.workspace.id, branch: name })
+    const head = encodeURIComponent(`acme:${name}`)
+    exchanges.push(
+      get(`/repos/acme/widgets/pulls?head=${head}&state=all&per_page=20`, [
+        pull(8, { head: name }),
+      ]),
+      statusAnswer([{ number: 8 }]),
+    )
     await t.service.refresh(t.workspace.id)
     expect(t.service.list(t.workspace.id)[0]).toMatchObject({ number: 8 })
   })
