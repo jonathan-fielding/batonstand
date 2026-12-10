@@ -1,6 +1,5 @@
 import type { Database } from '../db/index.ts'
 import { githubRepo } from '../git/repository.ts'
-import { isPlaceholderBranch } from '../sessions/naming.ts'
 import { checkoutsOf } from '../workspaces/checkouts.ts'
 import { GitHubApiError, type RateLimit } from './client.ts'
 
@@ -63,14 +62,8 @@ export function createPullRequestPoller({
       if (focused.has(workspace.id)) return [workspace.id]
       const linked = db.reads.listPullRequests(workspace.id)
       const live = linked.some((pr) => pr.state === 'open' || pr.state === null)
-      // No pull request yet, on a named branch: one may be opened from a terminal.
-      const waiting =
-        linked.length === 0 &&
-        checkouts.some(
-          (c) =>
-            !isPlaceholderBranch({ branch: c.branch, name: workspace.name }) &&
-            c.branch !== c.targetBranch,
-        )
+      // No pull request yet, on its own branch: one may be opened from a terminal.
+      const waiting = linked.length === 0 && checkouts.some((c) => c.branch !== c.targetBranch)
       return live || waiting ? [workspace.id] : []
     })
   }

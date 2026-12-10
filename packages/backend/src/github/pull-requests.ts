@@ -6,7 +6,6 @@ import type { Database } from '../db/index.ts'
 import type { pullRequests } from '../db/schema.ts'
 import { findRemote, githubRepo } from '../git/repository.ts'
 import { fileIo } from '../sessions/enrich.ts'
-import { isPlaceholderBranch } from '../sessions/naming.ts'
 import { checkoutsOf } from '../workspaces/checkouts.ts'
 import { GitHubApiError, type GitHubClient } from './client.ts'
 import { fetchStatuses } from './pr-status.ts'
@@ -306,10 +305,9 @@ export function createPullRequestService({
     // A project's workspace has a branch, and maybe a pull request, in each repository.
     for (const checkout of checkoutsOf(db, workspace)) {
       const github = await repoOf(checkout.repo.rootPath)
-      const branch = { branch: checkout.branch, name: workspace.name }
-      if (!github || isPlaceholderBranch(branch) || checkout.branch === checkout.targetBranch) {
-        continue
-      }
+      // A branch still named after the workspace counts: a pull request opened from a terminal
+      // with `gh` needn't wait for the branch to be renamed.
+      if (!github || checkout.branch === checkout.targetBranch) continue
       const owner = github.split('/')[0]
       const head = encodeURIComponent(`${owner}:${checkout.branch}`)
       const { data: pulls } = await api.rest(
