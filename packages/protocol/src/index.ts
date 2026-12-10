@@ -242,6 +242,7 @@ export {
   NEW_CHAT_AGENT_SETTING,
   NEW_CHAT_EFFORT_SETTING,
   NEW_CHAT_MODEL_SETTING,
+  NEW_CHAT_PLAN_SETTING,
   newChatChoice,
   shownCopilotModels,
 } from './models.ts'
