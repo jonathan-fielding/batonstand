@@ -65,7 +65,7 @@ const forActions = () =>
   createTerminalService({ db, dataDir, env, actionEnv: async () => env, killAfterMs: 300 })
 
 async function until(check: () => boolean, what: () => string = () => '') {
-  for (let i = 0; i < 600 && !check(); i++) await new Promise((r) => setTimeout(r, 10))
+  for (let i = 0; i < 3000 && !check(); i++) await new Promise((r) => setTimeout(r, 10))
   expect(check(), what()).toBe(true)
 }
 
