@@ -42,7 +42,10 @@ const installed = (name: string) =>
   page.getByRole('region', { name: 'Installed' }).locator(`[data-plugin="${name}"]`)
 const openSettingsPage = async (name: string) => {
   await app.clickMenuItem('open-settings')
-  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name }).click()
+  await page
+    .getByRole('navigation', { name: 'Settings' })
+    .getByRole('button', { name, exact: true })
+    .click()
 }
 const beacon = () => page.getByRole('button', { name: 'Beacon', exact: true })
 const safeNote = () => page.getByText('Safe mode: extensions and installed themes are off')

@@ -140,7 +140,10 @@ const dialog = () => page.getByRole('dialog')
 const installed = (name: string) =>
   page.getByRole('region', { name: 'Installed' }).locator(`[data-plugin="${name}"]`)
 const openSettingsPage = (name: string) =>
-  page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name }).click()
+  page
+    .getByRole('navigation', { name: 'Settings' })
+    .getByRole('button', { name, exact: true })
+    .click()
 const sidebar = (title: string) => page.getByRole('button', { name: title, exact: true })
 const frame = () => page.frameLocator('[data-testid="extension-frame"]')
 const toast = (text: string) => page.getByTestId('toast').filter({ hasText: text })

@@ -61,7 +61,10 @@ const lockfile = () =>
   JSON.parse(readFileSync(join(app.userData, 'plugins/plugins.lock.json'), 'utf8'))
 const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
 const openSettingsPage = async (name: string) => {
-  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name }).click()
+  await page
+    .getByRole('navigation', { name: 'Settings' })
+    .getByRole('button', { name, exact: true })
+    .click()
 }
 
 describe('plugins from npm, end to end in the packaged app', () => {

@@ -109,7 +109,10 @@ const shot = (name: string) =>
     : undefined
 const settingsPage = async (name: string) => {
   await app.clickMenuItem('open-settings')
-  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name }).click()
+  await page
+    .getByRole('navigation', { name: 'Settings' })
+    .getByRole('button', { name, exact: true })
+    .click()
 }
 const needsToken = () => page.getByRole('dialog', { name: 'GitHub Projects needs a token' })
 const board = () => page.getByTestId('extension-board')
