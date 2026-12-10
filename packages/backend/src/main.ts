@@ -329,6 +329,8 @@ controlTools = createControlTools({
   toolApprovals: agentOptions.toolApprovals,
 })
 connected.start()
+// Copilot's models are asked for now, so the pickers have them when first opened.
+sessions.warmCopilotModels()
 attention = createAttention({ db, host: backend.host, changes })
 createKeepAwake({ db, host: backend.host, changes })
 console.log('[backend] ready')

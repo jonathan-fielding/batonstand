@@ -86,7 +86,21 @@ export function chatChoice(
 export interface CopilotModels {
   models: ModelOption[]
   problem: string | null
+  /** Where the Copilot CLI was found, or null when it wasn't. */
+  executable: string | null
 }
+
+/**
+ * Settings → GitHub Copilot: the ids of Copilot models the user has turned off for the model
+ * pickers. A list of what's off, so a model the account gains later shows without a visit.
+ */
+export const COPILOT_HIDDEN_MODELS_SETTING = 'copilot.hiddenModels'
+
+/** `models` without the ones in `hidden`. */
+export const shownCopilotModels = (
+  models: readonly ModelOption[],
+  hidden: readonly string[],
+): ModelOption[] => models.filter((model) => !hidden.includes(model.id))
 
 /** A model's name for people: its label, or its id when it isn't one of ours. */
 export const claudeModelLabel = (id: string): string =>

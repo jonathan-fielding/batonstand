@@ -1,6 +1,7 @@
 import {
   type AgentType,
   type ChatChoice,
+  COPILOT_HIDDEN_MODELS_SETTING,
   type CopilotModels,
   NEW_CHAT_AGENT_SETTING,
   NEW_CHAT_EFFORT_SETTING,
@@ -10,6 +11,7 @@ import {
   readSetting,
   type SettingKey,
   type SettingType,
+  shownCopilotModels,
   unwrap,
 } from '@batonstand/protocol'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -52,30 +54,56 @@ export function useNewChatAgent(): AgentType {
 }
 
 /**
- * The model and effort new chats start with (Settings → Chat). The model setting names a
- * Claude model, so another agent's chats start with its own default.
+ * The model and effort new chats start with (Settings → Chat). The model setting is for the
+ * agent new chats start with, so another agent's chats start with its own default.
  */
 export function useNewChatChoice(agent: AgentType = 'claude'): ChatChoice {
   const model = useSetting(NEW_CHAT_MODEL_SETTING).value
   const effort = useSetting(NEW_CHAT_EFFORT_SETTING).value
-  return newChatChoice(agent === 'claude' ? model : undefined, effort)
+  const startsWith = useNewChatAgent()
+  return newChatChoice(agent === startsWith ? model : undefined, effort)
 }
 
 const COPILOT_MODELS_KEY = ['copilot.models'] as const
-const NO_COPILOT_MODELS: CopilotModels = { models: [], problem: null }
+const copilotModelsQuery = {
+  queryKey: COPILOT_MODELS_KEY,
+  queryFn: async () => unwrap(await window.api.invoke('copilot.models', {})),
+  // The backend keeps it for an hour; asking it again is cheap.
+  staleTime: 10 * 60_000,
+}
+const NO_COPILOT_MODELS: CopilotModels = { models: [], problem: null, executable: null }
+
+/** Asks for Copilot's models at start, so every picker has them the first time it opens. */
+export function usePrefetchCopilotModels() {
+  const queryClient = useQueryClient()
+  useEffect(() => {
+    void queryClient.prefetchQuery(copilotModelsQuery)
+  }, [queryClient])
+}
 
 /**
- * The models the user's Copilot account offers, once `enabled` (a chat or a setting is for
- * Copilot): asking starts Copilot, so nothing asks before that.
+ * What Copilot says about itself, once `enabled` (a chat or a setting is for Copilot): asking
+ * starts Copilot, so nothing asks before that. `refresh` asks again, past what was kept.
  */
-export function useCopilotModels(enabled: boolean): CopilotModels {
-  const asked = useQuery({
-    queryKey: COPILOT_MODELS_KEY,
-    queryFn: async () => unwrap(await window.api.invoke('copilot.models', {})),
-    staleTime: 5 * 60_000,
-    enabled,
+export function useCopilotStatus(enabled: boolean) {
+  const queryClient = useQueryClient()
+  const asked = useQuery({ ...copilotModelsQuery, enabled })
+  const refresh = useMutation<CopilotModels, ProtocolError>({
+    mutationFn: async () => unwrap(await window.api.invoke('copilot.models', { refresh: true })),
+    onSuccess: (status) => queryClient.setQueryData(COPILOT_MODELS_KEY, status),
   })
-  return asked.data ?? NO_COPILOT_MODELS
+  return {
+    status: asked.data ?? NO_COPILOT_MODELS,
+    asking: asked.isFetching || refresh.isPending,
+    refresh: () => refresh.mutate(),
+  }
+}
+
+/** The models the user's Copilot account offers, less those turned off in Settings → GitHub Copilot. */
+export function useCopilotModels(enabled: boolean): CopilotModels {
+  const { status } = useCopilotStatus(enabled)
+  const hidden = useSetting(COPILOT_HIDDEN_MODELS_SETTING).value
+  return { ...status, models: shownCopilotModels(status.models, hidden) }
 }
 
 const DEFAULT_MODEL_KEY = ['claude.defaultModel'] as const

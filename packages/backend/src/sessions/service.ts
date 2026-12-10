@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { extname, resolve } from 'node:path'
 import {
   type AgentRunner,
+  type AgentType,
   type ApprovalRequest,
   type ApprovalResponse,
   abandonedResponse,
@@ -301,7 +302,12 @@ export function createSessionService({
   let probing: Promise<void> | undefined
   /** What Copilot offered, kept for a while: asking starts a process. */
   let copilotAsked: { at: number; models: CopilotModels } | undefined
-  const COPILOT_MODELS_TTL_MS = 10 * 60_000
+  /** The same question asked by several at once is one process. */
+  let copilotAsking: Promise<CopilotModels> | undefined
+  /** When Copilot was last asked in the background, so a problem isn't asked about again at once. */
+  let copilotWarmedAt = 0
+  const COPILOT_MODELS_TTL_MS = 60 * 60_000
+  const COPILOT_WARM_RETRY_MS = 60_000
 
   /** The agent new chats start with (Settings → Chat). */
   function newChatAgent() {
@@ -935,7 +941,12 @@ export function createSessionService({
 
     async create(
       workspaceId: string,
-      { id, title, model }: { id?: string; title?: string; model?: string } = {},
+      {
+        id,
+        title,
+        model,
+        agent,
+      }: { id?: string; title?: string; model?: string; agent?: AgentType } = {},
     ): Promise<Session> {
       if (!db.reads.getWorkspace(workspaceId)) {
         throw new ProtocolError('not_found', 'That workspace no longer exists.')
@@ -943,13 +954,28 @@ export function createSessionService({
       requireUnarchived(workspaceId)
       const made = await db.write('createSession', {
         workspaceId,
-        agentType: newChatAgent(),
+        agentType: agent ?? newChatAgent(),
         ...(id && { id }),
         ...(title && { title }),
         ...(model && { model }),
       })
       usage?.chatStarted(chatRef(made), made.model)
       return toSession(made)
+    },
+
+    /** Gives a chat nothing has been said in the other agent; a chat keeps its agent after. */
+    async setAgent(sessionId: string, agent: AgentType): Promise<Session> {
+      const session = db.reads.getSession(sessionId)
+      if (!session) throw new ProtocolError('not_found', 'That chat no longer exists.')
+      if (session.agentType === agent) return toSession(session)
+      if (
+        runners.has(sessionId) ||
+        log.read(sessionId, { types: ['userMessage'] }).some((e) => e.type === 'userMessage')
+      ) {
+        throw new ProtocolError('invalid_input', 'A chat keeps the agent it started with.')
+      }
+      const updated = await db.write('updateSession', { id: sessionId, agentType: agent })
+      return toSession(updated ?? session)
     },
 
     /**
@@ -960,9 +986,12 @@ export function createSessionService({
       const events = log.read(sessionId, { types: ['userMessage'] })
       if (events.some((e) => e.type === 'userMessage')) return {}
       const session = db.reads.getSession(sessionId)
-      // The model setting names a Claude model: another agent starts with its own default.
+      // The model setting belongs to the agent new chats start with: another agent's chat
+      // starts with its own default.
       const forNew = newChatChoice(
-        session?.agentType === 'copilot' ? undefined : db.reads.getSetting(NEW_CHAT_MODEL_SETTING),
+        session?.agentType === newChatAgent()
+          ? db.reads.getSetting(NEW_CHAT_MODEL_SETTING)
+          : undefined,
         db.reads.getSetting(NEW_CHAT_EFFORT_SETTING),
       )
       return chatChoice(events, session?.model, forNew)
@@ -1777,21 +1806,51 @@ export function createSessionService({
     },
 
     /**
-     * The models the user's Copilot account offers. Asked the first time and then every ten
-     * minutes; a failure is reported, not kept, so fixing it (signing in) shows at once.
+     * The models the user's Copilot account offers. Asked once at start and kept for an hour
+     * (`warmCopilotModels` keeps it fresh); `refresh` asks again. A problem is reported, not
+     * kept, so fixing it (signing in) shows at once.
      */
-    async copilotModels(): Promise<CopilotModels> {
-      if (copilotAsked && Date.now() - copilotAsked.at < COPILOT_MODELS_TTL_MS) {
-        return copilotAsked.models
+    copilotModels(refresh = false): Promise<CopilotModels> {
+      if (!refresh && copilotAsked && Date.now() - copilotAsked.at < COPILOT_MODELS_TTL_MS) {
+        return Promise.resolve(copilotAsked.models)
       }
-      if (!probeCopilotModels) return { models: [], problem: 'GitHub Copilot isn’t available.' }
-      try {
-        const models = await probeCopilotModels()
-        copilotAsked = { at: Date.now(), models }
-        return models
-      } catch (error) {
-        return { models: [], problem: error instanceof Error ? error.message : String(error) }
+      if (!probeCopilotModels) {
+        return Promise.resolve({
+          models: [],
+          problem: 'GitHub Copilot isn’t available.',
+          executable: null,
+        })
       }
+      const probe = probeCopilotModels
+      copilotAsking ??= (async (): Promise<CopilotModels> => {
+        try {
+          const models = await probe()
+          if (!models.problem) copilotAsked = { at: Date.now(), models }
+          return models
+        } catch (error) {
+          return {
+            models: [],
+            problem: error instanceof Error ? error.message : String(error),
+            executable: null,
+          }
+        }
+      })().finally(() => {
+        copilotAsking = undefined
+      })
+      return copilotAsking
+    },
+
+    /**
+     * Has Copilot's models ready before anyone asks: at start, and when a workspace is made if
+     * what's kept is over an hour old. Quiet when it can't (Copilot missing or signed out), and
+     * not tried again for a minute.
+     */
+    warmCopilotModels(): void {
+      const now = Date.now()
+      if (copilotAsked && now - copilotAsked.at < COPILOT_MODELS_TTL_MS) return
+      if (copilotAsking || now - copilotWarmedAt < COPILOT_WARM_RETRY_MS) return
+      copilotWarmedAt = now
+      void this.copilotModels(true)
     },
 
     /** The `/` commands of a workspace's chats, or of those a repository's new one would have. */

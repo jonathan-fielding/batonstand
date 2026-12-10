@@ -11,6 +11,7 @@ export type Selection =
       kind: 'settings'
       id:
         | 'claude-code'
+        | 'copilot'
         | 'chat'
         | 'notifications'
         | 'appearance'

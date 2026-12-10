@@ -22,7 +22,7 @@ import {
   WorkspaceSource,
 } from './github.ts'
 import { McpSignIn, mcpCommands } from './mcp.ts'
-import { EFFORT_LEVELS } from './models.ts'
+import { AGENT_TYPES, EFFORT_LEVELS } from './models.ts'
 import { Notice } from './notices.ts'
 import { openInCommands } from './open-in.ts'
 import { pluginCommands } from './plugins.ts'
@@ -272,13 +272,15 @@ export const commands = {
   /**
    * The models the user's GitHub Copilot account offers. Never fails: when Copilot isn't
    * installed or signed in there are none, and `problem` says why. The first call starts
-   * Copilot, which takes a few seconds.
+   * Copilot, which takes a few seconds. `refresh` asks again rather than using what was
+   * kept; `executable` is where the Copilot CLI was found, null when it wasn't.
    */
   'copilot.models': defineCommand({
-    input: z.object({}),
+    input: z.object({ refresh: z.boolean().optional() }),
     output: z.object({
       models: z.array(z.object({ id: z.string(), label: z.string() })),
       problem: z.string().nullable(),
+      executable: z.string().nullable(),
     }),
   }),
   /** Repositories in sidebar order. */
@@ -380,6 +382,8 @@ export const commands = {
       targetBranch: z.string().min(1).max(255).optional(),
       /** Start from a branch, a pull request (whose base it then targets) or an issue. */
       from: WorkspaceSource.optional(),
+      /** The agent of the first chat (with `initialMessage`); Settings → Chat's when left out. */
+      agent: z.enum(AGENT_TYPES).optional(),
       /**
        * The first message (the New workspace dialog): queued in a new chat and sent once the
        * workspace is set up.
@@ -532,7 +536,15 @@ export const commands = {
    * chats (Claude Code unless changed).
    */
   'sessions.create': defineCommand({
-    input: z.object({ workspaceId: z.string() }),
+    input: z.object({ workspaceId: z.string(), agent: z.enum(AGENT_TYPES).optional() }),
+    output: z.object({ session: Session }),
+  }),
+  /**
+   * Changes the agent of a chat nothing has been said in (picking the other agent's model in
+   * the composer). A chat keeps its agent once it has a message.
+   */
+  'sessions.setAgent': defineCommand({
+    input: z.object({ sessionId: z.string(), agent: z.enum(AGENT_TYPES) }),
     output: z.object({ session: Session }),
   }),
   /**
@@ -558,6 +570,21 @@ export const commands = {
    */
   'sessions.fork': defineCommand({
     input: z.object({ sessionId: z.string(), turnId: z.string().optional() }),
+    output: z.object({ session: Session, file: FileAttachment }),
+  }),
+  /**
+   * Moves a chat's conversation to a new chat with `agent` (and `model`): as a `summary`, a
+   * handoff document the chat's own agent writes first (it runs a turn in the chat, which takes
+   * a while), or as the whole `transcript`. Either is saved as a file for the new chat's first
+   * message to carry. Fails while the chat is working.
+   */
+  'sessions.handOff': defineCommand({
+    input: z.object({
+      sessionId: z.string(),
+      agent: z.enum(AGENT_TYPES),
+      kind: z.enum(['summary', 'transcript']),
+      model: z.string().max(100).optional(),
+    }),
     output: z.object({ session: Session, file: FileAttachment }),
   }),
   /**

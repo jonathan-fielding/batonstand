@@ -1,4 +1,5 @@
 import {
+  type AgentType,
   type FileAttachment,
   leadingCommand,
   type ProtocolError,
@@ -100,9 +101,11 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
 
   const defaultModel = useDefaultModel()
   const slashCommands = useSlashCommands()
-  const agent = useNewChatAgent()
+  const [pickedAgent, setPickedAgent] = useState<AgentType>()
+  const settingAgent = useNewChatAgent()
+  const agent = pickedAgent ?? settingAgent
   const forNew = useNewChatChoice(agent)
-  const copilotModels = useCopilotModels(agent === 'copilot').models
+  const copilotModels = useCopilotModels(true).models
   const picked = useComposerState((state) => state.choices[DRAFT_KEY])
   const choice: ModelChoice = picked ?? forNew
   const { setDraft, setChoice, clearChoice, removeFiles } = useComposerState.getState()
@@ -130,6 +133,7 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
         await window.api.invoke('workspaces.create', {
           repoId,
           targetBranch,
+          agent,
           ...(from && { from: from.source }),
           ...(sending && {
             initialMessage: {
@@ -257,6 +261,10 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
         defaultModel={agent === 'claude' ? defaultModel : undefined}
         agent={agent}
         copilotModels={copilotModels}
+        onAgentChange={(next, chosen) => {
+          setPickedAgent(next)
+          setChoice(DRAFT_KEY, chosen)
+        }}
         submitLabel="Create workspace"
         tall
         autoFocus
@@ -300,6 +308,7 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
             // The new chat carries on with what was chosen here; the next one starts afresh.
             setChoice(sessionId ?? composerKey(workspace.id, undefined), choice)
             clearChoice(DRAFT_KEY)
+            setPickedAgent(undefined)
             if (targetBranch) memory.remember(repoId, targetBranch)
             setDraft(DRAFT_KEY, '')
             setFrom(undefined)

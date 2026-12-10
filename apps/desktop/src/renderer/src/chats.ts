@@ -1,4 +1,11 @@
-import { type ProtocolError, type Session, unwrap, type Workspace } from '@batonstand/protocol'
+import {
+  type AgentType,
+  type ProtocolError,
+  type Session,
+  unwrap,
+  type Workspace,
+} from '@batonstand/protocol'
+import type { ModelChoice } from '@batonstand/ui/composer'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
@@ -68,13 +75,49 @@ export function useChatActions(workspaceId: string) {
     select(sessionId)
   }
 
+  /** Moves this chat's conversation to a new chat with the other agent, as a summary or in full. */
+  const handOff = useMutation<
+    void,
+    ProtocolError,
+    {
+      sessionId: string
+      agent: AgentType
+      kind: 'summary' | 'transcript'
+      choice: ModelChoice
+    }
+  >({
+    mutationFn: async ({ sessionId, agent, kind, choice }) => {
+      const { session, file } = unwrap(
+        await window.api.invoke('sessions.handOff', {
+          sessionId,
+          agent,
+          kind,
+          model: choice.model,
+        }),
+      )
+      const composer = useComposerState.getState()
+      const { drafts, files, reviews } = composer
+      const draft = drafts[sessionId]
+      if (draft) {
+        composer.setDraft(session.id, draft)
+        composer.setDraft(sessionId, '')
+      }
+      composer.setChoice(session.id, choice)
+      for (const attached of files[sessionId] ?? []) composer.addFile(session.id, attached)
+      composer.attachReviews(session.id, reviews[sessionId] ?? [])
+      composer.addFile(session.id, file)
+      await arrive(session.id)
+    },
+  })
+
   return {
     error: run.error,
+    handOff,
     select,
-    newChat: () =>
+    newChat: (options?: { agent: AgentType; choice: ModelChoice; draftFrom: string }) =>
       run.mutate(async () => {
-        const create = async () =>
-          unwrap(await window.api.invoke('sessions.create', { workspaceId })).session
+        const create = async (agent?: AgentType) =>
+          unwrap(await window.api.invoke('sessions.create', { workspaceId, agent })).session
         // With no chat yet, the "Chat" tab already shows as one: it becomes a chat, keeping
         // what's in its message box, and the new chat opens beside it.
         if (open.length === 0) {
@@ -84,7 +127,18 @@ export function useChatActions(workspaceId: string) {
           if (drafts[from]) setDraft(first.id, drafts[from])
           promote(from, first.id)
         }
-        await arrive((await create()).id)
+        const made = await create(options?.agent)
+        if (options) {
+          // The message being typed moves to the new chat, with the model that was picked.
+          const { drafts, setDraft, setChoice } = useComposerState.getState()
+          const text = drafts[options.draftFrom]
+          if (text) {
+            setDraft(made.id, text)
+            setDraft(options.draftFrom, '')
+          }
+          setChoice(made.id, options.choice)
+        }
+        await arrive(made.id)
       }),
     close: (sessionId: string) =>
       run.mutate(async () => {

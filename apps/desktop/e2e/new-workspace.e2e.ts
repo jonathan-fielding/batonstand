@@ -210,7 +210,7 @@ describe('the New workspace dialog, end to end in the packaged app', () => {
       await app.clickMenuItem('open-settings')
       const settings = page.getByRole('navigation', { name: 'Settings' })
       await settings.getByRole('button', { name: 'Chat', exact: true }).click({ timeout: 5_000 })
-      await page.getByLabel('Model for new chats').selectOption('claude-sonnet-5-5')
+      await page.getByLabel('Model for new chats').selectOption('claude:claude-sonnet-5-5')
     })
     const picker = () => dialog().getByRole('button', { name: 'Model and effort' }).textContent()
     await step('the dialog starts with it, not with what was picked before', async () => {

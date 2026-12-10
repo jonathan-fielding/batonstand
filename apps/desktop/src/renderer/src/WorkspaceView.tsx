@@ -331,7 +331,7 @@ export function WorkspaceView({ workspace, repos }: { workspace: Workspace; repo
             chats={chats.open}
             selected={tab === 'chat' ? (chats.active?.id ?? 'none') : undefined}
             onSelect={(sessionId) => (sessionId ? actions.select(sessionId) : setTab('chat'))}
-            {...(!archived && { onClose: closeChat, onNew: actions.newChat })}
+            {...(!archived && { onClose: closeChat, onNew: () => actions.newChat() })}
           />
           {logTabs.map((name) => (
             <button
@@ -435,7 +435,8 @@ export function WorkspaceView({ workspace, repos }: { workspace: Workspace; repo
             workspace={workspace}
             hasSetup={hasSetup}
             onFork={actions.fork}
-            onNewChat={actions.newChat}
+            handOff={actions.handOff}
+            onNewChat={(options) => actions.newChat(options)}
           />
         </WorkspaceImages>
       ) : tab === 'diff' && file !== undefined ? (

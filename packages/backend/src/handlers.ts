@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 import {
+  AGENT_LABELS,
   type AgentAction,
   ANTHROPIC_API_KEY_SECRET,
   BRANCH_PREFIX_SETTING,
@@ -9,6 +10,7 @@ import {
   DISABLE_EXTENSIONS_SETTING,
   derivedStatus,
   describeZodError,
+  isAgentType,
   KEEP_AWAKE_SETTING,
   MAX_ATTACHMENT_DATA_BYTES,
   mergeMethodSetting,
@@ -19,6 +21,7 @@ import {
   type SettingKeyOf,
   type SidebarGroup,
   type SidebarSection,
+  type StoredSessionEvent,
   settingDefinition,
   type Workspace,
 } from '@batonstand/protocol'
@@ -80,7 +83,7 @@ import type { CommandHandlers, StreamHandlers } from './rpc-server.ts'
 import type { Secrets } from './secrets.ts'
 import { createSessionLog } from './sessions/log.ts'
 import type { SessionService } from './sessions/service.ts'
-import { chatTranscript } from './sessions/transcript.ts'
+import { chatTranscript, HANDOFF_PROMPT, lastReply } from './sessions/transcript.ts'
 import type { SpotlightService } from './spotlight/service.ts'
 import type { TerminalService } from './terminals/service.ts'
 import { createThemeService } from './themes/service.ts'
@@ -573,10 +576,11 @@ export function createCommandHandlers({
       return {}
     },
     'claude.defaultModel': async () => ({ model: (await sessions?.defaultModel()) ?? null }),
-    'copilot.models': async () =>
-      (await sessions?.copilotModels()) ?? {
+    'copilot.models': async ({ refresh }) =>
+      (await sessions?.copilotModels(refresh)) ?? {
         models: [],
         problem: 'GitHub Copilot isn’t available.',
+        executable: null,
       },
     'secrets.status': async ({ key }) => ({ status: await secrets.status(key) }),
     'github.signIn': () => requireGitHub(github).signIn(),
@@ -872,9 +876,11 @@ export function createCommandHandlers({
       await db.write('deleteGroup', { id })
       return {}
     },
-    'workspaces.create': async ({ initialMessage, from, ...input }) => {
+    'workspaces.create': async ({ initialMessage, from, agent, ...input }) => {
       if (!paths) throw new ProtocolError('internal', 'No workspaces folder is configured.')
       remover.requireStaying(input.repoId)
+      // A new workspace is about to be used: bring Copilot's models up to date if they're old.
+      sessions?.warmCopilotModels()
       const service = initialMessage ? requireSessions(sessions) : undefined
       const { files: filePaths = [], ...message } = initialMessage ?? { message: '' }
       // Checked before anything is created.
@@ -927,7 +933,7 @@ export function createCommandHandlers({
       // The first message waits in a new chat until setup has finished.
       let sessionId: string | undefined
       if (service && initialMessage) {
-        sessionId = (await service.create(workspace.id)).id
+        sessionId = (await service.create(workspace.id, { agent })).id
         await service.queue(sessionId, {
           ...message,
           ...(files.length > 0 && { attachments: files }),
@@ -999,8 +1005,11 @@ export function createCommandHandlers({
     'sessions.list': ({ workspaceId }) => ({
       sessions: requireSessions(sessions).list(workspaceId),
     }),
-    'sessions.create': async ({ workspaceId }) => ({
-      session: await requireSessions(sessions).create(workspaceId),
+    'sessions.create': async ({ workspaceId, agent }) => ({
+      session: await requireSessions(sessions).create(workspaceId, { agent }),
+    }),
+    'sessions.setAgent': async ({ sessionId, agent }) => ({
+      session: await requireSessions(sessions).setAgent(sessionId, agent),
     }),
     'sessions.send': async ({ sessionId, files, reviewThreadIds, ...message }) => {
       const service = requireSessions(sessions)
@@ -1360,6 +1369,77 @@ export function createCommandHandlers({
       const session = await service.create(source.workspaceId, {
         title: `Fork of ${title}`.slice(0, 200),
         model: source.model ?? undefined,
+      })
+      return { session, file }
+    },
+    'sessions.handOff': async ({ sessionId, agent, kind, model }) => {
+      const service = requireSessions(sessions)
+      const source = db.reads.getSession(sessionId)
+      if (!source) throw new ProtocolError('not_found', 'That session no longer exists.')
+      const log = createSessionLog(db)
+      const said = (events: readonly StoredSessionEvent[]) =>
+        events.some((e) => e.type === 'userMessage' && e.state === 'sent' && !e.revertedAt)
+      if (!said(log.read(sessionId))) {
+        throw new ProtocolError('invalid_input', 'There’s nothing in this chat to hand over yet.')
+      }
+      if (source.status === 'running' || source.status === 'waiting_for_user') {
+        throw new ProtocolError('invalid_input', 'Wait for this chat to finish its turn first.')
+      }
+      const title = source.title ?? 'a chat'
+      let name: string
+      let text: string
+      if (kind === 'summary') {
+        // The chat's own agent writes it, in a turn of the chat itself.
+        const asked = await service.send(sessionId, { message: HANDOFF_PROMPT, mode: 'queue' })
+        const turnId = asked.turnId
+        if (asked.state !== 'sent' || !turnId) {
+          throw new ProtocolError('invalid_input', 'This chat couldn’t be asked just now.')
+        }
+        const deadline = Date.now() + 10 * 60_000
+        let turn = log.turns(sessionId).find((t) => t.turnId === turnId)
+        while (turn?.outcome === 'running' || !turn) {
+          if (Date.now() > deadline) {
+            throw new ProtocolError('internal', 'Writing the handoff took too long.')
+          }
+          await new Promise((resolve) => setTimeout(resolve, 400))
+          turn = log.turns(sessionId).find((t) => t.turnId === turnId)
+        }
+        const end = turn.endIndex
+        const events = log
+          .read(sessionId)
+          .filter(
+            (e) => e.sessionIndex >= turn.startIndex && (end === null || e.sessionIndex <= end),
+          )
+        const reply = lastReply(events)
+        if (turn.outcome === 'failed' || !reply) {
+          throw new ProtocolError('internal', 'The agent didn’t write a handoff. Try again.')
+        }
+        name = `Handoff from ${title.slice(0, 80)}.md`
+        text = `# Handoff from ${title}\n\n${reply}\n`
+      } else {
+        const events = log.read(sessionId).filter((e) => !e.revertedAt)
+        name = `Transcript of ${title.slice(0, 80)}.md`
+        text = chatTranscript(
+          title,
+          events,
+          AGENT_LABELS[isAgentType(source.agentType) ? source.agentType : 'claude'],
+        )
+      }
+      let document = Buffer.from(text)
+      // A very long chat keeps its latest part.
+      if (document.length > MAX_ATTACHMENT_DATA_BYTES) {
+        document = document.subarray(document.length - MAX_ATTACHMENT_DATA_BYTES)
+      }
+      // Saved first: a chat that couldn't take its document isn't left behind.
+      const file = await attachments.add({
+        workspaceId: source.workspaceId,
+        name,
+        data: document.toString('base64'),
+      })
+      const session = await service.create(source.workspaceId, {
+        title: `${kind === 'summary' ? 'Handoff' : 'Continuing'}: ${title}`.slice(0, 200),
+        agent,
+        ...(model && { model }),
       })
       return { session, file }
     },
