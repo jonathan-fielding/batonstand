@@ -317,7 +317,7 @@ describe('the GitHub Projects extension', () => {
       id: 'PVTI_1',
       columnId: 'todo',
       title: 'Fix the sign-in form',
-      subtitle: 'acme/atlas#1',
+      subtitle: '#1 · acme/atlas',
       badges: ['Issue', 'bug'],
       assignee: 'Sam Lee',
       url: 'https://github.com/acme/atlas/issues/1',
