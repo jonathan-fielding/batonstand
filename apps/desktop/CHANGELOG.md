@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.3
+
+### Patch Changes
+
+- [#146](https://github.com/jonathan-fielding/batonstand/pull/146) [`ad928b4`](https://github.com/jonathan-fielding/batonstand/commit/ad928b4adadc5313c34f8c3f978e9eba7fc02431) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Jumping to a review comment no longer scrolls the whole app out of view.
+
 ## 0.17.2
 
 ### Patch Changes
