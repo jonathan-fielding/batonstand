@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.2
+
+### Patch Changes
+
+- [#144](https://github.com/jonathan-fielding/batonstand/pull/144) [`33bf6c8`](https://github.com/jonathan-fielding/batonstand/commit/33bf6c84f6707da575428c342406081af70d6512) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - In plan mode, "Allow for this session" on a command now sticks: the same command isn't asked about again for the rest of the session.
+
 ## 0.17.1
 
 ### Patch Changes
