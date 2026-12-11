@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.1
+
+### Patch Changes
+
+- [#142](https://github.com/jonathan-fielding/batonstand/pull/142) [`c5b7f08`](https://github.com/jonathan-fielding/batonstand/commit/c5b7f08113bc0e1d44c3280c4f338b1005218a25) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Ask less in plan mode: more read-only shell commands (`find`, `rg`, `jq`, `gh pr view`, `pnpm why`, more git reads) run without asking, quoted text such as `grep -E "a(b|c)"` no longer trips the check, and commands your own Claude Code `Bash(...)` allow rules cover are let through.
+
 ## 0.17.0
 
 ### Minor Changes
