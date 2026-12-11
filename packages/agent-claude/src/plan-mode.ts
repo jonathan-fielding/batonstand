@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk'
@@ -55,35 +56,174 @@ const READ_ONLY_COMMANDS = new Set([
   'wc',
   'pwd',
   'grep',
+  'rg',
   'stat',
   'echo',
   'true',
   'which',
+  'sort',
+  'uniq',
+  'cut',
+  'tr',
+  'jq',
+  'tree',
+  'file',
+  'du',
+  'df',
+  'diff',
+  'date',
+  'basename',
+  'dirname',
+  'realpath',
+  'cd',
 ])
-const READ_ONLY_GIT = new Set(['status', 'log', 'diff', 'show', 'ls-files', 'blame', 'rev-parse'])
+const READ_ONLY_GIT = new Set([
+  'status',
+  'log',
+  'diff',
+  'show',
+  'ls-files',
+  'blame',
+  'rev-parse',
+  'ls-tree',
+  'merge-base',
+  'describe',
+  'cat-file',
+  'shortlog',
+  'show-ref',
+])
+/** `gh` subcommands that only read: `gh pr view`, `gh issue list`. */
+const READ_ONLY_GH: Record<string, ReadonlySet<string>> = {
+  pr: new Set(['view', 'list', 'diff', 'status', 'checks']),
+  issue: new Set(['view', 'list', 'status']),
+  run: new Set(['view', 'list']),
+  repo: new Set(['view']),
+  release: new Set(['view', 'list']),
+}
+const READ_ONLY_PACKAGE_MANAGERS = new Set(['npm', 'pnpm', 'yarn'])
+const READ_ONLY_PACKAGE_COMMANDS = new Set(['ls', 'list', 'why', 'view'])
 
 /** Redirections that write nowhere: `2>/dev/null`, `>/dev/null`, `2>&1`. */
 const HARMLESS_REDIRECT = /(?<=\s)(?:2>&1|[12&]?>\s*\/dev\/null)(?=\s|;|\||&|$)/g
 
 /**
+ * Splits a command at `&&`, `||`, `;` and `|` outside quotes. Gives `undefined` when anything
+ * else could run code or write: redirection, background jobs, brackets, backticks or `$(` outside
+ * single quotes, or an unclosed quote. Inside quotes, brackets and operators are plain text.
+ */
+function splitCommand(command: string): string[] | undefined {
+  const parts: string[] = []
+  let current = ''
+  let quote: '"' | "'" | undefined
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i] as string
+    if (quote === "'") {
+      if (ch === "'") quote = undefined
+      current += ch
+      continue
+    }
+    if (ch === '\\') {
+      if (i + 1 >= command.length) return undefined
+      current += ch + command[++i]
+      continue
+    }
+    if (quote === '"') {
+      if (ch === '`' || (ch === '$' && command[i + 1] === '(')) return undefined
+      if (ch === '"') quote = undefined
+      current += ch
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch
+      current += ch
+    } else if (/[<>`()\n\r]/.test(ch)) {
+      return undefined
+    } else if (ch === ';' || ch === '|') {
+      if (ch === '|' && command[i + 1] === '|') i++
+      parts.push(current)
+      current = ''
+    } else if (ch === '&') {
+      if (command[i + 1] !== '&') return undefined
+      i++
+      parts.push(current)
+      current = ''
+    } else {
+      current += ch
+    }
+  }
+  if (quote) return undefined
+  parts.push(current)
+  return parts
+}
+
+function onlyReads(part: string): boolean {
+  const [name, ...args] = part.trim().split(/\s+/)
+  const plain = (arg: string | undefined) => (arg ?? '').replace(/["'\\]/g, '')
+  if (name === 'git') {
+    const writes = (arg: string) => /^(--output|--ext-diff)/.test(plain(arg))
+    return READ_ONLY_GIT.has(plain(args[0])) && !args.some(writes)
+  }
+  if (name === 'gh') return READ_ONLY_GH[plain(args[0])]?.has(plain(args[1])) === true
+  if (name && READ_ONLY_PACKAGE_MANAGERS.has(name)) {
+    return READ_ONLY_PACKAGE_COMMANDS.has(plain(args[0]))
+  }
+  if (name === 'find') {
+    return !args.some((arg) => /^-(exec|execdir|ok|okdir|delete|fprint\w*|fls)$/.test(plain(arg)))
+  }
+  if (name === 'sed')
+    return args.length > 0 && args[0] === '-n' && !args.some((a) => /^-\w*i/.test(a))
+  return READ_ONLY_COMMANDS.has(name ?? '')
+}
+
+/** A Claude Code allow rule such as `Bash(npm test)` or `Bash(git fetch:*)`, as a matcher. */
+function ruleMatcher(rule: string): RegExp | undefined {
+  const inner = /^Bash\((.+)\)$/.exec(rule.trim())?.[1]
+  if (!inner || /^[\s:*]*$/.test(inner)) return undefined
+  const trailing = /(?::\*| \*)$/.test(inner)
+  const body = trailing ? inner.replace(/(?::\*| \*)$/, '') : inner
+  const source = body
+    .split('*')
+    .map((piece) => piece.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+    .join('.*')
+  return new RegExp(`^${source}${trailing ? '(?:\\s.*)?' : ''}$`)
+}
+
+/**
  * Whether a shell command clearly only reads: commands from a short list, joined by `&&`,
- * `||`, `;` or `|`, with no other redirection, no brackets (substitution, and zsh's glob
- * qualifiers, can run code) and no background jobs. It errs towards "no", which only means
+ * `||`, `;` or `|`, with no other redirection, no brackets outside quotes (substitution, and
+ * zsh's glob qualifiers, can run code) and no background jobs. A part may also match one of
+ * `allowRules`, the user's own `Bash(...)` allow rules. It errs towards "no", which only means
  * the user is asked.
  */
-export function isReadOnlyCommand(command: string): boolean {
-  const rest = command.replace(HARMLESS_REDIRECT, '')
-  if (/[<>`(\n\r]/.test(rest)) return false
-  const parts = rest.split(/&&|\|\||;|\|/)
-  return parts.every((part) => {
-    if (part.includes('&')) return false
-    const [name, ...args] = part.trim().split(/\s+/)
-    if (name === 'git') {
-      const writes = (arg: string) => /^(--output|--ext-diff)/.test(arg.replace(/["'\\]/g, ''))
-      return READ_ONLY_GIT.has(args[0] ?? '') && !args.some(writes)
+export function isReadOnlyCommand(command: string, allowRules: readonly string[] = []): boolean {
+  const parts = splitCommand(command.replace(HARMLESS_REDIRECT, ''))
+  if (!parts) return false
+  const allowed = allowRules.map(ruleMatcher).filter((m): m is RegExp => m !== undefined)
+  return parts.every((part) => onlyReads(part) || allowed.some((m) => m.test(part.trim())))
+}
+
+/** The `Bash(...)` allow rules in the user's, project's and local Claude Code settings. */
+export function bashAllowRules(
+  cwd: string,
+  env: Record<string, string | undefined> = process.env,
+): string[] {
+  const files = [
+    join(env.CLAUDE_CONFIG_DIR || join(env.HOME || homedir(), '.claude'), 'settings.json'),
+    join(cwd, '.claude', 'settings.json'),
+    join(cwd, '.claude', 'settings.local.json'),
+  ]
+  const rules: string[] = []
+  for (const file of files) {
+    try {
+      const allow = JSON.parse(readFileSync(file, 'utf8'))?.permissions?.allow
+      if (Array.isArray(allow)) {
+        rules.push(...allow.filter((r): r is string => typeof r === 'string'))
+      }
+    } catch {
+      // No such file, or not JSON: no rules from it.
     }
-    return READ_ONLY_COMMANDS.has(name ?? '')
-  })
+  }
+  return rules
 }
 
 /**
@@ -113,8 +253,8 @@ export function planModeGate(
     if (tool === 'WebFetch' && asksBeforeWeb()) return ask(WEB_NOTE)
     if (PLANNING_TOOLS.has(tool)) return {}
     const args = (input.tool_input ?? {}) as Record<string, unknown>
-    if (tool === 'Bash' && typeof args.command === 'string' && isReadOnlyCommand(args.command)) {
-      return {}
+    if (tool === 'Bash' && typeof args.command === 'string') {
+      if (isReadOnlyCommand(args.command, bashAllowRules(input.cwd, env ?? process.env))) return {}
     }
     const target = args.file_path ?? args.notebook_path
     if ((EDIT_TOOLS as readonly string[]).includes(tool) && typeof target === 'string') {

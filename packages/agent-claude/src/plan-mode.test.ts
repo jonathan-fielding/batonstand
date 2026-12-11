@@ -41,6 +41,13 @@ describe('plan mode', () => {
       // What Claude actually ran to look around, in a real plan-mode run.
       'ls -la && git status --short && git log --oneline -3 && ls hello.txt 2>/dev/null; echo "exit=$?"',
       'which node >/dev/null 2>&1 || echo missing',
+      'rg -n "foo(bar|baz)" src | sort | uniq -c',
+      "grep -E 'a;b|c&&d' README.md",
+      'find . -name "*.ts" -not -path "./node_modules/*"',
+      'cd packages && git merge-base HEAD origin/main',
+      'gh pr view 12 --json title && gh issue list',
+      'pnpm why left-pad',
+      'sed -n 1,5p a.txt',
     ]) {
       expect(isReadOnlyCommand(command), command).toBe(true)
     }
@@ -59,9 +66,32 @@ describe('plan mode', () => {
       "ls *(e:'rm a':)",
       'git diff "--output=patch"',
       'echo hi >> notes.txt',
+      'echo "$(rm a)"',
+      'echo "`rm a`"',
+      'echo "unclosed',
+      'find . -exec rm {} +',
+      'gh pr merge 12',
+      'gh pr view 1; gh api -X DELETE /x',
+      'npm install left-pad',
+      'sed -i s/a/b/ a.txt',
+      'sed -n 1p a -i',
+      'git branch -D x',
+      'echo "a" > out.txt',
     ]) {
       expect(isReadOnlyCommand(command), command).toBe(false)
     }
+  })
+
+  it('also lets through what the user’s own allow rules cover', () => {
+    const rules = ['Bash(npm test)', 'Bash(git fetch:*)', 'Bash(pnpm run *)', 'Bash(*)', 'Edit']
+    expect(isReadOnlyCommand('npm test 2>&1', rules)).toBe(true)
+    expect(isReadOnlyCommand('git fetch origin && git log -1', rules)).toBe(true)
+    expect(isReadOnlyCommand('pnpm run lint', rules)).toBe(true)
+    expect(isReadOnlyCommand('npm test && rm a', rules)).toBe(false)
+    expect(isReadOnlyCommand('npm test:e2e', rules)).toBe(false)
+    expect(isReadOnlyCommand('git fetcher', rules)).toBe(false)
+    expect(isReadOnlyCommand('npm test > out.txt', rules)).toBe(false)
+    expect(isReadOnlyCommand('rm a', rules)).toBe(false)
   })
 
   it('asks before anything that could change something, only in plan mode', async () => {
