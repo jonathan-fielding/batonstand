@@ -21,7 +21,6 @@ import {
   useSetViewed,
 } from './diffs.ts'
 import { FileImage, IMAGE } from './FileTab.tsx'
-import { centreIn } from './scroll.ts'
 import {
   draftKey,
   useCommentDrafts,
@@ -29,6 +28,7 @@ import {
   useReviews,
   useThreadActions,
 } from './reviews.ts'
+import { centreIn } from './scroll.ts'
 
 const MODES: { mode: DiffMode; label: string }[] = [
   { mode: 'inline', label: 'Inline' },

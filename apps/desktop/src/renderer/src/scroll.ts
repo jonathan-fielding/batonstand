@@ -13,7 +13,11 @@ export function centreIn(scroller: HTMLElement, target: Element) {
 /** Snap back anything that scrolled which has no scrollbar to undo it (the page itself). */
 export function keepPageStill() {
   const reset = () => {
-    for (const element of [document.documentElement, document.body, document.getElementById('root')]) {
+    for (const element of [
+      document.documentElement,
+      document.body,
+      document.getElementById('root'),
+    ]) {
       if (element && (element.scrollTop || element.scrollLeft)) element.scrollTo(0, 0)
     }
   }

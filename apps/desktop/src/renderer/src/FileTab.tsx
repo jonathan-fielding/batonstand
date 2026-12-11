@@ -4,7 +4,6 @@ import {
   unwrap,
   type Workspace,
 } from '@batonstand/protocol'
-import { centreIn } from './scroll.ts'
 import {
   highlightInBatches,
   languageForPath,
@@ -15,6 +14,7 @@ import {
 } from '@batonstand/ui/transcript'
 import { useQuery } from '@tanstack/react-query'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { centreIn } from './scroll.ts'
 
 /** Lines drawn together; off screen, the browser skips a whole block of them. */
 const BLOCK = 100
