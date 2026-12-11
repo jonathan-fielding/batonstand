@@ -277,6 +277,29 @@ describe('ClaudeRunner against a recorded SDK stream', () => {
   })
 })
 
+describe('ClaudeRunner waking on its own', () => {
+  it('is busy while Claude answers a finished background task, then idle', () => {
+    const statuses: RunnerStatus[] = []
+    const runner = new ClaudeRunner(
+      { cwd: '/workspace' },
+      { onOutput: () => {}, onStatus: (status) => statuses.push(status) },
+    )
+    const handle = (message: object) =>
+      (runner as unknown as { handle(m: object): void }).handle(message)
+    handle({ type: 'system', subtype: 'task_notification' })
+    expect(statuses).toEqual([])
+    // A sub-agent's output is not Claude waking.
+    handle({ type: 'assistant', parent_tool_use_id: 'agent-1' })
+    expect(statuses).toEqual([])
+    handle({ type: 'stream_event' })
+    handle({ type: 'assistant' })
+    expect(statuses).toEqual(['working'])
+    expect(runner.status).toBe('working')
+    handle({ type: 'result', subtype: 'success' })
+    expect(statuses).toEqual(['working', 'idle'])
+  })
+})
+
 describe('editSandbox', () => {
   const sandbox = editSandbox(['/workspace', '/shared'])
   const check = (tool_name: string, tool_input: unknown) =>

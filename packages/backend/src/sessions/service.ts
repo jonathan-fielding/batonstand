@@ -546,6 +546,11 @@ export function createSessionService({
           ]).catch(() => {})
         },
         onStatus: (status, endedTurnId) => {
+          // Claude woke up by itself (a background task finished): the chat is busy again.
+          if (status === 'working' && !dropped.has(created)) {
+            const current = db.reads.getSession(session.id)?.status
+            if (current && !isBusy(current)) void setStatus(session.id, 'running').catch(() => {})
+          }
           if (status === 'idle' && !dropped.has(created)) {
             // A turn the user stopped is no news to them.
             const stoppedByUser = endedTurnId !== undefined && stopped.has(endedTurnId)
@@ -559,7 +564,11 @@ export function createSessionService({
             void ended
               // Then the next queued message, if this was the turn that ran last.
               .then(async () => {
-                if (!endedTurnId) return
+                // Without a turn, Claude finished a wake-up: queued messages go next.
+                if (!endedTurnId) {
+                  await drain(session.id)
+                  return
+                }
                 const more = await drain(session.id, endedTurnId)
                 // With nothing more to send, the chat is the user's again.
                 if (!more && !stoppedByUser) announceEnd(session.id, endedTurnId)

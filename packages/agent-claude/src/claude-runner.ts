@@ -228,6 +228,11 @@ export class ClaudeRunner implements AgentRunner {
   /** Steers pushed into the running turn that no tool result has carried to the model yet. */
   private unconsumedSteers = 0
   private heldResult: ReturnType<typeof setTimeout> | undefined
+  /**
+   * Claude is answering with no turn of ours pending: a background task (a monitor, a command
+   * left running) finished and woke it. The chat is busy until that answer's result.
+   */
+  private woken = false
 
   private readonly options: ClaudeRunnerOptions
   private readonly listeners: RunnerListeners
@@ -260,6 +265,8 @@ export class ClaudeRunner implements AgentRunner {
       })
     }
 
+    // A turn of ours takes over from a wake-up: its result ends the chat's work.
+    this.woken = false
     this.pending.push(turn)
     this.setStatus('working')
     this.input?.push({
@@ -575,6 +582,7 @@ export class ClaudeRunner implements AgentRunner {
     if (message.type === 'system' && message.subtype === 'init' && this.namesDefault) {
       this.listeners.onDefaultModel?.(message.model)
     }
+    if (!turn) this.trackWake(message)
     if (isToolResult(message)) this.unconsumedSteers = 0
     // The shortened conversation now has an answer: a restart resumes all of it.
     if (message.type === 'assistant' && !message.error) this.resumeAt = undefined
@@ -590,6 +598,22 @@ export class ClaudeRunner implements AgentRunner {
     }
   }
 
+  /** A result with no turn pending ends a wake-up's work; model output starts it. */
+  private trackWake(message: SDKMessage): void {
+    if (this.woken) {
+      if (isTurnResult(message)) {
+        this.woken = false
+        this.setStatus('idle')
+      }
+      return
+    }
+    const top = !(message as { parent_tool_use_id?: string | null }).parent_tool_use_id
+    if (top && (message.type === 'assistant' || message.type === 'stream_event')) {
+      this.woken = true
+      this.setStatus('working')
+    }
+  }
+
   private endTurn(turn: TurnRequest): void {
     if (this.pending[0] !== turn) return
     this.pending.shift()
@@ -600,6 +624,7 @@ export class ClaudeRunner implements AgentRunner {
   private failPending(reason: string): void {
     clearTimeout(this.heldResult)
     this.unconsumedSteers = 0
+    this.woken = false
     const last = this.pending.at(-1)?.turnId
     for (const turn of this.pending.splice(0)) {
       this.listeners.onOutput({
