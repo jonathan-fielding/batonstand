@@ -4,6 +4,7 @@ import {
   unwrap,
   type Workspace,
 } from '@batonstand/protocol'
+import { centreIn } from './scroll.ts'
 import {
   highlightInBatches,
   languageForPath,
@@ -133,7 +134,9 @@ function FileText({
   // biome-ignore lint/correctness/useExhaustiveDependencies: `request` asks for the scroll again
   useEffect(() => {
     if (line === undefined) return
-    scroller.current?.querySelector(`[data-line="${line}"]`)?.scrollIntoView({ block: 'center' })
+    const box = scroller.current
+    const row = box?.querySelector(`[data-line="${line}"]`)
+    if (box && row) centreIn(box, row)
   }, [line, request])
 
   const width = String(count).length

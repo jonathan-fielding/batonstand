@@ -21,6 +21,7 @@ import {
   useSetViewed,
 } from './diffs.ts'
 import { FileImage, IMAGE } from './FileTab.tsx'
+import { centreIn } from './scroll.ts'
 import {
   draftKey,
   useCommentDrafts,
@@ -223,7 +224,8 @@ export function DiffTab({ workspace, path }: { workspace: Workspace; path: strin
     if (!reveal) return
     const card = scroller.current?.querySelector(`[data-thread="${CSS.escape(reveal)}"]`)
     if (!card) return
-    const centre = () => card.scrollIntoView({ block: 'center' })
+    const box = scroller.current
+    const centre = () => box && centreIn(box, card)
     centre()
     // Rows above it are measured as they come near, which moves it: centre it again.
     requestAnimationFrame(() => requestAnimationFrame(centre))
