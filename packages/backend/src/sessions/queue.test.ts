@@ -342,6 +342,21 @@ describe('the queue', () => {
     expect(prompts().at(-1)).toBe('two')
   })
 
+  it('is busy while Claude wakes by itself, queueing what is sent, then sends it', async () => {
+    await send('one')
+    runner.finish()
+    await until(() => db.reads.getSession(sessionId)?.status === 'idle')
+    // A background task finished: Claude answers it with no turn of ours.
+    runner.status = 'working'
+    runner.listeners.onStatus('working')
+    await until(() => db.reads.getSession(sessionId)?.status === 'running')
+    expect((await send('two')).state).toBe('queued')
+    runner.finish(undefined)
+    await until(() => runner.turns.length === 2)
+    expect(prompts().at(-1)).toBe('two')
+    expect(queue()).toEqual([])
+  })
+
   it('holds a message while it is edited, then sends it on release', async () => {
     await send('one')
     const { userMessageId } = await send('editing')
