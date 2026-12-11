@@ -1,5 +1,11 @@
 # @batonstand/github-projects
 
+## 1.1.2
+
+### Patch Changes
+
+- [#140](https://github.com/jonathan-fielding/batonstand/pull/140) [`9785462`](https://github.com/jonathan-fielding/batonstand/commit/97854625ab47ff50e089d26baf19392469fb184b) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Show the issue number first on board cards, so it stays visible when the repository name is long.
+
 ## 1.1.1
 
 ### Patch Changes
