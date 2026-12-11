@@ -109,6 +109,25 @@ describe('plan mode', () => {
     expect(await decision(call('Bash', { command: 'touch x' }, 'bypassPermissions'))).toBe('pass')
   })
 
+  it('stops asking about a command the user allowed for the session', async () => {
+    const rules: string[] = []
+    const gate = planModeGate(
+      env,
+      () => {},
+      undefined,
+      () => rules,
+    )
+    const run = async () => {
+      const output = (await gate(call('Bash', { command: 'make check 2>&1' }), 'id', {
+        signal: new AbortController().signal,
+      })) as { hookSpecificOutput?: { permissionDecision?: string } }
+      return output.hookSpecificOutput?.permissionDecision ?? 'pass'
+    }
+    expect(await run()).toBe('ask')
+    rules.push('Bash(make check)')
+    expect(await run()).toBe('pass')
+  })
+
   it('asks before a web page is fetched, where it’s to, and only while planning', async () => {
     const fetching = (mode?: string) => call('WebFetch', { url: 'https://example.com' }, mode)
     expect(await decision(fetching())).toBe('pass')

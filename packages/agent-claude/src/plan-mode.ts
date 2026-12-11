@@ -233,11 +233,13 @@ export function bashAllowRules(
  * Code's own plan files are written freely. `onPlanMode` hears that the harness is planning,
  * also when the agent entered plan mode itself. Where `asksBeforeWeb` says so, fetching a web
  * page is asked about too: the address could carry what was read to someone else.
+ * `sessionRules` are the allow rules the user granted "for this session".
  */
 export function planModeGate(
   env: Record<string, string | undefined> | undefined,
   onPlanMode: () => void,
   asksBeforeWeb: () => boolean = () => false,
+  sessionRules: () => readonly string[] = () => [],
 ): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== 'PreToolUse' || input.permission_mode !== 'plan') return {}
@@ -254,7 +256,14 @@ export function planModeGate(
     if (PLANNING_TOOLS.has(tool)) return {}
     const args = (input.tool_input ?? {}) as Record<string, unknown>
     if (tool === 'Bash' && typeof args.command === 'string') {
-      if (isReadOnlyCommand(args.command, bashAllowRules(input.cwd, env ?? process.env))) return {}
+      if (
+        isReadOnlyCommand(args.command, [
+          ...bashAllowRules(input.cwd, env ?? process.env),
+          ...sessionRules(),
+        ])
+      ) {
+        return {}
+      }
     }
     const target = args.file_path ?? args.notebook_path
     if ((EDIT_TOOLS as readonly string[]).includes(tool) && typeof target === 'string') {

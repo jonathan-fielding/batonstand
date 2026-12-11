@@ -356,6 +356,7 @@ export class ClaudeRunner implements AgentRunner {
                   this.mode = 'plan'
                 },
                 this.options.askBeforeWeb,
+                () => [...this.sessionRules],
               ),
             ],
           },
@@ -385,6 +386,12 @@ export class ClaudeRunner implements AgentRunner {
       toolName.startsWith(`mcp__${server}__`),
     )
   }
+
+  /**
+   * The allow rules the user granted "for this session". Claude Code keeps them for its own
+   * checks, but `planModeGate` runs first and needs them too, or it asks again each time.
+   */
+  private readonly sessionRules = new Set<string>()
 
   /** The calls the user has said yes to through `askFirst`, until they're let through. */
   private readonly approved = new Set<string>()
@@ -512,6 +519,12 @@ export class ClaudeRunner implements AgentRunner {
     const response = await ask(request, options.signal)
     const decision: ApprovalDecision = response.kind === 'tool' ? response.decision : 'deny'
     if (decision === 'allow_edits_for_session') this.allowEdits = true
+    if (decision === 'allow_with_permissions') {
+      for (const update of suggestions) {
+        const rule = ruleText(update)
+        if (rule) this.sessionRules.add(rule)
+      }
+    }
     return permissionResult(decision, toolName, input, suggestions)
   }
 
@@ -527,6 +540,7 @@ export class ClaudeRunner implements AgentRunner {
     this.input?.end()
     this.input = undefined
     this.approved.clear()
+    this.sessionRules.clear()
     run?.close()
   }
 
