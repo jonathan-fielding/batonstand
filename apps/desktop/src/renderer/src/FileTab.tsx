@@ -14,6 +14,7 @@ import {
 } from '@batonstand/ui/transcript'
 import { useQuery } from '@tanstack/react-query'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { centreIn } from './scroll.ts'
 
 /** Lines drawn together; off screen, the browser skips a whole block of them. */
 const BLOCK = 100
@@ -133,7 +134,9 @@ function FileText({
   // biome-ignore lint/correctness/useExhaustiveDependencies: `request` asks for the scroll again
   useEffect(() => {
     if (line === undefined) return
-    scroller.current?.querySelector(`[data-line="${line}"]`)?.scrollIntoView({ block: 'center' })
+    const box = scroller.current
+    const row = box?.querySelector(`[data-line="${line}"]`)
+    if (box && row) centreIn(box, row)
   }, [line, request])
 
   const width = String(count).length
