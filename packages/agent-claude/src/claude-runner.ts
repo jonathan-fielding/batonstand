@@ -199,6 +199,15 @@ const STEER_WAIT_MS = 5_000
 /** How long a tool may wait for the start checkpoint, in seconds: longer than saving one takes. */
 const CHECKPOINT_HOOK_TIMEOUT = 180
 
+/** The result a turn ends with when Claude Code stops under it. */
+const runnerError = (reason: string) => ({
+  type: 'result',
+  subtype: 'error_during_execution',
+  is_error: true,
+  errors: [reason],
+  batonstand_runner_error: true,
+})
+
 const isTurnResult = (message: SDKMessage) =>
   message.type === 'result' &&
   !(message as { parent_tool_use_id?: string | null }).parent_tool_use_id
@@ -256,8 +265,12 @@ export class ClaudeRunner implements AgentRunner {
     const config: TurnConfig = { model: turn.model, effort: turn.effort }
     const changed =
       this.config && (this.config.model !== config.model || this.config.effort !== config.effort)
-    // Settings apply at the start of a turn: restart only once nothing is running.
-    if (changed && this.pending.length === 0) this.stopQuery()
+    // Settings apply at the start of a turn: restart only once nothing is running. A restart
+    // would stop what runs in the background too, so then they change in place instead.
+    if (changed && this.pending.length === 0) {
+      if (this.query && this.background.size > 0) this.applyInPlace(this.query, config)
+      else this.stopQuery()
+    }
     // Plan mode is per turn: the mode switches without a restart.
     const mode: PermissionMode = turn.planMode ? 'plan' : this.baseMode
     if (!this.query) this.startQuery(config, mode)
@@ -314,6 +327,15 @@ export class ClaudeRunner implements AgentRunner {
     this.closed = true
     this.stopQuery()
     this.failPending('The session was closed.')
+  }
+
+  /** A new model or effort for the running harness, without starting it again. */
+  private applyInPlace(run: Query, config: TurnConfig): void {
+    this.config = config
+    const failed = (error: unknown) =>
+      this.options.onStderr?.(`couldn't change the model or effort: ${String(error)}`)
+    void run.setModel(config.model).catch(failed)
+    void run.applyFlagSettings({ effortLevel: config.effort ?? null }).catch(failed)
   }
 
   /** The mode outside plan mode: Claude Code asks only with tool approvals on. */
@@ -673,17 +695,15 @@ export class ClaudeRunner implements AgentRunner {
   private failPending(reason: string): void {
     clearTimeout(this.heldResult)
     this.unconsumedSteers = 0
-    this.woken = false
+    // Claude was carrying on by itself: that ends in the same error, with no turn of ours.
+    if (this.woken) {
+      this.woken = false
+      this.listeners.onOutput({ rawPayload: runnerError(reason) })
+    }
     const last = this.pending.at(-1)?.turnId
     for (const turn of this.pending.splice(0)) {
       this.listeners.onOutput({
-        rawPayload: {
-          type: 'result',
-          subtype: 'error_during_execution',
-          is_error: true,
-          errors: [reason],
-          batonstand_runner_error: true,
-        },
+        rawPayload: runnerError(reason),
         turnId: turn.turnId,
         userMessageId: turn.userMessageId,
       })

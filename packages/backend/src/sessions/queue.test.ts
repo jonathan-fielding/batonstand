@@ -380,6 +380,38 @@ describe('the queue', () => {
     expect(seen).toEqual([0, 1, 0])
   })
 
+  it('waits to restart for a sign-in change while work runs in the background', async () => {
+    await send('one')
+    runner.finish()
+    await until(() => db.reads.getSession(sessionId)?.status === 'idle')
+    const first = runner
+    first.listeners.onBackgroundTasks?.([
+      { id: 'b1', description: 'QA', type: 'local_bash', startedAt: 1 },
+    ])
+    sessions.refreshRunners()
+    await send('two')
+    expect(runner).toBe(first)
+    runner.finish()
+    await until(() => db.reads.getSession(sessionId)?.status === 'idle')
+    // Once it's done, the next message starts again with the new sign-in.
+    first.listeners.onBackgroundTasks?.([])
+    await send('three')
+    expect(runner).not.toBe(first)
+  })
+
+  it('restarts after a failed sign-in even while work runs in the background', async () => {
+    await send('one')
+    const first = runner
+    first.listeners.onOutput({ rawPayload: { error: 'authentication_failed' }, turnId: 'x' })
+    first.listeners.onBackgroundTasks?.([
+      { id: 'b1', description: 'QA', type: 'local_bash', startedAt: 1 },
+    ])
+    runner.finish()
+    await until(() => db.reads.getSession(sessionId)?.status === 'idle')
+    await send('two')
+    expect(runner).not.toBe(first)
+  })
+
   it('holds a message while it is edited, then sends it on release', async () => {
     await send('one')
     const { userMessageId } = await send('editing')

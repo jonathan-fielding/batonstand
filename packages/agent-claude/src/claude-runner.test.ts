@@ -326,6 +326,82 @@ describe('ClaudeRunner background tasks', () => {
   })
 })
 
+describe('ClaudeRunner with work in the background', () => {
+  /** A runner on a stand-in query, recording what is asked of it. */
+  function standIn() {
+    const calls: string[] = []
+    const outputs: RunnerOutput[] = []
+    const statuses: RunnerStatus[] = []
+    // A restart starts this one: it never answers.
+    const restarted = (() => {
+      calls.push('start')
+      return {
+        async *[Symbol.asyncIterator]() {
+          await new Promise(() => {})
+        },
+        close: () => {},
+      }
+    }) as unknown as typeof query
+    const runner = new ClaudeRunner(
+      { cwd: '/workspace', query: restarted },
+      { onOutput: (o) => outputs.push(o), onStatus: (s) => statuses.push(s) },
+    )
+    const inner = runner as unknown as {
+      handle(m: object): void
+      query: unknown
+      config: unknown
+      input: unknown
+    }
+    inner.query = {
+      setModel: async (model?: string) => void calls.push(`model ${model}`),
+      applyFlagSettings: async (s: { effortLevel: unknown }) =>
+        void calls.push(`effort ${s.effortLevel}`),
+      setPermissionMode: async () => {},
+      interrupt: async () => void calls.push('interrupt'),
+      close: () => calls.push('close'),
+    }
+    inner.input = { push: () => {}, end: () => {} }
+    inner.config = { model: 'claude-haiku-5-5', effort: 'low' }
+    const changed = (tasks: object[]) =>
+      inner.handle({ type: 'system', subtype: 'background_tasks_changed', tasks })
+    return { runner, calls, outputs, statuses, handle: inner.handle.bind(runner), changed }
+  }
+  const qa = { task_id: 'b1', task_type: 'local_bash', description: 'QA' }
+  const turn = (model: string) => ({
+    userMessageId: 'm',
+    turnId: 't',
+    prompt: 'how is it going?',
+    model,
+    effort: 'high' as const,
+  })
+
+  it('changes model and effort in place, so what runs in the background keeps running', () => {
+    const { runner, calls, changed } = standIn()
+    changed([qa])
+    runner.send(turn('claude-sonnet-5-5'))
+    expect(calls).toEqual(['model claude-sonnet-5-5', 'effort high'])
+  })
+
+  it('starts again for new settings when nothing runs in the background', () => {
+    const { runner, calls } = standIn()
+    runner.send(turn('claude-sonnet-5-5'))
+    expect(calls).toEqual(['close', 'start'])
+    runner.close()
+  })
+
+  it('stops Claude carrying on by itself, and ends that in an error if Claude Code stops', async () => {
+    const { runner, calls, outputs, statuses, handle } = standIn()
+    handle({ type: 'assistant' })
+    await runner.interrupt()
+    expect(calls).toEqual(['interrupt'])
+    runner.close()
+    const last = outputs.at(-1)
+    expect(last?.turnId).toBeUndefined()
+    expect(last?.rawPayload).toMatchObject({ type: 'result', is_error: true })
+    expect(statuses).toEqual(['working', 'idle'])
+  })
+})
+
 describe('editSandbox', () => {
   const sandbox = editSandbox(['/workspace', '/shared'])
   const check = (tool_name: string, tool_input: unknown) =>

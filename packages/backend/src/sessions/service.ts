@@ -279,6 +279,8 @@ export function createSessionService({
   const runners = new Map<string, Promise<AgentRunner>>()
   /** Sessions whose runner should be replaced before its next turn (sign-in changed). */
   const stale = new Set<string>()
+  /** Stale because Claude Code couldn't sign in: it can do nothing until it starts again. */
+  const signInFailed = new Set<string>()
   const subscribers = new Map<string, Set<(item: SessionStreamItem) => void>>()
   /** Per session, so stored events keep the order the runner produced them in. */
   const writes = new Map<string, Promise<unknown>>()
@@ -509,7 +511,10 @@ export function createSessionService({
 
   function runnerFor(session: SessionRow): Promise<AgentRunner> {
     const existing = runners.get(session.id)
-    if (existing && stale.has(session.id) && !isBusy(session.status)) {
+    // A restart would stop what runs in the background: it waits, unless the sign-in failed.
+    const waits = background.has(session.id) && !signInFailed.has(session.id)
+    if (existing && stale.has(session.id) && !isBusy(session.status) && !waits) {
+      signInFailed.delete(session.id)
       // Picks up new settings, such as an API key, by starting again (it resumes the session).
       stale.delete(session.id)
       runners.delete(session.id)
@@ -543,6 +548,7 @@ export function createSessionService({
           // A runner that couldn't sign in starts again, to read the new login.
           if ((rawPayload as { error?: unknown } | null)?.error === 'authentication_failed') {
             stale.add(session.id)
+            signInFailed.add(session.id)
           }
           const payload = rawPayload as { type?: unknown; is_error?: unknown } | null
           if (!turnId && payload?.type === 'result' && payload.is_error === true) {
@@ -738,9 +744,12 @@ export function createSessionService({
     const turn = latestTurn.get(sessionId)
     const status = db.reads.getSession(sessionId)?.status
     if (turn && status && isBusy(status)) stopped.add(turn)
+    // So is work Claude was doing by itself.
+    if (status && isBusy(status)) stoppedWakes.add(sessionId)
     abandonApprovals(sessionId)
     runners.delete(sessionId)
     stale.delete(sessionId)
+    signInFailed.delete(sessionId)
     const runner = await created?.catch(() => undefined)
     runner?.close()
     await ending.get(sessionId)
