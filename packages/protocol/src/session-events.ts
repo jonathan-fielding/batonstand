@@ -116,6 +116,20 @@ export const Session = z.object({
 export type Session = z.infer<typeof Session>
 
 /**
+ * Work Claude left running in the background (a command, a monitor or a sub-agent): the chat
+ * can be idle while it goes on, and Claude picks up again when it finishes.
+ */
+export const BackgroundTask = z.object({
+  id: z.string(),
+  description: z.string(),
+  /** Claude Code's kind of task, such as `local_bash`, `monitor` or `local_agent`. */
+  type: z.string(),
+  /** When Batonstand first saw it running (epoch ms). */
+  startedAt: z.number(),
+})
+export type BackgroundTask = z.infer<typeof BackgroundTask>
+
+/**
  * What the `sessions.events` stream sends: stored events, in index order without gaps or
  * repeats, and the session's status whenever it changes.
  */
@@ -135,6 +149,8 @@ export const SessionStreamItem = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('queue'), paused: z.boolean() }),
   /** The usage limit holding the chat's messages, whenever that changes (and on subscribe). */
   z.object({ kind: z.literal('usageLimit'), limit: UsageLimit.nullable() }),
+  /** What runs in the background, whenever that changes (and on subscribe). */
+  z.object({ kind: z.literal('background'), tasks: z.array(BackgroundTask) }),
 ])
 export type SessionStreamItem = z.infer<typeof SessionStreamItem>
 

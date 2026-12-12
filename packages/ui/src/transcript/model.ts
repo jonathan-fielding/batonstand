@@ -2,6 +2,7 @@ import {
   type CheckpointFileChange,
   clearsConversation,
   fileRevert,
+  isAgentTurnStart,
   type MessageAttachment,
   SESSION_TOOLS_SERVER,
   type SignInProblem,
@@ -79,6 +80,8 @@ export type TranscriptItem =
       detail?: string
     }
   | { kind: 'compact'; key: string; index: number }
+  /** Claude carried on by itself, with no message from the user. */
+  | { kind: 'resumed'; key: string; index: number }
   /** A `/clear`: the agent has nothing from before it. */
   | { kind: 'cleared'; key: string; index: number }
   | { kind: 'stopped'; key: string; index: number }
@@ -394,6 +397,13 @@ export function buildTranscript(events: readonly StoredSessionEvent[]): Transcri
     if (parent && !run) continue
     const into = run?.items ?? items
 
+    if (isAgentTurnStart(payload)) {
+      // A turn of its own, as a message would start.
+      stopped = false
+      explained = false
+      items.push({ kind: 'resumed', key: `b${index}`, index })
+      continue
+    }
     if (payload.type === 'assistant') {
       // A failed API call (no login, bad key, billing…): one explained error instead of its text.
       if (typeof payload.error === 'string') {

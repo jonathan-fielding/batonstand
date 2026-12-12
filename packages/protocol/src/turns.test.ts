@@ -34,6 +34,31 @@ describe('deriveTurns', () => {
     ])
   })
 
+  it('starts a turn Claude began by itself at its mark: it has no message of the user’s', () => {
+    index = 0
+    const events = [
+      sent('t1'),
+      result('t1'),
+      agent({ type: 'system', subtype: 'task_notification' }),
+      agent({ type: 'system', subtype: 'batonstand_turn_started' }, 'own'),
+      agent({ type: 'assistant', message: { content: [] } }, 'own'),
+      // A steer joins it like any other turn.
+      stored({
+        type: 'userMessage',
+        id: 's',
+        message: 'hi',
+        state: 'sent',
+        turnId: 'own',
+        steered: true,
+      }),
+      result('own'),
+    ]
+    expect(deriveTurns(events)).toEqual([
+      { turnId: 't1', userMessageId: 'm-t1', startIndex: 0, endIndex: 1, outcome: 'completed' },
+      { turnId: 'own', startIndex: 3, endIndex: 6, outcome: 'completed' },
+    ])
+  })
+
   it('keeps a turn running until its own result, ignoring stray and sub-agent results', () => {
     index = 0
     const events = [

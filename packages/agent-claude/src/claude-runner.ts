@@ -14,10 +14,12 @@ import {
   query as sdkQuery,
 } from '@anthropic-ai/claude-agent-sdk'
 import {
+  AGENT_TURN_STARTED,
   AgentQuestion,
   type AgentRunner,
   type ApprovalDecision,
   type ApprovalRequest,
+  type BackgroundTask,
   EDIT_TOOLS as EDIT_TOOL_NAMES,
   planFeedbackMessage,
   type RunnerListeners,
@@ -198,6 +200,23 @@ const STEER_WAIT_MS = 5_000
 /** How long a tool may wait for the start checkpoint, in seconds: longer than saving one takes. */
 const CHECKPOINT_HOOK_TIMEOUT = 180
 
+/** The result a turn ends with when Claude Code stops under it. */
+const runnerError = (reason: string) => ({
+  type: 'result',
+  subtype: 'error_during_execution',
+  is_error: true,
+  errors: [reason],
+  batonstand_runner_error: true,
+})
+
+/** A turn of ours, or one Claude started by itself (which has no message of the user's). */
+type PendingTurn = Pick<TurnRequest, 'turnId' | 'writesAllowed'> & { userMessageId?: string }
+
+/** Claude answering at the top level: with no turn pending, it started one by itself. */
+const startsOwnTurn = (message: SDKMessage) =>
+  (message.type === 'assistant' || message.type === 'stream_event') &&
+  !(message as { parent_tool_use_id?: string | null }).parent_tool_use_id
+
 const isTurnResult = (message: SDKMessage) =>
   message.type === 'result' &&
   !(message as { parent_tool_use_id?: string | null }).parent_tool_use_id
@@ -218,7 +237,7 @@ export class ClaudeRunner implements AgentRunner {
   private harnessSessionId: string | undefined
   /** Where to cut the resumed conversation, until the agent has answered from there. */
   private resumeAt: string | undefined
-  private readonly pending: TurnRequest[] = []
+  private readonly pending: PendingTurn[] = []
   private currentStatus: RunnerStatus = 'idle'
   private closed = false
   /** The harness's current permission mode. */
@@ -228,6 +247,8 @@ export class ClaudeRunner implements AgentRunner {
   /** Steers pushed into the running turn that no tool result has carried to the model yet. */
   private unconsumedSteers = 0
   private heldResult: ReturnType<typeof setTimeout> | undefined
+  /** What Claude Code says runs in the background, by task id. */
+  private background = new Map<string, BackgroundTask>()
 
   private readonly options: ClaudeRunnerOptions
   private readonly listeners: RunnerListeners
@@ -248,8 +269,12 @@ export class ClaudeRunner implements AgentRunner {
     const config: TurnConfig = { model: turn.model, effort: turn.effort }
     const changed =
       this.config && (this.config.model !== config.model || this.config.effort !== config.effort)
-    // Settings apply at the start of a turn: restart only once nothing is running.
-    if (changed && this.pending.length === 0) this.stopQuery()
+    // Settings apply at the start of a turn: restart only once nothing is running. A restart
+    // would stop what runs in the background too, so then they change in place instead.
+    if (changed && this.pending.length === 0) {
+      if (this.query && this.background.size > 0) this.applyInPlace(this.query, config)
+      else this.stopQuery()
+    }
     // Plan mode is per turn: the mode switches without a restart.
     const mode: PermissionMode = turn.planMode ? 'plan' : this.baseMode
     if (!this.query) this.startQuery(config, mode)
@@ -303,6 +328,15 @@ export class ClaudeRunner implements AgentRunner {
     this.closed = true
     this.stopQuery()
     this.failPending('The session was closed.')
+  }
+
+  /** A new model or effort for the running harness, without starting it again. */
+  private applyInPlace(run: Query, config: TurnConfig): void {
+    this.config = config
+    const failed = (error: unknown) =>
+      this.options.onStderr?.(`couldn't change the model or effort: ${String(error)}`)
+    void run.setModel(config.model).catch(failed)
+    void run.applyFlagSettings({ effortLevel: config.effort ?? null }).catch(failed)
   }
 
   /** The mode outside plan mode: Claude Code asks only with tool approvals on. */
@@ -542,6 +576,7 @@ export class ClaudeRunner implements AgentRunner {
     this.approved.clear()
     this.sessionRules.clear()
     run?.close()
+    this.clearBackground()
   }
 
   private async consume(run: Query): Promise<void> {
@@ -555,6 +590,7 @@ export class ClaudeRunner implements AgentRunner {
     if (this.query !== run) return
     this.query = undefined
     this.input = undefined
+    this.clearBackground()
     this.failPending(failure ?? 'Claude Code stopped unexpectedly.')
   }
 
@@ -564,6 +600,7 @@ export class ClaudeRunner implements AgentRunner {
       this.harnessSessionId = sessionId
       this.listeners.onHarnessSessionId?.(sessionId)
     }
+    if (this.pending.length === 0 && startsOwnTurn(message)) this.startOwnTurn()
     const turn = this.pending[0]
     clearTimeout(this.heldResult)
     this.listeners.onOutput({
@@ -574,6 +611,9 @@ export class ClaudeRunner implements AgentRunner {
     // Starting afresh with no model chosen, Claude Code says which one it picked.
     if (message.type === 'system' && message.subtype === 'init' && this.namesDefault) {
       this.listeners.onDefaultModel?.(message.model)
+    }
+    if (message.type === 'system' && message.subtype === 'background_tasks_changed') {
+      this.trackBackground(message.tasks)
     }
     if (isToolResult(message)) this.unconsumedSteers = 0
     // The shortened conversation now has an answer: a restart resumes all of it.
@@ -590,7 +630,54 @@ export class ClaudeRunner implements AgentRunner {
     }
   }
 
-  private endTurn(turn: TurnRequest): void {
+  /**
+   * Claude Code sends the whole set each time it changes. Tasks it marks ambient (watchers it
+   * keeps by itself) aren't work the user waits on; each task keeps when it was first seen.
+   */
+  private trackBackground(
+    tasks: readonly {
+      task_id: string
+      task_type: string
+      description: string
+      ambient?: boolean
+    }[],
+  ): void {
+    const now = Date.now()
+    const next = new Map<string, BackgroundTask>()
+    for (const task of tasks) {
+      if (task.ambient) continue
+      next.set(task.task_id, {
+        id: task.task_id,
+        description: task.description,
+        type: task.task_type,
+        startedAt: this.background.get(task.task_id)?.startedAt ?? now,
+      })
+    }
+    this.background = next
+    this.listeners.onBackgroundTasks?.([...next.values()])
+  }
+
+  /** The harness stopped: whatever it ran in the background stopped with it. */
+  private clearBackground(): void {
+    if (this.background.size === 0) return
+    this.background = new Map()
+    this.listeners.onBackgroundTasks?.([])
+  }
+
+  /**
+   * Claude carries on by itself, with no turn of ours pending: a background task finished, or
+   * it answers a steer that came too late. That's a turn of its own, marked as such, which ends
+   * with its result like any other.
+   */
+  private startOwnTurn(): void {
+    const turnId = randomUUID()
+    const writesAllowed = this.listeners.onTurnStarted?.(turnId)
+    this.pending.push({ turnId, writesAllowed })
+    this.listeners.onOutput({ rawPayload: { type: 'system', subtype: AGENT_TURN_STARTED }, turnId })
+    this.setStatus('working')
+  }
+
+  private endTurn(turn: PendingTurn): void {
     if (this.pending[0] !== turn) return
     this.pending.shift()
     if (this.pending.length === 0) this.setStatus('idle', turn.turnId)
@@ -603,13 +690,7 @@ export class ClaudeRunner implements AgentRunner {
     const last = this.pending.at(-1)?.turnId
     for (const turn of this.pending.splice(0)) {
       this.listeners.onOutput({
-        rawPayload: {
-          type: 'result',
-          subtype: 'error_during_execution',
-          is_error: true,
-          errors: [reason],
-          batonstand_runner_error: true,
-        },
+        rawPayload: runnerError(reason),
         turnId: turn.turnId,
         userMessageId: turn.userMessageId,
       })
