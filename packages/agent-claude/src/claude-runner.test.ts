@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type { HookInput, query } from '@anthropic-ai/claude-agent-sdk'
 import type { RunnerOutput, RunnerStatus, TurnRequest } from '@batonstand/protocol'
 import { deriveTurns, type StoredSessionEvent } from '@batonstand/protocol'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ClaudeRunner, type ClaudeRunnerOptions, editSandbox } from './claude-runner.ts'
 import { type RecordedTurn, recordedQuery } from './recorded-query.ts'
 
@@ -311,7 +311,7 @@ describe('ClaudeRunner when Claude carries on by itself', () => {
     ])
     const own = outputs.filter((o) => o.turnId === turnId).map((o) => o.rawPayload)
     expect(own).toEqual([
-      { type: 'system', subtype: 'batonstand_turn_started' },
+      { type: 'system', subtype: 'batonstand_turn_started', reason: 'background' },
       { type: 'stream_event' },
       { type: 'assistant' },
       { type: 'result', subtype: 'success' },
@@ -411,6 +411,27 @@ describe('ClaudeRunner with work in the background', () => {
     runner.send(turn('claude-sonnet-5-5'))
     expect(calls).toEqual(['close', 'start'])
     runner.close()
+  })
+
+  it('marks a turn answering a steer that came too late as that, not background work', () => {
+    vi.useFakeTimers()
+    try {
+      const { runner, outputs, handle } = standIn()
+      runner.send({ ...turn('claude-haiku-5-5'), effort: 'low' })
+      runner.steer({ userMessageId: 's', prompt: 'and check the logs' })
+      // The turn's result comes before the steer joins it; nothing follows for a while.
+      handle({ type: 'result', subtype: 'success' })
+      vi.advanceTimersByTime(5_000)
+      expect(runner.status).toBe('idle')
+      handle({ type: 'assistant' })
+      expect(outputs.at(-2)?.rawPayload).toEqual({
+        type: 'system',
+        subtype: 'batonstand_turn_started',
+        reason: 'steer',
+      })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('stops Claude carrying on by itself, and ends that in an error if Claude Code stops', async () => {

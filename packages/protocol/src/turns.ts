@@ -17,10 +17,16 @@ interface ResultPayload {
 }
 
 /**
- * The first event of a turn Claude started by itself: a background task (a command, a monitor)
- * finished, and Claude carries on with what it found, with no message from the user.
+ * The first event of a turn Claude started by itself, with no message from the user to start
+ * it. `reason` says why: `background` when a background task (a command, a monitor) finished
+ * and Claude carries on with what it found; `steer` when Claude answers a message steered into
+ * the turn before, which came too late to join it.
  */
 export const AGENT_TURN_STARTED = 'batonstand_turn_started'
+
+/** Why Claude started a turn by itself, from its first event. */
+export const agentTurnReason = (payload: unknown): 'background' | 'steer' =>
+  (payload as { reason?: unknown } | null)?.reason === 'steer' ? 'steer' : 'background'
 
 export const isAgentTurnStart = (payload: unknown) =>
   typeof payload === 'object' &&

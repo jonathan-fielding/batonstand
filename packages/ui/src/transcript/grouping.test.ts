@@ -85,6 +85,12 @@ describe('a turn Claude started by itself', () => {
       stored({ type: 'result', duration_ms: 5 }, 'own'),
     ])
     expect(transcript[0]?.kind).toBe('resumed')
+    // Answering a steer that came too late is no background work.
+    const steer = buildTranscript([
+      stored({ type: 'system', subtype: 'batonstand_turn_started', reason: 'steer' }, 'own'),
+      stored(said('Checked the logs'), 'own'),
+    ])
+    expect(steer.map((item) => item.kind)).toEqual(['text'])
     expect(shape(layoutTranscript(transcript))).toEqual([
       'resumed',
       'summary(Bash Bash Bash)',

@@ -1,4 +1,5 @@
 import {
+  agentTurnReason,
   type CheckpointFileChange,
   clearsConversation,
   fileRevert,
@@ -398,10 +399,13 @@ export function buildTranscript(events: readonly StoredSessionEvent[]): Transcri
     const into = run?.items ?? items
 
     if (isAgentTurnStart(payload)) {
-      // A turn of its own, as a message would start.
+      // A turn of its own, as a message would start. Answering a late steer, it follows on
+      // from the message steered in, which is already in sight.
       stopped = false
       explained = false
-      items.push({ kind: 'resumed', key: `b${index}`, index })
+      if (agentTurnReason(payload) === 'background') {
+        items.push({ kind: 'resumed', key: `b${index}`, index })
+      }
       continue
     }
     if (payload.type === 'assistant') {

@@ -247,6 +247,8 @@ export class ClaudeRunner implements AgentRunner {
   /** Steers pushed into the running turn that no tool result has carried to the model yet. */
   private unconsumedSteers = 0
   private heldResult: ReturnType<typeof setTimeout> | undefined
+  /** A turn ended with a steer still unanswered: Claude Code answers it next, on its own. */
+  private lateSteer = false
   /** What Claude Code says runs in the background, by task id. */
   private background = new Map<string, BackgroundTask>()
 
@@ -285,6 +287,8 @@ export class ClaudeRunner implements AgentRunner {
       })
     }
 
+    // The late steer, if any, is answered first, in this turn.
+    this.lateSteer = false
     this.pending.push(turn)
     this.setStatus('working')
     this.input?.push({
@@ -623,7 +627,10 @@ export class ClaudeRunner implements AgentRunner {
         // A steer is still waiting: Claude Code runs it next, in this turn. If nothing comes,
         // the turn ends after all.
         this.unconsumedSteers = 0
-        this.heldResult = setTimeout(() => this.endTurn(turn), STEER_WAIT_MS)
+        this.heldResult = setTimeout(() => {
+          this.lateSteer = true
+          this.endTurn(turn)
+        }, STEER_WAIT_MS)
         return
       }
       this.endTurn(turn)
@@ -676,9 +683,15 @@ export class ClaudeRunner implements AgentRunner {
    */
   private startOwnTurn(): void {
     const turnId = randomUUID()
+    // Answering a steer that came too late isn't Claude carrying on by itself.
+    const reason = this.lateSteer ? 'steer' : 'background'
+    this.lateSteer = false
     const writesAllowed = this.listeners.onTurnStarted?.(turnId)
     this.pending.push({ turnId, writesAllowed })
-    this.listeners.onOutput({ rawPayload: { type: 'system', subtype: AGENT_TURN_STARTED }, turnId })
+    this.listeners.onOutput({
+      rawPayload: { type: 'system', subtype: AGENT_TURN_STARTED, reason },
+      turnId,
+    })
     this.setStatus('working')
   }
 
@@ -692,6 +705,7 @@ export class ClaudeRunner implements AgentRunner {
   private failPending(reason: string): void {
     clearTimeout(this.heldResult)
     this.unconsumedSteers = 0
+    this.lateSteer = false
     const last = this.pending.at(-1)?.turnId
     for (const turn of this.pending.splice(0)) {
       this.listeners.onOutput({

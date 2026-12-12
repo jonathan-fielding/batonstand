@@ -128,6 +128,9 @@ beforeEach(async () => {
     extensionMention: async () => 'mentioned.md',
     typedMentions: async (_, message) => {
       lookedUp.push(message)
+      // While this message is first looked through, a background task finishes.
+      if (message === 'just as QA finishes' && lookedUp.indexOf(message) === lookedUp.length - 1)
+        runner.ownTurn()
       return []
     },
     onAttention: (event) =>
@@ -494,6 +497,33 @@ describe('what’s announced', () => {
       runner.result()
       await until(() => announced.length === 1)
       announced.length = 0
+    })
+
+    it('takes a message sent just as it starts as one sent to a busy chat', async () => {
+      const sent = await send('just as QA finishes')
+      expect(sent.state).toBe('queued')
+      expect(runner.turns).toHaveLength(1)
+      wakeEnds()
+      // Claude's turn is wrapped up and the message goes next, as after any turn.
+      await until(() => runner.turns.length === 2)
+      expect(prompts().at(-1)).toBe('just as QA finishes')
+      expect(log.turns(sessionId).find((t) => t.turnId === 'own')?.outcome).toBe('completed')
+      runner.result()
+      await until(() => announced.length === 1)
+      expect(announced).toEqual(['finished'])
+    })
+
+    it('lifts a usage limit holding the chat, as a message starting a turn does', async () => {
+      await db.write('updateSession', {
+        id: sessionId,
+        usageLimit: { turnId: runner.turns[0]?.turnId as string, autoResume: false },
+      })
+      await sessions.queue(sessionId, { message: 'later' })
+      await wake()
+      await until(() => db.reads.getSession(sessionId)?.usageLimit === null)
+      wakeEnds()
+      await until(() => runner.turns.length === 2)
+      expect(prompts().at(-1)).toBe('later')
     })
 
     it('says it finished', async () => {
