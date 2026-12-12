@@ -300,6 +300,32 @@ describe('ClaudeRunner waking on its own', () => {
   })
 })
 
+describe('ClaudeRunner background tasks', () => {
+  it('reports what runs in the background, leaving out ambient tasks, and clears on close', () => {
+    const reported: string[][] = []
+    const runner = new ClaudeRunner(
+      { cwd: '/workspace' },
+      {
+        onOutput: () => {},
+        onStatus: () => {},
+        onBackgroundTasks: (tasks) => reported.push(tasks.map((t) => t.description)),
+      },
+    )
+    const handle = (message: object) =>
+      (runner as unknown as { handle(m: object): void }).handle(message)
+    const changed = (tasks: object[]) =>
+      handle({ type: 'system', subtype: 'background_tasks_changed', tasks })
+    const qa = { task_id: 'b1', task_type: 'local_bash', description: 'Run the QA suite' }
+    changed([qa, { task_id: 'w', task_type: 'monitor', description: 'watch', ambient: true }])
+    // The same set again is no news.
+    changed([qa, { task_id: 'w', task_type: 'monitor', description: 'watch', ambient: true }])
+    changed([])
+    changed([qa])
+    runner.close()
+    expect(reported).toEqual([['Run the QA suite'], [], ['Run the QA suite'], []])
+  })
+})
+
 describe('editSandbox', () => {
   const sandbox = editSandbox(['/workspace', '/shared'])
   const check = (tool_name: string, tool_input: unknown) =>

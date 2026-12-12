@@ -300,6 +300,7 @@ export {
 } from './scripts.ts'
 export {
   AgentEvent,
+  BackgroundTask,
   CheckpointCreatedEvent,
   CheckpointFileChange,
   isPersistedAgentPayload,

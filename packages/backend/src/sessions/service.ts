@@ -6,6 +6,7 @@ import {
   type ApprovalRequest,
   type ApprovalResponse,
   abandonedResponse,
+  type BackgroundTask,
   type ChatChoice,
   CLAUDE_DEFAULT_MODEL_SETTING,
   type CopilotModels,
@@ -283,6 +284,14 @@ export function createSessionService({
   const writes = new Map<string, Promise<unknown>>()
   /** Per session, the turn that started last: only its end drains the queue. */
   const latestTurn = new Map<string, string>()
+  /** What each chat's agent runs in the background: known only while its runner is alive. */
+  const background = new Map<string, BackgroundTask[]>()
+  function setBackground(sessionId: string, tasks: BackgroundTask[]) {
+    if (tasks.length === 0 && !background.has(sessionId)) return
+    if (tasks.length > 0) background.set(sessionId, tasks)
+    else background.delete(sessionId)
+    publish(sessionId, { kind: 'background', tasks })
+  }
   /** Queued messages held back while the user edits them. */
   const held = new Set<string>()
   /** Turns the user stopped: their end leaves the queue waiting for the user. */
@@ -576,6 +585,9 @@ export function createSessionService({
               .catch((error) => console.error(`[sessions] after a turn in ${session.id}:`, error))
           }
         },
+        onBackgroundTasks: (tasks) => {
+          if (!dropped.has(created)) setBackground(session.id, tasks)
+        },
         onHarnessSessionId: (harnessSessionId) => {
           if (dropped.has(created)) return
           void db.write('updateSession', { id: session.id, harnessSessionId })
@@ -718,6 +730,7 @@ export function createSessionService({
     runner?.close()
     await ending.get(sessionId)
     if (created) dropped.add(created)
+    setBackground(sessionId, [])
     await writes.get(sessionId)
   }
 
@@ -1713,6 +1726,7 @@ export function createSessionService({
       listener({ kind: 'approvals', pending: pendingApprovals(sessionId) })
       listener({ kind: 'queue', paused: session.queuePaused })
       listener({ kind: 'usageLimit', limit: session.usageLimit })
+      listener({ kind: 'background', tasks: background.get(sessionId) ?? [] })
       // What the subscriber already holds may have been reverted since.
       const reverted = log.reverted(sessionId, afterIndex)
       if (reverted.length > 0) listener({ kind: 'reverted', events: reverted })

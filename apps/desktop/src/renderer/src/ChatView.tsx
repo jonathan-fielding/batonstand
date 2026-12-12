@@ -39,6 +39,7 @@ import { ArtifactEmbed } from './ArtifactViews.tsx'
 import { Chip, FileChip, SentImage } from './AttachmentChips.tsx'
 import { useArtifactsEnabled, useMentionTemplates } from './artifacts.ts'
 import { useAttach, useAttachRequest } from './attachments.ts'
+import { BackgroundWork } from './BackgroundWork.tsx'
 import { ChatAnnouncer } from './ChatAnnouncer.tsx'
 import { ClearChatDialog, type ClearChoice } from './ClearChatDialog.tsx'
 import { composerKey, type useChatActions, useChats } from './chats.ts'
@@ -354,6 +355,9 @@ export function ChatView({
                 : undefined
             }
           />
+          {session && !running && feed.connected && feed.background.length > 0 && (
+            <BackgroundWork tasks={feed.background} />
+          )}
           {session && !feed.connected && (
             <p className="mt-3 text-sm text-fg-muted">Reconnecting…</p>
           )}

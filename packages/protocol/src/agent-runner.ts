@@ -8,6 +8,7 @@ export type AgentType = 'claude' | 'copilot'
 
 import type { ApprovalRequest, ApprovalResponse } from './approvals.ts'
 import type { EFFORT_LEVELS } from './models.ts'
+import type { BackgroundTask } from './session-events.ts'
 
 export type EffortLevel = (typeof EFFORT_LEVELS)[number]
 
@@ -49,6 +50,8 @@ export interface RunnerListeners {
   onOutput(output: RunnerOutput): void
   /** On `idle`, `endedTurnId` is the turn whose end made it idle. */
   onStatus(status: RunnerStatus, endedTurnId?: string): void
+  /** What runs in the background, whenever that changes: empty once the harness stops. */
+  onBackgroundTasks?(tasks: BackgroundTask[]): void
   /** The harness's own session id, for resuming after a restart. */
   onHarnessSessionId?(id: string): void
   /** The model the harness uses when none is chosen, as it reports when it starts. */

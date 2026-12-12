@@ -2,4 +2,4 @@
 '@batonstand/desktop': patch
 ---
 
-A chat now stays busy when Claude picks work back up on its own, such as after a background task or monitor finishes. Before, it showed idle and let you type while Claude was still working.
+A chat now shows when Claude has left work running in the background, such as a test run or a monitor. It shows what is running and for how long, until Claude picks up again. The chat also stays busy while Claude works on the result. Before, it looked finished and nothing showed that work was still going on.

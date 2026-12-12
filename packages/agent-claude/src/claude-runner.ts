@@ -18,6 +18,7 @@ import {
   type AgentRunner,
   type ApprovalDecision,
   type ApprovalRequest,
+  type BackgroundTask,
   EDIT_TOOLS as EDIT_TOOL_NAMES,
   planFeedbackMessage,
   type RunnerListeners,
@@ -233,6 +234,8 @@ export class ClaudeRunner implements AgentRunner {
    * left running) finished and woke it. The chat is busy until that answer's result.
    */
   private woken = false
+  /** What Claude Code says runs in the background, by task id. */
+  private background = new Map<string, BackgroundTask>()
 
   private readonly options: ClaudeRunnerOptions
   private readonly listeners: RunnerListeners
@@ -549,6 +552,7 @@ export class ClaudeRunner implements AgentRunner {
     this.approved.clear()
     this.sessionRules.clear()
     run?.close()
+    this.clearBackground()
   }
 
   private async consume(run: Query): Promise<void> {
@@ -562,6 +566,7 @@ export class ClaudeRunner implements AgentRunner {
     if (this.query !== run) return
     this.query = undefined
     this.input = undefined
+    this.clearBackground()
     this.failPending(failure ?? 'Claude Code stopped unexpectedly.')
   }
 
@@ -582,6 +587,9 @@ export class ClaudeRunner implements AgentRunner {
     if (message.type === 'system' && message.subtype === 'init' && this.namesDefault) {
       this.listeners.onDefaultModel?.(message.model)
     }
+    if (message.type === 'system' && message.subtype === 'background_tasks_changed') {
+      this.trackBackground(message.tasks)
+    }
     if (!turn) this.trackWake(message)
     if (isToolResult(message)) this.unconsumedSteers = 0
     // The shortened conversation now has an answer: a restart resumes all of it.
@@ -596,6 +604,46 @@ export class ClaudeRunner implements AgentRunner {
       }
       this.endTurn(turn)
     }
+  }
+
+  /**
+   * Claude Code sends the whole set each time it changes. Tasks it marks ambient (watchers it
+   * keeps by itself) aren't work the user waits on.
+   */
+  private trackBackground(
+    tasks: readonly {
+      task_id: string
+      task_type: string
+      description: string
+      ambient?: boolean
+    }[],
+  ): void {
+    const now = Date.now()
+    const next = new Map<string, BackgroundTask>()
+    for (const task of tasks) {
+      if (task.ambient) continue
+      next.set(task.task_id, {
+        id: task.task_id,
+        description: task.description,
+        type: task.task_type,
+        startedAt: this.background.get(task.task_id)?.startedAt ?? now,
+      })
+    }
+    const same =
+      next.size === this.background.size &&
+      [...next.values()].every((t) => {
+        const was = this.background.get(t.id)
+        return was?.description === t.description && was.type === t.type
+      })
+    this.background = next
+    if (!same) this.listeners.onBackgroundTasks?.([...next.values()])
+  }
+
+  /** The harness stopped: whatever it ran in the background stopped with it. */
+  private clearBackground(): void {
+    if (this.background.size === 0) return
+    this.background = new Map()
+    this.listeners.onBackgroundTasks?.([])
   }
 
   /** A result with no turn pending ends a wake-up's work; model output starts it. */

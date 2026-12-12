@@ -357,6 +357,24 @@ describe('the queue', () => {
     expect(queue()).toEqual([])
   })
 
+  it('tells subscribers what runs in the background, and forgets it with the runner', async () => {
+    await send('one')
+    const seen: number[] = []
+    sessions.subscribe(sessionId, -1, (item) => {
+      if (item.kind === 'background') seen.push(item.tasks.length)
+    })
+    const task = { id: 'b1', description: 'QA', type: 'local_bash', startedAt: 1 }
+    runner.listeners.onBackgroundTasks?.([task])
+    // A later subscriber is told on subscribe.
+    let late: number | undefined
+    sessions.subscribe(sessionId, -1, (item) => {
+      if (item.kind === 'background') late = item.tasks.length
+    })
+    expect(late).toBe(1)
+    await sessions.close(sessionId)
+    expect(seen).toEqual([0, 1, 0])
+  })
+
   it('holds a message while it is edited, then sends it on release', async () => {
     await send('one')
     const { userMessageId } = await send('editing')
