@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import {
+  AGENT_TURN_STARTED,
   type AgentRunner,
   FOLLOW_UP_SETTING,
   pendingMessages,
@@ -9,6 +10,7 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { type Database, openDatabase } from '../db/index.ts'
 import { fixtureDir } from '../git/test-repos.ts'
+import type { Usage } from '../usage/usage.ts'
 import { createSessionLog, type SessionLog } from './log.ts'
 import { createSessionService } from './service.ts'
 
@@ -30,7 +32,7 @@ class ScriptedRunner implements AgentRunner {
   steer(message: { userMessageId: string; prompt: string }) {
     if (this.status !== 'working') return undefined
     this.steers.push(message)
-    return this.turns.at(-1)?.turnId
+    return this.own ?? this.turns.at(-1)?.turnId
   }
   /** Ends the latest turn with the harness's result, as Claude Code does. */
   result(isError = false) {
@@ -42,10 +44,23 @@ class ScriptedRunner implements AgentRunner {
     })
     this.finish()
   }
-  /** Claude ends what it did by itself: idle, with no turn of ours ending. */
-  wakeEnds() {
+  /** The turn Claude started by itself, while it runs. */
+  own: string | undefined
+  /** Claude carries on by itself (a background task finished), as the Claude runner says. */
+  ownTurn(turnId = 'own') {
+    this.own = turnId
+    this.listeners.onTurnStarted?.(turnId)
+    this.listeners.onOutput({ rawPayload: { type: 'system', subtype: AGENT_TURN_STARTED }, turnId })
+    this.status = 'working'
+    this.listeners.onStatus('working')
+  }
+  /** Ends the turn Claude started by itself with its result. */
+  ownResult(isError = false) {
+    const turnId = this.own
+    this.own = undefined
+    this.listeners.onOutput({ rawPayload: { type: 'result', is_error: isError }, turnId })
     this.status = 'idle'
-    this.listeners.onStatus('idle')
+    this.listeners.onStatus('idle', turnId)
   }
   /** Ends the latest turn, or reports the end of `turnId` (a stale one, say). */
   finish(turnId = this.turns.at(-1)?.turnId) {
@@ -68,6 +83,8 @@ let sessionId: string
 let announced: string[]
 /** The messages looked through for typed mentions. */
 let lookedUp: string[]
+/** What was said of turns: to usage, and when one was wrapped up (pull requests read it). */
+let turnNews: string[]
 
 beforeAll(async () => {
   db = await openDatabase({
@@ -95,7 +112,17 @@ beforeEach(async () => {
   workspaceId = workspace.id
   announced = []
   lookedUp = []
+  turnNews = []
+  const usage = {
+    turnStarted: (turnId: string) => turnNews.push(`started ${turnId}`),
+    turnFinished: (_: unknown, turnId: string, outcome: string) =>
+      turnNews.push(`finished ${turnId} ${outcome}`),
+  }
   sessions = createSessionService({
+    usage: new Proxy(usage, {
+      get: (target, name) => target[name as keyof typeof target] ?? (() => {}),
+    }) as unknown as Usage,
+    onTurnEnd: ({ events }) => turnNews.push(`wrapped up ${events.length} events`),
     db,
     log,
     extensionMention: async () => 'mentioned.md',
@@ -347,16 +374,14 @@ describe('the queue', () => {
     expect(prompts().at(-1)).toBe('two')
   })
 
-  it('is busy while Claude wakes by itself, queueing what is sent, then sends it', async () => {
+  it('is busy while Claude carries on by itself, queueing what is sent, then sends it', async () => {
     await send('one')
     runner.finish()
     await until(() => db.reads.getSession(sessionId)?.status === 'idle')
-    // A background task finished: Claude answers it with no turn of ours.
-    runner.status = 'working'
-    runner.listeners.onStatus('working')
+    runner.ownTurn()
     await until(() => db.reads.getSession(sessionId)?.status === 'running')
     expect((await send('two')).state).toBe('queued')
-    runner.wakeEnds()
+    runner.ownResult()
     await until(() => runner.turns.length === 2)
     expect(prompts().at(-1)).toBe('two')
     expect(queue()).toEqual([])
@@ -459,16 +484,11 @@ describe('what’s announced', () => {
   })
 
   describe('when Claude carries on by itself', () => {
-    /** A background task finished: Claude answers it with no turn of ours, then ends. */
     const wake = async () => {
-      runner.status = 'working'
-      runner.listeners.onStatus('working')
+      runner.ownTurn()
       await until(() => db.reads.getSession(sessionId)?.status === 'running')
     }
-    const wakeEnds = (isError = false) => {
-      runner.listeners.onOutput({ rawPayload: { type: 'result', is_error: isError } })
-      runner.wakeEnds()
-    }
+    const wakeEnds = (isError = false) => runner.ownResult(isError)
     beforeEach(async () => {
       await send('one')
       runner.result()
@@ -481,6 +501,15 @@ describe('what’s announced', () => {
       wakeEnds()
       await until(() => announced.length === 1)
       expect(announced).toEqual(['finished'])
+    })
+
+    it('counts it as a turn and wraps it up like one', async () => {
+      turnNews.length = 0
+      await wake()
+      wakeEnds()
+      await until(() => announced.length === 1)
+      // The mark and the result: what pull request linking reads.
+      expect(turnNews).toEqual(['started own', 'finished own completed', 'wrapped up 2 events'])
     })
 
     it('says it failed', async () => {
@@ -499,6 +528,20 @@ describe('what’s announced', () => {
       await settle()
       expect(announced).toEqual([])
       expect(runner.turns).toHaveLength(1)
+    })
+
+    it('is a turn: a message steered in joins it', async () => {
+      await wake()
+      await sessions.send(sessionId, { message: 'and check the logs', mode: 'steer' })
+      wakeEnds()
+      await until(() => announced.length === 1)
+      const own = log.turns(sessionId).find((t) => t.turnId === 'own')
+      expect(own?.outcome).toBe('completed')
+      expect(own?.userMessageId).toBeUndefined()
+      const steered = log
+        .read(sessionId)
+        .find((e) => e.type === 'userMessage' && e.message === 'and check the logs')
+      expect(steered).toMatchObject({ turnId: 'own', steered: true })
     })
 
     it('sends what was queued instead, and says so once that finishes', async () => {

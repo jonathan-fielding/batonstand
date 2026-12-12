@@ -1,3 +1,4 @@
+import type { StoredSessionEvent } from '@batonstand/protocol'
 import { describe, expect, it } from 'vitest'
 import { findMatches, findTargets, occurrences } from './find.ts'
 import { TRANSCRIPT_FIXTURES } from './fixtures.ts'
@@ -53,6 +54,45 @@ const shape = (nodes: readonly TranscriptNode[]): string[] =>
         ? `group(${node.items.length})`
         : `summary(${shape(node.nodes).join(' ')})`,
   )
+
+describe('a turn Claude started by itself', () => {
+  it('shows where it started, and folds on its own', () => {
+    let at = 0
+    const stored = (rawPayload: unknown, turnId: string) =>
+      ({
+        type: 'agent',
+        eventId: `e${at}`,
+        sessionIndex: at++,
+        receivedAt: 0,
+        revertedAt: null,
+        rawPayload,
+        turnId,
+      }) as StoredSessionEvent
+    const said = (text: string) => ({
+      type: 'assistant',
+      message: { content: [{ type: 'text', text }] },
+    })
+    const bash = (id: string) => ({
+      type: 'assistant',
+      message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command: 'ls' } }] },
+    })
+    const transcript = buildTranscript([
+      stored({ type: 'system', subtype: 'batonstand_turn_started' }, 'own'),
+      stored(bash('a'), 'own'),
+      stored(bash('b'), 'own'),
+      stored(bash('c'), 'own'),
+      stored(said('QA passed'), 'own'),
+      stored({ type: 'result', duration_ms: 5 }, 'own'),
+    ])
+    expect(transcript[0]?.kind).toBe('resumed')
+    expect(shape(layoutTranscript(transcript))).toEqual([
+      'resumed',
+      'summary(Bash Bash Bash)',
+      'text',
+      'turnEnd',
+    ])
+  })
+})
 
 describe('sub-agents', () => {
   it('puts what a sub-agent says and does inside the call that started it', () => {

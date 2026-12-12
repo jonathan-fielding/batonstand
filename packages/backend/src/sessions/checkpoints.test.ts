@@ -147,6 +147,31 @@ describe('turn checkpoints', () => {
     expect(existsSync(file('new.txt'))).toBe(false)
   })
 
+  it('checkpoints a turn Claude started by itself, so its changes can be undone', async () => {
+    await turn('start the QA run', () => {})
+    writeFileSync(file('report.txt'), 'before\n')
+    // The QA run finished: Claude carries on by itself and writes the report.
+    const writesAllowed = runner.listeners.onTurnStarted?.('own')
+    runner.listeners.onOutput({
+      rawPayload: { type: 'system', subtype: 'batonstand_turn_started' },
+      turnId: 'own',
+    })
+    await until(() => status() === 'running')
+    await writesAllowed
+    writeFileSync(file('report.txt'), 'QA passed\n')
+    runner.listeners.onOutput({ rawPayload: { type: 'result' }, turnId: 'own' })
+    runner.listeners.onStatus('idle', 'own')
+    await until(() => status() === 'idle' && checkpoints().length === 4)
+    const own = checkpoints().filter((e) => e.turnId === 'own')
+    expect(own.map((e) => e.type === 'checkpointCreated' && e.checkpointType)).toEqual([
+      'start',
+      'end',
+    ])
+    expect(own[1]).toMatchObject({ diff: [{ path: 'report.txt', status: 'M' }] })
+    await sessions.undoFileChanges(sessionId, 'own', 'report.txt')
+    expect(readFileSync(file('report.txt'), 'utf8')).toBe('before\n')
+  })
+
   it('records an empty list for a turn that changed nothing', async () => {
     await turn('just talk', () => {})
     expect(checkpoints().at(-1)).toMatchObject({ checkpointType: 'end', diff: [] })

@@ -2,8 +2,8 @@ import type { StoredSessionEvent } from './session-events.ts'
 
 export interface Turn {
   turnId: string
-  /** The `sent` user message that started it. */
-  userMessageId: string
+  /** The `sent` user message that started it; none when Claude started it by itself. */
+  userMessageId?: string
   startIndex: number
   /** The index of the event that ended it; null while it runs. */
   endIndex: number | null
@@ -16,6 +16,18 @@ interface ResultPayload {
   parent_tool_use_id?: string | null
 }
 
+/**
+ * The first event of a turn Claude started by itself: a background task (a command, a monitor)
+ * finished, and Claude carries on with what it found, with no message from the user.
+ */
+export const AGENT_TURN_STARTED = 'batonstand_turn_started'
+
+export const isAgentTurnStart = (payload: unknown) =>
+  typeof payload === 'object' &&
+  payload !== null &&
+  (payload as { type?: unknown }).type === 'system' &&
+  (payload as { subtype?: unknown }).subtype === AGENT_TURN_STARTED
+
 const isTurnResult = (payload: unknown): payload is ResultPayload =>
   typeof payload === 'object' &&
   payload !== null &&
@@ -25,7 +37,7 @@ const isTurnResult = (payload: unknown): payload is ResultPayload =>
 
 /**
  * Turns in a session: each starts with a `sent` user message carrying a
- * `turnId` and ends with the harness's `result` for that turn (failed if `is_error`). A result
+ * `turnId`, or the runner's mark of a turn Claude started by itself, and ends with the harness's `result` for that turn (failed if `is_error`). A result
  * for a turn that wasn't started, or that already ended, is ignored. Events must be in index
  * order; reverted ones should be left out.
  */
@@ -38,6 +50,16 @@ export function deriveTurns(events: readonly StoredSessionEvent[]): Turn[] {
       const turn: Turn = {
         turnId: event.turnId,
         userMessageId: event.id,
+        startIndex: event.sessionIndex,
+        endIndex: null,
+        outcome: 'running',
+      }
+      turns.push(turn)
+      byId.set(event.turnId, turn)
+    } else if (event.type === 'agent' && event.turnId && isAgentTurnStart(event.rawPayload)) {
+      if (byId.has(event.turnId)) continue
+      const turn: Turn = {
+        turnId: event.turnId,
         startIndex: event.sessionIndex,
         endIndex: null,
         outcome: 'running',

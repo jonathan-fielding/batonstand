@@ -277,26 +277,50 @@ describe('ClaudeRunner against a recorded SDK stream', () => {
   })
 })
 
-describe('ClaudeRunner waking on its own', () => {
-  it('is busy while Claude answers a finished background task, then idle', () => {
-    const statuses: RunnerStatus[] = []
+describe('ClaudeRunner when Claude carries on by itself', () => {
+  it('makes that a turn of its own: marked, checkpointed, ended by its result', async () => {
+    const outputs: RunnerOutput[] = []
+    const statuses: [RunnerStatus, string | undefined][] = []
+    const started: string[] = []
     const runner = new ClaudeRunner(
       { cwd: '/workspace' },
-      { onOutput: () => {}, onStatus: (status) => statuses.push(status) },
+      {
+        onOutput: (output) => outputs.push(output),
+        onStatus: (status, ended) => statuses.push([status, ended]),
+        onTurnStarted: (turnId) => {
+          started.push(turnId)
+          return Promise.resolve()
+        },
+      },
     )
     const handle = (message: object) =>
       (runner as unknown as { handle(m: object): void }).handle(message)
     handle({ type: 'system', subtype: 'task_notification' })
-    expect(statuses).toEqual([])
-    // A sub-agent's output is not Claude waking.
+    // A sub-agent's output is not Claude carrying on.
     handle({ type: 'assistant', parent_tool_use_id: 'agent-1' })
-    expect(statuses).toEqual([])
+    expect(started).toEqual([])
     handle({ type: 'stream_event' })
     handle({ type: 'assistant' })
-    expect(statuses).toEqual(['working'])
+    expect(started).toHaveLength(1)
+    const turnId = started[0]
     expect(runner.status).toBe('working')
     handle({ type: 'result', subtype: 'success' })
-    expect(statuses).toEqual(['working', 'idle'])
+    expect(statuses).toEqual([
+      ['working', undefined],
+      ['idle', turnId],
+    ])
+    const own = outputs.filter((o) => o.turnId === turnId).map((o) => o.rawPayload)
+    expect(own).toEqual([
+      { type: 'system', subtype: 'batonstand_turn_started' },
+      { type: 'stream_event' },
+      { type: 'assistant' },
+      { type: 'result', subtype: 'success' },
+    ])
+    expect(outputs.every((o) => o.userMessageId === undefined)).toBe(true)
+    // What it did makes a turn, which the transcript and checkpoints know.
+    const turns = deriveTurns(asStored(outputs))
+    expect(turns).toEqual([expect.objectContaining({ turnId, outcome: 'completed' })])
+    expect(turns[0]?.userMessageId).toBeUndefined()
   })
 })
 
@@ -396,7 +420,7 @@ describe('ClaudeRunner with work in the background', () => {
     expect(calls).toEqual(['interrupt'])
     runner.close()
     const last = outputs.at(-1)
-    expect(last?.turnId).toBeUndefined()
+    expect(last?.turnId).toBe(outputs[0]?.turnId)
     expect(last?.rawPayload).toMatchObject({ type: 'result', is_error: true })
     expect(statuses).toEqual(['working', 'idle'])
   })

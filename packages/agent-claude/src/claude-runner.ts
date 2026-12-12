@@ -14,6 +14,7 @@ import {
   query as sdkQuery,
 } from '@anthropic-ai/claude-agent-sdk'
 import {
+  AGENT_TURN_STARTED,
   AgentQuestion,
   type AgentRunner,
   type ApprovalDecision,
@@ -208,6 +209,14 @@ const runnerError = (reason: string) => ({
   batonstand_runner_error: true,
 })
 
+/** A turn of ours, or one Claude started by itself (which has no message of the user's). */
+type PendingTurn = Pick<TurnRequest, 'turnId' | 'writesAllowed'> & { userMessageId?: string }
+
+/** Claude answering at the top level: with no turn pending, it started one by itself. */
+const startsOwnTurn = (message: SDKMessage) =>
+  (message.type === 'assistant' || message.type === 'stream_event') &&
+  !(message as { parent_tool_use_id?: string | null }).parent_tool_use_id
+
 const isTurnResult = (message: SDKMessage) =>
   message.type === 'result' &&
   !(message as { parent_tool_use_id?: string | null }).parent_tool_use_id
@@ -228,7 +237,7 @@ export class ClaudeRunner implements AgentRunner {
   private harnessSessionId: string | undefined
   /** Where to cut the resumed conversation, until the agent has answered from there. */
   private resumeAt: string | undefined
-  private readonly pending: TurnRequest[] = []
+  private readonly pending: PendingTurn[] = []
   private currentStatus: RunnerStatus = 'idle'
   private closed = false
   /** The harness's current permission mode. */
@@ -238,11 +247,6 @@ export class ClaudeRunner implements AgentRunner {
   /** Steers pushed into the running turn that no tool result has carried to the model yet. */
   private unconsumedSteers = 0
   private heldResult: ReturnType<typeof setTimeout> | undefined
-  /**
-   * Claude is answering with no turn of ours pending: a background task (a monitor, a command
-   * left running) finished and woke it. The chat is busy until that answer's result.
-   */
-  private woken = false
   /** What Claude Code says runs in the background, by task id. */
   private background = new Map<string, BackgroundTask>()
 
@@ -281,8 +285,6 @@ export class ClaudeRunner implements AgentRunner {
       })
     }
 
-    // A turn of ours takes over from a wake-up: its result ends the chat's work.
-    this.woken = false
     this.pending.push(turn)
     this.setStatus('working')
     this.input?.push({
@@ -319,8 +321,7 @@ export class ClaudeRunner implements AgentRunner {
   }
 
   async interrupt(): Promise<void> {
-    // A wake-up is Claude's own turn: stopping it stops Claude too.
-    if (this.pending.length > 0 || this.woken) await this.query?.interrupt()
+    if (this.pending.length > 0) await this.query?.interrupt()
   }
 
   close(): void {
@@ -599,6 +600,7 @@ export class ClaudeRunner implements AgentRunner {
       this.harnessSessionId = sessionId
       this.listeners.onHarnessSessionId?.(sessionId)
     }
+    if (this.pending.length === 0 && startsOwnTurn(message)) this.startOwnTurn()
     const turn = this.pending[0]
     clearTimeout(this.heldResult)
     this.listeners.onOutput({
@@ -613,7 +615,6 @@ export class ClaudeRunner implements AgentRunner {
     if (message.type === 'system' && message.subtype === 'background_tasks_changed') {
       this.trackBackground(message.tasks)
     }
-    if (!turn) this.trackWake(message)
     if (isToolResult(message)) this.unconsumedSteers = 0
     // The shortened conversation now has an answer: a restart resumes all of it.
     if (message.type === 'assistant' && !message.error) this.resumeAt = undefined
@@ -669,23 +670,19 @@ export class ClaudeRunner implements AgentRunner {
     this.listeners.onBackgroundTasks?.([])
   }
 
-  /** A result with no turn pending ends a wake-up's work; model output starts it. */
-  private trackWake(message: SDKMessage): void {
-    if (this.woken) {
-      if (isTurnResult(message)) {
-        this.woken = false
-        this.setStatus('idle')
-      }
-      return
-    }
-    const top = !(message as { parent_tool_use_id?: string | null }).parent_tool_use_id
-    if (top && (message.type === 'assistant' || message.type === 'stream_event')) {
-      this.woken = true
-      this.setStatus('working')
-    }
+  /**
+   * Claude carries on by itself, with no turn of ours pending: a background task finished.
+   * That's a turn of its own, marked as such, which ends with its result like any other.
+   */
+  private startOwnTurn(): void {
+    const turnId = randomUUID()
+    const writesAllowed = this.listeners.onTurnStarted?.(turnId)
+    this.pending.push({ turnId, writesAllowed })
+    this.listeners.onOutput({ rawPayload: { type: 'system', subtype: AGENT_TURN_STARTED }, turnId })
+    this.setStatus('working')
   }
 
-  private endTurn(turn: TurnRequest): void {
+  private endTurn(turn: PendingTurn): void {
     if (this.pending[0] !== turn) return
     this.pending.shift()
     if (this.pending.length === 0) this.setStatus('idle', turn.turnId)
@@ -695,11 +692,6 @@ export class ClaudeRunner implements AgentRunner {
   private failPending(reason: string): void {
     clearTimeout(this.heldResult)
     this.unconsumedSteers = 0
-    // Claude was carrying on by itself: that ends in the same error, with no turn of ours.
-    if (this.woken) {
-      this.woken = false
-      this.listeners.onOutput({ rawPayload: runnerError(reason) })
-    }
     const last = this.pending.at(-1)?.turnId
     for (const turn of this.pending.splice(0)) {
       this.listeners.onOutput({
