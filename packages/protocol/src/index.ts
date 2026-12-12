@@ -366,7 +366,6 @@ export { MAX_TERMINALS, TerminalOutput, TerminalSize, TerminalTab } from './term
 export * from './themes.ts'
 export {
   AGENT_TURN_STARTED,
-  agentTurnReason,
   deriveTurns,
   isAgentTurnStart,
   runningTurn,

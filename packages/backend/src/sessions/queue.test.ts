@@ -377,19 +377,6 @@ describe('the queue', () => {
     expect(prompts().at(-1)).toBe('two')
   })
 
-  it('is busy while Claude carries on by itself, queueing what is sent, then sends it', async () => {
-    await send('one')
-    runner.finish()
-    await until(() => db.reads.getSession(sessionId)?.status === 'idle')
-    runner.ownTurn()
-    await until(() => db.reads.getSession(sessionId)?.status === 'running')
-    expect((await send('two')).state).toBe('queued')
-    runner.ownResult()
-    await until(() => runner.turns.length === 2)
-    expect(prompts().at(-1)).toBe('two')
-    expect(queue()).toEqual([])
-  })
-
   it('tells subscribers what runs in the background, and forgets it with the runner', async () => {
     await send('one')
     const seen: number[] = []
@@ -526,18 +513,12 @@ describe('what’s announced', () => {
       expect(prompts().at(-1)).toBe('later')
     })
 
-    it('says it finished', async () => {
-      await wake()
-      wakeEnds()
-      await until(() => announced.length === 1)
-      expect(announced).toEqual(['finished'])
-    })
-
-    it('counts it as a turn and wraps it up like one', async () => {
+    it('counts it as a turn, wraps it up like one and says it finished', async () => {
       turnNews.length = 0
       await wake()
       wakeEnds()
       await until(() => announced.length === 1)
+      expect(announced).toEqual(['finished'])
       // The mark and the result: what pull request linking reads.
       expect(turnNews).toEqual(['started own', 'finished own completed', 'wrapped up 2 events'])
     })

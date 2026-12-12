@@ -544,7 +544,7 @@ function Item({ item, ...props }: { item: TranscriptItem } & ItemProps) {
       return (
         <div data-testid="resumed" className="flex items-center gap-2 text-xs text-fg-muted">
           <span className="h-px flex-1 bg-border" />
-          Background work finished · Claude carried on
+          Claude carried on by itself
           <span className="h-px flex-1 bg-border" />
         </div>
       )

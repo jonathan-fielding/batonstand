@@ -247,8 +247,6 @@ export class ClaudeRunner implements AgentRunner {
   /** Steers pushed into the running turn that no tool result has carried to the model yet. */
   private unconsumedSteers = 0
   private heldResult: ReturnType<typeof setTimeout> | undefined
-  /** A turn ended with a steer still unanswered: Claude Code answers it next, on its own. */
-  private lateSteer = false
   /** What Claude Code says runs in the background, by task id. */
   private background = new Map<string, BackgroundTask>()
 
@@ -287,8 +285,6 @@ export class ClaudeRunner implements AgentRunner {
       })
     }
 
-    // The late steer, if any, is answered first, in this turn.
-    this.lateSteer = false
     this.pending.push(turn)
     this.setStatus('working')
     this.input?.push({
@@ -627,10 +623,7 @@ export class ClaudeRunner implements AgentRunner {
         // A steer is still waiting: Claude Code runs it next, in this turn. If nothing comes,
         // the turn ends after all.
         this.unconsumedSteers = 0
-        this.heldResult = setTimeout(() => {
-          this.lateSteer = true
-          this.endTurn(turn)
-        }, STEER_WAIT_MS)
+        this.heldResult = setTimeout(() => this.endTurn(turn), STEER_WAIT_MS)
         return
       }
       this.endTurn(turn)
@@ -639,7 +632,7 @@ export class ClaudeRunner implements AgentRunner {
 
   /**
    * Claude Code sends the whole set each time it changes. Tasks it marks ambient (watchers it
-   * keeps by itself) aren't work the user waits on.
+   * keeps by itself) aren't work the user waits on; each task keeps when it was first seen.
    */
   private trackBackground(
     tasks: readonly {
@@ -660,14 +653,8 @@ export class ClaudeRunner implements AgentRunner {
         startedAt: this.background.get(task.task_id)?.startedAt ?? now,
       })
     }
-    const same =
-      next.size === this.background.size &&
-      [...next.values()].every((t) => {
-        const was = this.background.get(t.id)
-        return was?.description === t.description && was.type === t.type
-      })
     this.background = next
-    if (!same) this.listeners.onBackgroundTasks?.([...next.values()])
+    this.listeners.onBackgroundTasks?.([...next.values()])
   }
 
   /** The harness stopped: whatever it ran in the background stopped with it. */
@@ -678,20 +665,15 @@ export class ClaudeRunner implements AgentRunner {
   }
 
   /**
-   * Claude carries on by itself, with no turn of ours pending: a background task finished.
-   * That's a turn of its own, marked as such, which ends with its result like any other.
+   * Claude carries on by itself, with no turn of ours pending: a background task finished, or
+   * it answers a steer that came too late. That's a turn of its own, marked as such, which ends
+   * with its result like any other.
    */
   private startOwnTurn(): void {
     const turnId = randomUUID()
-    // Answering a steer that came too late isn't Claude carrying on by itself.
-    const reason = this.lateSteer ? 'steer' : 'background'
-    this.lateSteer = false
     const writesAllowed = this.listeners.onTurnStarted?.(turnId)
     this.pending.push({ turnId, writesAllowed })
-    this.listeners.onOutput({
-      rawPayload: { type: 'system', subtype: AGENT_TURN_STARTED, reason },
-      turnId,
-    })
+    this.listeners.onOutput({ rawPayload: { type: 'system', subtype: AGENT_TURN_STARTED }, turnId })
     this.setStatus('working')
   }
 
@@ -705,7 +687,6 @@ export class ClaudeRunner implements AgentRunner {
   private failPending(reason: string): void {
     clearTimeout(this.heldResult)
     this.unconsumedSteers = 0
-    this.lateSteer = false
     const last = this.pending.at(-1)?.turnId
     for (const turn of this.pending.splice(0)) {
       this.listeners.onOutput({

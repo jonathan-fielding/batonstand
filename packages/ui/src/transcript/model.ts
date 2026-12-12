@@ -1,5 +1,4 @@
 import {
-  agentTurnReason,
   type CheckpointFileChange,
   clearsConversation,
   fileRevert,
@@ -81,7 +80,7 @@ export type TranscriptItem =
       detail?: string
     }
   | { kind: 'compact'; key: string; index: number }
-  /** Claude carried on by itself: something it left running in the background finished. */
+  /** Claude carried on by itself, with no message from the user. */
   | { kind: 'resumed'; key: string; index: number }
   /** A `/clear`: the agent has nothing from before it. */
   | { kind: 'cleared'; key: string; index: number }
@@ -399,13 +398,10 @@ export function buildTranscript(events: readonly StoredSessionEvent[]): Transcri
     const into = run?.items ?? items
 
     if (isAgentTurnStart(payload)) {
-      // A turn of its own, as a message would start. Answering a late steer, it follows on
-      // from the message steered in, which is already in sight.
+      // A turn of its own, as a message would start.
       stopped = false
       explained = false
-      if (agentTurnReason(payload) === 'background') {
-        items.push({ kind: 'resumed', key: `b${index}`, index })
-      }
+      items.push({ kind: 'resumed', key: `b${index}`, index })
       continue
     }
     if (payload.type === 'assistant') {

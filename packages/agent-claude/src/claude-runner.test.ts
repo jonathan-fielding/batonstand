@@ -277,85 +277,14 @@ describe('ClaudeRunner against a recorded SDK stream', () => {
   })
 })
 
-describe('ClaudeRunner when Claude carries on by itself', () => {
-  it('makes that a turn of its own: marked, checkpointed, ended by its result', async () => {
-    const outputs: RunnerOutput[] = []
-    const statuses: [RunnerStatus, string | undefined][] = []
-    const started: string[] = []
-    const runner = new ClaudeRunner(
-      { cwd: '/workspace' },
-      {
-        onOutput: (output) => outputs.push(output),
-        onStatus: (status, ended) => statuses.push([status, ended]),
-        onTurnStarted: (turnId) => {
-          started.push(turnId)
-          return Promise.resolve()
-        },
-      },
-    )
-    const handle = (message: object) =>
-      (runner as unknown as { handle(m: object): void }).handle(message)
-    handle({ type: 'system', subtype: 'task_notification' })
-    // A sub-agent's output is not Claude carrying on.
-    handle({ type: 'assistant', parent_tool_use_id: 'agent-1' })
-    expect(started).toEqual([])
-    handle({ type: 'stream_event' })
-    handle({ type: 'assistant' })
-    expect(started).toHaveLength(1)
-    const turnId = started[0]
-    expect(runner.status).toBe('working')
-    handle({ type: 'result', subtype: 'success' })
-    expect(statuses).toEqual([
-      ['working', undefined],
-      ['idle', turnId],
-    ])
-    const own = outputs.filter((o) => o.turnId === turnId).map((o) => o.rawPayload)
-    expect(own).toEqual([
-      { type: 'system', subtype: 'batonstand_turn_started', reason: 'background' },
-      { type: 'stream_event' },
-      { type: 'assistant' },
-      { type: 'result', subtype: 'success' },
-    ])
-    expect(outputs.every((o) => o.userMessageId === undefined)).toBe(true)
-    // What it did makes a turn, which the transcript and checkpoints know.
-    const turns = deriveTurns(asStored(outputs))
-    expect(turns).toEqual([expect.objectContaining({ turnId, outcome: 'completed' })])
-    expect(turns[0]?.userMessageId).toBeUndefined()
-  })
-})
-
-describe('ClaudeRunner background tasks', () => {
-  it('reports what runs in the background, leaving out ambient tasks, and clears on close', () => {
-    const reported: string[][] = []
-    const runner = new ClaudeRunner(
-      { cwd: '/workspace' },
-      {
-        onOutput: () => {},
-        onStatus: () => {},
-        onBackgroundTasks: (tasks) => reported.push(tasks.map((t) => t.description)),
-      },
-    )
-    const handle = (message: object) =>
-      (runner as unknown as { handle(m: object): void }).handle(message)
-    const changed = (tasks: object[]) =>
-      handle({ type: 'system', subtype: 'background_tasks_changed', tasks })
-    const qa = { task_id: 'b1', task_type: 'local_bash', description: 'Run the QA suite' }
-    changed([qa, { task_id: 'w', task_type: 'monitor', description: 'watch', ambient: true }])
-    // The same set again is no news.
-    changed([qa, { task_id: 'w', task_type: 'monitor', description: 'watch', ambient: true }])
-    changed([])
-    changed([qa])
-    runner.close()
-    expect(reported).toEqual([['Run the QA suite'], [], ['Run the QA suite'], []])
-  })
-})
-
 describe('ClaudeRunner with work in the background', () => {
-  /** A runner on a stand-in query, recording what is asked of it. */
+  /** A runner on a stand-in query, recording what it reports and what is asked of it. */
   function standIn() {
     const calls: string[] = []
     const outputs: RunnerOutput[] = []
-    const statuses: RunnerStatus[] = []
+    const statuses: [RunnerStatus, string | undefined][] = []
+    const started: string[] = []
+    const background: string[][] = []
     // A restart starts this one: it never answers.
     const restarted = (() => {
       calls.push('start')
@@ -368,7 +297,12 @@ describe('ClaudeRunner with work in the background', () => {
     }) as unknown as typeof query
     const runner = new ClaudeRunner(
       { cwd: '/workspace', query: restarted },
-      { onOutput: (o) => outputs.push(o), onStatus: (s) => statuses.push(s) },
+      {
+        onOutput: (o) => outputs.push(o),
+        onStatus: (status, ended) => statuses.push([status, ended]),
+        onTurnStarted: (turnId) => void started.push(turnId),
+        onBackgroundTasks: (tasks) => background.push(tasks.map((t) => t.description)),
+      },
     )
     const inner = runner as unknown as {
       handle(m: object): void
@@ -386,49 +320,72 @@ describe('ClaudeRunner with work in the background', () => {
     }
     inner.input = { push: () => {}, end: () => {} }
     inner.config = { model: 'claude-haiku-5-5', effort: 'low' }
+    const handle = inner.handle.bind(runner)
     const changed = (tasks: object[]) =>
-      inner.handle({ type: 'system', subtype: 'background_tasks_changed', tasks })
-    return { runner, calls, outputs, statuses, handle: inner.handle.bind(runner), changed }
+      handle({ type: 'system', subtype: 'background_tasks_changed', tasks })
+    return { runner, calls, outputs, statuses, started, background, handle, changed }
   }
   const qa = { task_id: 'b1', task_type: 'local_bash', description: 'QA' }
-  const turn = (model: string) => ({
+  const turn = (model: string, effort: 'low' | 'high' = 'high') => ({
     userMessageId: 'm',
     turnId: 't',
     prompt: 'how is it going?',
     model,
-    effort: 'high' as const,
+    effort,
   })
+  const marker = { type: 'system', subtype: 'batonstand_turn_started' }
 
-  it('changes model and effort in place, so what runs in the background keeps running', () => {
-    const { runner, calls, changed } = standIn()
+  it('reports what runs in the background, leaving out ambient tasks, and clears on close', () => {
+    const { runner, background, changed } = standIn()
+    const watcher = { task_id: 'w', task_type: 'monitor', description: 'watch', ambient: true }
+    changed([qa, watcher])
+    changed([])
     changed([qa])
-    runner.send(turn('claude-sonnet-5-5'))
-    expect(calls).toEqual(['model claude-sonnet-5-5', 'effort high'])
-  })
-
-  it('starts again for new settings when nothing runs in the background', () => {
-    const { runner, calls } = standIn()
-    runner.send(turn('claude-sonnet-5-5'))
-    expect(calls).toEqual(['close', 'start'])
     runner.close()
+    expect(background).toEqual([['QA'], [], ['QA'], []])
   })
 
-  it('marks a turn answering a steer that came too late as that, not background work', () => {
+  it('makes Claude carrying on by itself a turn of its own, ended by its result', () => {
+    const { outputs, statuses, started, handle } = standIn()
+    handle({ type: 'system', subtype: 'task_notification' })
+    // A sub-agent's output is not Claude carrying on.
+    handle({ type: 'assistant', parent_tool_use_id: 'agent-1' })
+    expect(started).toEqual([])
+    handle({ type: 'stream_event' })
+    handle({ type: 'assistant' })
+    handle({ type: 'result', subtype: 'success' })
+    const [turnId] = started
+    expect(started).toHaveLength(1)
+    expect(statuses).toEqual([
+      ['working', undefined],
+      ['idle', turnId],
+    ])
+    const own = outputs.filter((o) => o.turnId === turnId).map((o) => o.rawPayload)
+    expect(own).toEqual([
+      marker,
+      { type: 'stream_event' },
+      { type: 'assistant' },
+      { type: 'result', subtype: 'success' },
+    ])
+    // A turn the transcript and checkpoints know, with no message of the user's.
+    const turns = deriveTurns(asStored(outputs))
+    expect(turns).toEqual([expect.objectContaining({ turnId, outcome: 'completed' })])
+    expect(turns[0]?.userMessageId).toBeUndefined()
+  })
+
+  it('makes answering a steer that came too late a turn of its own too', () => {
     vi.useFakeTimers()
     try {
       const { runner, outputs, handle } = standIn()
-      runner.send({ ...turn('claude-haiku-5-5'), effort: 'low' })
+      runner.send(turn('claude-haiku-5-5', 'low'))
       runner.steer({ userMessageId: 's', prompt: 'and check the logs' })
       // The turn's result comes before the steer joins it; nothing follows for a while.
       handle({ type: 'result', subtype: 'success' })
       vi.advanceTimersByTime(5_000)
       expect(runner.status).toBe('idle')
       handle({ type: 'assistant' })
-      expect(outputs.at(-2)?.rawPayload).toEqual({
-        type: 'system',
-        subtype: 'batonstand_turn_started',
-        reason: 'steer',
-      })
+      expect(outputs.at(-2)?.rawPayload).toEqual(marker)
+      expect(runner.status).toBe('working')
     } finally {
       vi.useRealTimers()
     }
@@ -443,7 +400,21 @@ describe('ClaudeRunner with work in the background', () => {
     const last = outputs.at(-1)
     expect(last?.turnId).toBe(outputs[0]?.turnId)
     expect(last?.rawPayload).toMatchObject({ type: 'result', is_error: true })
-    expect(statuses).toEqual(['working', 'idle'])
+    expect(statuses.map(([status]) => status)).toEqual(['working', 'idle'])
+  })
+
+  it('changes model and effort in place, so what runs in the background keeps running', () => {
+    const { runner, calls, changed } = standIn()
+    changed([qa])
+    runner.send(turn('claude-sonnet-5-5'))
+    expect(calls).toEqual(['model claude-sonnet-5-5', 'effort high'])
+  })
+
+  it('starts again for new settings when nothing runs in the background', () => {
+    const { runner, calls } = standIn()
+    runner.send(turn('claude-sonnet-5-5'))
+    expect(calls).toEqual(['close', 'start'])
+    runner.close()
   })
 })
 
