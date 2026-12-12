@@ -306,7 +306,8 @@ export class ClaudeRunner implements AgentRunner {
   }
 
   async interrupt(): Promise<void> {
-    if (this.pending.length > 0) await this.query?.interrupt()
+    // A wake-up is Claude's own turn: stopping it stops Claude too.
+    if (this.pending.length > 0 || this.woken) await this.query?.interrupt()
   }
 
   close(): void {

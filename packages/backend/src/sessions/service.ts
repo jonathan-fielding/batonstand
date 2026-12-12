@@ -284,6 +284,10 @@ export function createSessionService({
   const writes = new Map<string, Promise<unknown>>()
   /** Per session, the turn that started last: only its end drains the queue. */
   const latestTurn = new Map<string, string>()
+  /** Chats whose wake-up (Claude carrying on by itself) ended in an error. */
+  const failedWakes = new Set<string>()
+  /** Chats whose wake-up the user stopped: no news to them, and nothing queued goes next. */
+  const stoppedWakes = new Set<string>()
   /** What each chat's agent runs in the background: known only while its runner is alive. */
   const background = new Map<string, BackgroundTask[]>()
   function setBackground(sessionId: string, tasks: BackgroundTask[]) {
@@ -540,6 +544,10 @@ export function createSessionService({
           if ((rawPayload as { error?: unknown } | null)?.error === 'authentication_failed') {
             stale.add(session.id)
           }
+          const payload = rawPayload as { type?: unknown; is_error?: unknown } | null
+          if (!turnId && payload?.type === 'result' && payload.is_error === true) {
+            failedWakes.add(session.id)
+          }
           for (const call of toolCalls(rawPayload)) {
             usage?.toolUsed(chatRef(session), turnId, call.name, call.id)
           }
@@ -557,6 +565,8 @@ export function createSessionService({
         onStatus: (status, endedTurnId) => {
           // Claude woke up by itself (a background task finished): the chat is busy again.
           if (status === 'working' && !dropped.has(created)) {
+            failedWakes.delete(session.id)
+            stoppedWakes.delete(session.id)
             const current = db.reads.getSession(session.id)?.status
             if (current && !isBusy(current)) void setStatus(session.id, 'running').catch(() => {})
           }
@@ -574,8 +584,13 @@ export function createSessionService({
               // Then the next queued message, if this was the turn that ran last.
               .then(async () => {
                 // Without a turn, Claude finished a wake-up: queued messages go next.
+                // Then, as after a turn, the user hears it's done.
                 if (!endedTurnId) {
-                  await drain(session.id)
+                  const failed = failedWakes.delete(session.id)
+                  if (stoppedWakes.delete(session.id) || closing) return
+                  const more = await drain(session.id)
+                  if (!more)
+                    onAttention?.({ sessionId: session.id, kind: failed ? 'failed' : 'finished' })
                   return
                 }
                 const more = await drain(session.id, endedTurnId)
@@ -1694,6 +1709,8 @@ export function createSessionService({
       const turnId = latestTurn.get(sessionId)
       const status = db.reads.getSession(sessionId)?.status
       if (turnId && status && isBusy(status)) stopped.add(turnId)
+      // Busy with no turn of ours is Claude carrying on by itself.
+      if (status && isBusy(status)) stoppedWakes.add(sessionId)
       // Pending approvals are abandoned on cancel.
       abandonApprovals(sessionId)
       await (await runners.get(sessionId))?.interrupt()

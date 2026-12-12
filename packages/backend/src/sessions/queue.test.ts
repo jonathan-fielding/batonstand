@@ -42,6 +42,11 @@ class ScriptedRunner implements AgentRunner {
     })
     this.finish()
   }
+  /** Claude ends what it did by itself: idle, with no turn of ours ending. */
+  wakeEnds() {
+    this.status = 'idle'
+    this.listeners.onStatus('idle')
+  }
   /** Ends the latest turn, or reports the end of `turnId` (a stale one, say). */
   finish(turnId = this.turns.at(-1)?.turnId) {
     this.status = 'idle'
@@ -351,7 +356,7 @@ describe('the queue', () => {
     runner.listeners.onStatus('working')
     await until(() => db.reads.getSession(sessionId)?.status === 'running')
     expect((await send('two')).state).toBe('queued')
-    runner.finish(undefined)
+    runner.wakeEnds()
     await until(() => runner.turns.length === 2)
     expect(prompts().at(-1)).toBe('two')
     expect(queue()).toEqual([])
@@ -419,6 +424,61 @@ describe('what’s announced', () => {
     runner.result()
     await until(() => announced.length === 1)
     expect(announced).toEqual(['finished'])
+  })
+
+  describe('when Claude carries on by itself', () => {
+    /** A background task finished: Claude answers it with no turn of ours, then ends. */
+    const wake = async () => {
+      runner.status = 'working'
+      runner.listeners.onStatus('working')
+      await until(() => db.reads.getSession(sessionId)?.status === 'running')
+    }
+    const wakeEnds = (isError = false) => {
+      runner.listeners.onOutput({ rawPayload: { type: 'result', is_error: isError } })
+      runner.wakeEnds()
+    }
+    beforeEach(async () => {
+      await send('one')
+      runner.result()
+      await until(() => announced.length === 1)
+      announced.length = 0
+    })
+
+    it('says it finished', async () => {
+      await wake()
+      wakeEnds()
+      await until(() => announced.length === 1)
+      expect(announced).toEqual(['finished'])
+    })
+
+    it('says it failed', async () => {
+      await wake()
+      wakeEnds(true)
+      await until(() => announced.length === 1)
+      expect(announced).toEqual(['failed'])
+    })
+
+    it('says nothing when the user stopped it, and sends nothing queued', async () => {
+      await wake()
+      await send('two')
+      await sessions.interrupt(sessionId)
+      wakeEnds(true)
+      await idle()
+      await settle()
+      expect(announced).toEqual([])
+      expect(runner.turns).toHaveLength(1)
+    })
+
+    it('sends what was queued instead, and says so once that finishes', async () => {
+      await wake()
+      await send('two')
+      wakeEnds()
+      await until(() => runner.turns.length === 2)
+      await settle()
+      expect(announced).toEqual([])
+      runner.result()
+      await until(() => announced.length === 1)
+    })
   })
 
   it('says when a turn failed', async () => {
