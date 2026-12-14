@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.17.3
+
+### Patch Changes
+
+- [#147](https://github.com/jonathan-fielding/batonstand/pull/147) [`297f380`](https://github.com/jonathan-fielding/batonstand/commit/297f380708d3bb7b13c879b246bb2f3af3702a4f) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - A chat now shows when Claude has left work running in the background, such as a test run or a monitor. It shows what is running and for how long, until Claude picks up again.
+
+  When that work finishes and Claude carries on by itself, that's now a turn of its own, marked in the chat. The chat shows Claude as working, and you're told when it's done or if it failed. Its file changes are listed and can be undone, the pull request status refreshes, and you can stop it or add to it like any other turn.
+
+  Changing the model or effort, or signing in again, no longer stops work Claude has running in the background.
+
+- [#146](https://github.com/jonathan-fielding/batonstand/pull/146) [`ad928b4`](https://github.com/jonathan-fielding/batonstand/commit/ad928b4adadc5313c34f8c3f978e9eba7fc02431) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Jumping to a review comment no longer scrolls the whole app out of view.
+
 ## 0.17.2
 
 ### Patch Changes
