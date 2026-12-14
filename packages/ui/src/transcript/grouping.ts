@@ -148,8 +148,14 @@ export function layoutTranscript(items: readonly TranscriptItem[]): TranscriptNo
     turn = []
   }
   for (const item of items) {
-    // A new message starts a turn, as a `/clear` does, whether or not the one before ended.
-    if ((item.kind === 'user' && !item.steered) || item.kind === 'cleared') close(true)
+    // A new message starts a turn, as a `/clear` does, or Claude carrying on by itself,
+    // whether or not the one before ended.
+    if (
+      (item.kind === 'user' && !item.steered) ||
+      item.kind === 'cleared' ||
+      item.kind === 'resumed'
+    )
+      close(true)
     turn.push(item)
     if (item.kind === 'turnEnd') close(true)
   }

@@ -540,6 +540,14 @@ function Item({ item, ...props }: { item: TranscriptItem } & ItemProps) {
           <span className="h-px flex-1 bg-border" />
         </div>
       )
+    case 'resumed':
+      return (
+        <div data-testid="resumed" className="flex items-center gap-2 text-xs text-fg-muted">
+          <span className="h-px flex-1 bg-border" />
+          Claude carried on by itself
+          <span className="h-px flex-1 bg-border" />
+        </div>
+      )
     case 'cleared':
       return (
         <div data-testid="cleared" className="flex items-center gap-2 text-xs text-fg-muted">

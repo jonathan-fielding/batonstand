@@ -1,5 +1,6 @@
 import type {
   ApprovalRequest,
+  BackgroundTask,
   SessionStatus,
   StoredSessionEvent,
   UsageLimit,
@@ -16,6 +17,8 @@ interface SessionFeed {
   queuePaused: boolean
   /** The usage limit holding the chat's messages. */
   usageLimit: UsageLimit | null
+  /** What Claude runs in the background: it picks up again when these finish. */
+  background: BackgroundTask[]
   /** False while the stream is down (e.g. the backend is restarting). */
   connected: boolean
 }
@@ -26,6 +29,7 @@ const emptyFeed: SessionFeed = {
   approvals: [],
   queuePaused: false,
   usageLimit: null,
+  background: [],
   connected: false,
 }
 
@@ -140,6 +144,10 @@ export function useSessionStream(sessionId: string | undefined) {
             }
             if (item.kind === 'usageLimit') {
               update(sessionId, () => ({ usageLimit: item.limit }))
+              return
+            }
+            if (item.kind === 'background') {
+              update(sessionId, () => ({ background: item.tasks }))
               return
             }
             if (item.kind === 'reverted') {

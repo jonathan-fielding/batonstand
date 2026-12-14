@@ -6,6 +6,7 @@ import {
   type ApprovalRequest,
   type ApprovalResponse,
   abandonedResponse,
+  type BackgroundTask,
   type ChatChoice,
   CLAUDE_DEFAULT_MODEL_SETTING,
   type CopilotModels,
@@ -36,6 +37,7 @@ import {
   type RunnerListeners,
   runningTurn,
   type Session,
+  SessionEvent,
   type SessionStreamItem,
   type SlashCommand,
   type StoredSessionEvent,
@@ -278,11 +280,21 @@ export function createSessionService({
   const runners = new Map<string, Promise<AgentRunner>>()
   /** Sessions whose runner should be replaced before its next turn (sign-in changed). */
   const stale = new Set<string>()
+  /** Stale because Claude Code couldn't sign in: it can do nothing until it starts again. */
+  const signInFailed = new Set<string>()
   const subscribers = new Map<string, Set<(item: SessionStreamItem) => void>>()
   /** Per session, so stored events keep the order the runner produced them in. */
   const writes = new Map<string, Promise<unknown>>()
   /** Per session, the turn that started last: only its end drains the queue. */
   const latestTurn = new Map<string, string>()
+  /** What each chat's agent runs in the background: known only while its runner is alive. */
+  const background = new Map<string, BackgroundTask[]>()
+  function setBackground(sessionId: string, tasks: BackgroundTask[]) {
+    if (tasks.length === 0 && !background.has(sessionId)) return
+    if (tasks.length > 0) background.set(sessionId, tasks)
+    else background.delete(sessionId)
+    publish(sessionId, { kind: 'background', tasks })
+  }
   /** Queued messages held back while the user edits them. */
   const held = new Set<string>()
   /** Turns the user stopped: their end leaves the queue waiting for the user. */
@@ -496,7 +508,10 @@ export function createSessionService({
 
   function runnerFor(session: SessionRow): Promise<AgentRunner> {
     const existing = runners.get(session.id)
-    if (existing && stale.has(session.id) && !isBusy(session.status)) {
+    // A restart would stop what runs in the background: it waits, unless the sign-in failed.
+    const waits = background.has(session.id) && !signInFailed.has(session.id)
+    if (existing && stale.has(session.id) && !isBusy(session.status) && !waits) {
+      signInFailed.delete(session.id)
       // Picks up new settings, such as an API key, by starting again (it resumes the session).
       stale.delete(session.id)
       runners.delete(session.id)
@@ -530,6 +545,7 @@ export function createSessionService({
           // A runner that couldn't sign in starts again, to read the new login.
           if ((rawPayload as { error?: unknown } | null)?.error === 'authentication_failed') {
             stale.add(session.id)
+            signInFailed.add(session.id)
           }
           for (const call of toolCalls(rawPayload)) {
             usage?.toolUsed(chatRef(session), turnId, call.name, call.id)
@@ -566,6 +582,25 @@ export function createSessionService({
               })
               .catch((error) => console.error(`[sessions] after a turn in ${session.id}:`, error))
           }
+        },
+        // Claude carries on by itself (a background task finished): a turn like any other,
+        // with checkpoints, usage and news when it ends, but no message of the user's.
+        onTurnStarted: (turnId) => {
+          if (dropped.has(created)) return undefined
+          latestTurn.set(session.id, turnId)
+          const current = db.reads.getSession(session.id)
+          usage?.turnStarted(turnId, current?.model ?? session.model)
+          void setStatus(session.id, 'running').catch(() => {})
+          // As when a message starts a turn: the limit no longer holds the chat.
+          if (current?.usageLimit) void setUsageLimit(session.id, null).catch(() => {})
+          const workspace = db.reads.getWorkspace(session.workspaceId)
+          if (!checkpoint || !workspace) return undefined
+          const writesAllowed = takeCheckpoint(session.id, workspace, turnId, 'start')
+          startCheckpoints.set(turnId, writesAllowed)
+          return writesAllowed
+        },
+        onBackgroundTasks: (tasks) => {
+          if (!dropped.has(created)) setBackground(session.id, tasks)
         },
         onHarnessSessionId: (harnessSessionId) => {
           if (dropped.has(created)) return
@@ -705,10 +740,12 @@ export function createSessionService({
     abandonApprovals(sessionId)
     runners.delete(sessionId)
     stale.delete(sessionId)
+    signInFailed.delete(sessionId)
     const runner = await created?.catch(() => undefined)
     runner?.close()
     await ending.get(sessionId)
     if (created) dropped.add(created)
+    setBackground(sessionId, [])
     await writes.get(sessionId)
   }
 
@@ -1065,7 +1102,12 @@ export function createSessionService({
           })
           return { ...queued, state: 'queued' }
         }
-        if (isBusy(session.status)) {
+        /** The chat is busy: the message joins the turn under way, or waits for it to end. */
+        const whileBusy = async (): Promise<{
+          userMessageId: string
+          turnId?: string
+          state: 'sent' | 'queued'
+        }> => {
           // A queued message never starts a second turn: it stays where it is.
           if (queuedId) return { userMessageId: queuedId, state: 'queued' }
           const chosen = mode ?? db.reads.getSetting(FOLLOW_UP_SETTING)
@@ -1092,6 +1134,7 @@ export function createSessionService({
           void drain(sessionId).catch(() => {})
           return { ...queued, state: 'queued' }
         }
+        if (isBusy(session.status)) return whileBusy()
         const workspace = db.reads.getWorkspace(session.workspaceId)
         if (workspace?.state !== 'ready') {
           throw new ProtocolError('invalid_input', 'The workspace isn’t ready yet.')
@@ -1122,28 +1165,42 @@ export function createSessionService({
         await ending.get(sessionId)
         // Starts the agent first: if it can't run, the message isn't stored.
         const runner = await runnerFor(session)
+        // Claude started a turn by itself meanwhile (a background task finished): this message
+        // is one sent to a busy chat. From here to the runner nothing is awaited, so that
+        // can't happen after this look.
+        if (runner.status === 'working') return whileBusy()
         // A turn is starting, whoever asked for it: the limit no longer holds the chat.
-        if (db.reads.getSession(sessionId)?.usageLimit) await setUsageLimit(sessionId, null)
+        const unlimited = db.reads.getSession(sessionId)?.usageLimit
+          ? setUsageLimit(sessionId, null)
+          : undefined
         const turnId = randomUUID()
         const userMessageId = queuedId ?? id ?? randomUUID()
+        const sentEvent = {
+          type: 'userMessage',
+          eventId: randomUUID(),
+          id: userMessageId,
+          message,
+          state: 'sent',
+          turnId,
+          ...(model && { model }),
+          ...(effort && { effort }),
+          ...(planMode && { planMode }),
+          ...(attachments && { attachments }),
+          ...(senderSessionId && { senderSessionId }),
+          ...(senderExtension && { senderExtension }),
+        }
+        // Checked now: the agent starts before it's stored, and mustn't run what can't be.
+        const checked = SessionEvent.safeParse(sentEvent)
+        if (!checked.success) {
+          throw new ProtocolError(
+            'invalid_input',
+            `The message can’t be stored: ${checked.error.issues[0]?.message}`,
+          )
+        }
         latestTurn.set(sessionId, turnId)
         held.delete(userMessageId)
-        await append(sessionId, [
-          {
-            type: 'userMessage',
-            eventId: randomUUID(),
-            id: userMessageId,
-            message,
-            state: 'sent',
-            turnId,
-            ...(model && { model }),
-            ...(effort && { effort }),
-            ...(planMode && { planMode }),
-            ...(attachments && { attachments }),
-            ...(senderSessionId && { senderSessionId }),
-            ...(senderExtension && { senderExtension }),
-          },
-        ])
+        // Started in order, awaited once the turn is under way.
+        const stored = append(sessionId, [sentEvent])
         // One that was queued was counted when it was.
         if (!queuedId) {
           usage?.messageSent(chatRef(session), {
@@ -1153,17 +1210,19 @@ export function createSessionService({
           })
         }
         usage?.turnStarted(turnId, model ?? session.model)
-        await setStatus(sessionId, 'running')
+        const running = setStatus(sessionId, 'running')
         // The user is here, so this activity is seen.
         const now = Date.now()
-        await db.write('updateWorkspace', {
+        const seen = db.write('updateWorkspace', {
           id: workspace.id,
           lastActivityAt: now,
           lastViewedAt: now,
         })
         // The session shows the model its latest turn asked for.
-        if (model && model !== session.model)
-          await db.write('updateSession', { id: sessionId, model })
+        const shown =
+          model && model !== session.model
+            ? db.write('updateSession', { id: sessionId, model })
+            : undefined
         // The turn starts now; its tools wait for the checkpoint before changing anything.
         let writesAllowed: Promise<void> | undefined
         if (checkpoint) {
@@ -1184,6 +1243,7 @@ export function createSessionService({
           planMode,
           writesAllowed,
         })
+        await Promise.all([unlimited, stored, running, seen, shown])
         if (first) {
           onFirstMessage?.({ session, workspace, repo, message: displayMessage(message) })
         }
@@ -1704,6 +1764,7 @@ export function createSessionService({
       listener({ kind: 'approvals', pending: pendingApprovals(sessionId) })
       listener({ kind: 'queue', paused: session.queuePaused })
       listener({ kind: 'usageLimit', limit: session.usageLimit })
+      listener({ kind: 'background', tasks: background.get(sessionId) ?? [] })
       // What the subscriber already holds may have been reverted since.
       const reverted = log.reverted(sessionId, afterIndex)
       if (reverted.length > 0) listener({ kind: 'reverted', events: reverted })

@@ -300,6 +300,7 @@ export {
 } from './scripts.ts'
 export {
   AgentEvent,
+  BackgroundTask,
   CheckpointCreatedEvent,
   CheckpointFileChange,
   isPersistedAgentPayload,
@@ -363,7 +364,13 @@ export { SpotlightLine, SpotlightStatus, spotlightCommands } from './spotlight.t
 export { type BodyPart, bodyParts } from './suggestions.ts'
 export { MAX_TERMINALS, TerminalOutput, TerminalSize, TerminalTab } from './terminals.ts'
 export * from './themes.ts'
-export { deriveTurns, runningTurn, type Turn } from './turns.ts'
+export {
+  AGENT_TURN_STARTED,
+  deriveTurns,
+  isAgentTurnStart,
+  runningTurn,
+  type Turn,
+} from './turns.ts'
 // For TanStack Query and other callers that want failures thrown.
 export { unwrap } from './unwrap.ts'
 export * from './updates.ts'
