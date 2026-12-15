@@ -163,6 +163,8 @@ describe('the queue', () => {
     runner.finish()
     await until(() => runner.turns.length === 2)
     expect(prompts().at(-1)).toBe('two')
+    // The runner gets the turn before its `sent` event reaches the log.
+    await until(() => queue().length === 1)
     expect(queue()).toEqual(['three'])
     runner.finish()
     await until(() => runner.turns.length === 3)

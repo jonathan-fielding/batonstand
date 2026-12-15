@@ -2,6 +2,7 @@ import '@xterm/xterm/css/xterm.css'
 import { ANSI_COLORS, type TerminalOutput, type TerminalSize } from '@batonstand/protocol'
 import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
+import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { type ITheme, Terminal } from '@xterm/xterm'
 import { ChevronDown, ChevronUp, X } from 'lucide-react'
@@ -167,6 +168,12 @@ export function TerminalView(props: TerminalViewProps) {
     const search = new SearchAddon()
     terminal.loadAddon(search)
     searcher.current = search
+    // ⌘-click opens a link; the main process hands the new window to the default browser.
+    terminal.loadAddon(
+      new WebLinksAddon((event, uri) => {
+        if (event.metaKey) window.open(uri, '_blank', 'noopener')
+      }),
+    )
     withStyleNonce(() => {
       terminal.open(element)
       // Drawing on a canvas is fast, and needs none of the inline styles the page blocks.
