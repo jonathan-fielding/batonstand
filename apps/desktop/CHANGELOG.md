@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18.0
+
+### Minor Changes
+
+- [#149](https://github.com/jonathan-fielding/batonstand/pull/149) [`42b7781`](https://github.com/jonathan-fielding/batonstand/commit/42b77810428860495a5222248106cfec6844ce01) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Links in the terminal open in your browser when you ⌘-click them.
+
 ## 0.17.3
 
 ### Patch Changes
