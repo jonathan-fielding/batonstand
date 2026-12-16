@@ -10,6 +10,7 @@ import {
   CLAUDE_EXECUTABLE_SETTING,
   CLAUDE_TOOL_APPROVALS_SETTING,
   DIFF_COMMENTS_TOOL_SETTING,
+  INTRO_DONE_SETTING,
   PROTOCOL_VERSION,
   parseClaudeExecutable,
 } from '@batonstand/protocol'
@@ -91,6 +92,8 @@ const testRecording = process.argv
 const testDelay = process.argv
   .find((arg) => arg.startsWith('--test-agent-delay='))
   ?.slice('--test-agent-delay='.length)
+/** Debug builds' end-to-end tests: the first-run introduction is already done. */
+const testSkipIntro = process.argv.includes('--test-skip-intro')
 /** Where bundled tools such as `gh` are, when there are any. */
 const toolsDir = process.argv
   .find((arg) => arg.startsWith('--tools-dir='))
@@ -143,6 +146,8 @@ const db = await openDatabase({
     process.exit(1)
   },
 })
+
+if (testSkipIntro) await db.write('setSetting', { key: INTRO_DONE_SETTING, value: true })
 
 // Workspace processes get the GitHub token once sign-in starts, with the server below.
 const githubEnv = createGitHubProcessEnv({ toolsDir })

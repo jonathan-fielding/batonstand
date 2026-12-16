@@ -16,7 +16,7 @@ export function changed(files: Change[]): number {
 }`
 
 /** A theme to choose, drawn in its own colours. */
-function ThemeCard({
+export function ThemeCard({
   theme,
   chosen,
   onChoose,

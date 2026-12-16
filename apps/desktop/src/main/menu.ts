@@ -196,6 +196,11 @@ function menus(
     {
       role: 'help',
       submenu: [
+        {
+          id: 'show-introduction',
+          label: 'Welcome to Batonstand…',
+          click: () => sendToWindow('show-introduction'),
+        },
         item('shortcuts-help', 'Keyboard Shortcuts'),
         {
           label: 'Logs',

@@ -39,6 +39,7 @@ import {
   GitHubSource,
   MergeMethod,
 } from './github.ts'
+import { INTRO_DONE_SETTING } from './intro.ts'
 import {
   AGENT_TYPES,
   CLAUDE_DEFAULT_MODEL_SETTING,
@@ -145,6 +146,7 @@ export const SETTING_DEFINITIONS = {
   [GITHUB_APP_SLUG_SETTING]: text,
   [GITHUB_CLIENT_ID_SETTING]: text,
   [GITHUB_SOURCE_SETTING]: setting<GitHubSource>(GitHubSource, 'app'),
+  [INTRO_DONE_SETTING]: flag(false),
   [KEEP_AWAKE_SETTING]: flag(false),
   [KEYBOARD_SHORTCUTS_SETTING]: {
     schema: ShortcutOverrides,

@@ -209,6 +209,7 @@ export {
   HostResultMessage,
   hostCalls,
 } from './host-calls.ts'
+export { INTRO_DONE_SETTING, SystemCheck } from './intro.ts'
 export {
   MAX_MCP_HEADERS,
   MAX_MCP_SERVERS,

@@ -21,6 +21,7 @@ import {
   pullRequestCommands,
   WorkspaceSource,
 } from './github.ts'
+import { SystemCheck } from './intro.ts'
 import { McpSignIn, mcpCommands } from './mcp.ts'
 import { AGENT_TYPES, EFFORT_LEVELS } from './models.ts'
 import { Notice } from './notices.ts'
@@ -261,6 +262,14 @@ export const commands = {
    * one back: secrets are for the backend, and the UI only needs their status.
    */
   ...secretCommands,
+  /**
+   * Whether Claude Code and git can be found, for the first-run introduction. Never fails:
+   * what's missing is reported in the answer.
+   */
+  'system.check': defineCommand({
+    input: z.object({}),
+    output: SystemCheck,
+  }),
   /**
    * The model Claude Code uses when none is chosen, such as "claude-opus-5-5"; null when it
    * isn't known. The first call asks Claude Code, which takes a few seconds.
