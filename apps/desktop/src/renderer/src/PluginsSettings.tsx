@@ -866,7 +866,7 @@ function SafeModeNote() {
   )
 }
 
-function Confirming({ install }: { install: Install }) {
+export function Confirming({ install }: { install: Install }) {
   if (!install.preview) return null
   return (
     <InstallDialog

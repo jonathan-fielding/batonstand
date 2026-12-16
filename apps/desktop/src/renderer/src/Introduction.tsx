@@ -2,28 +2,19 @@ import { APPEARANCE_MODE_SETTING, type Repo } from '@batonstand/protocol'
 import { Check, LoaderCircle, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ThemeCard } from './AppearanceSettings.tsx'
+import { useGitHubActions, useGitHubStatus } from './github.ts'
 import { useIntroduction, useIntroductionDone, useSystemCheck } from './intro-state.ts'
+import { Confirming } from './PluginsSettings.tsx'
+import { useInstall, useInstalledPlugins } from './plugins.ts'
 import { useAddRepository, useRepos } from './repositories.ts'
 import { InitRepositoryDialog } from './Sidebar.tsx'
 import { useSelection } from './selection.ts'
-import { useSetSetting, useSetting } from './settings.ts'
+import { useSetting } from './settings.ts'
 import { themeFor, useThemeChoice, useThemes } from './themes.ts'
 import { BUTTON, PRIMARY } from './ui.tsx'
 import { useCreateWorkspace } from './workspaces.ts'
 
 const STEPS = ['Welcome', 'What you need', 'Theme', 'Plugins', 'First workspace'] as const
-
-/** The official plugins, which are installed from Settings → Plugins. */
-const OFFICIAL_PLUGINS = [
-  {
-    name: 'GitHub Projects',
-    text: 'Start workspaces from the issues on your GitHub project boards, and see them on a board.',
-  },
-  {
-    name: 'Jira',
-    text: 'Start workspaces from Jira issues, and see your Jira board next to your workspaces.',
-  },
-]
 
 function Code({ children }: { children: string }) {
   return <code className="rounded bg-fg/10 px-1 py-0.5 text-xs">{children}</code>
@@ -76,16 +67,57 @@ function Requirement({
   )
 }
 
+/** The official plugins shown, installed from here or later from Plugins → Find Plugins…. */
+const OFFICIAL_PLUGINS = [
+  {
+    name: '@batonstand/github-projects',
+    title: 'GitHub Projects',
+    text: 'Start workspaces from the issues on your GitHub project boards, and see them on a board.',
+  },
+  {
+    name: '@batonstand/jira',
+    title: 'Jira',
+    text: 'Start workspaces from Jira issues, and see your Jira board next to your workspaces.',
+  },
+  {
+    name: '@batonstand/analytics',
+    title: 'Analytics',
+    text: 'See how you use Batonstand: how many workspaces and chats, and when. It stays on your Mac.',
+  },
+]
+
+/** A command to run in Terminal, with a button to copy it. */
+function Command({ command }: { command: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <span className="flex items-center gap-2">
+      <code className="min-w-0 flex-1 truncate rounded border border-border bg-bg-elevated px-2 py-1 text-xs select-all">
+        {command}
+      </code>
+      <button
+        type="button"
+        className={BUTTON}
+        onClick={() => {
+          void navigator.clipboard.writeText(command)
+          setCopied(true)
+        }}
+      >
+        {copied ? 'Copied' : 'Copy'}
+      </button>
+    </span>
+  )
+}
+
 function WelcomeStep() {
   return (
     <div className="flex flex-col gap-3">
       <p>
-        Batonstand lets you give Claude several tasks at once, without them getting in each other’s
-        way.
+        Batonstand lets you give your agents several tasks at once, without them getting in each
+        other’s way.
       </p>
       <p>
         Each task is a <strong>workspace</strong>: its own copy of your repository (a git worktree)
-        on its own branch, with its own chat. Claude changes files in that copy, so your own
+        on its own branch, with its own chat. Your agent changes files in that copy, so your own
         checkout stays as it is, and you can review what it did before anything is merged.
       </p>
       <p>
@@ -93,6 +125,70 @@ function WelcomeStep() {
         takes about two minutes.
       </p>
     </div>
+  )
+}
+
+/** GitHub is optional: signing in is offered, with the code GitHub asks for. */
+function GitHubRequirement() {
+  const status = useGitHubStatus()
+  const actions = useGitHubActions()
+  const connected = status?.state === 'connected'
+  const error = actions.signIn.error ?? actions.recheck.error
+  return (
+    <Requirement title="GitHub" state={connected ? 'found' : 'optional'}>
+      {connected ? (
+        <p>Signed in as @{status?.login}.</p>
+      ) : (
+        <>
+          <p>
+            Optional. Signing in shows pull requests and CI next to your workspaces and lets you
+            start workspaces from issues. Everything else works without it.
+          </p>
+          {status?.signIn ? (
+            <>
+              <p>Enter this code on the GitHub page that opened, then approve Batonstand.</p>
+              <span className="flex flex-wrap items-center gap-2">
+                <code
+                  data-testid="github-user-code"
+                  className="rounded-md border border-border px-2 py-1 font-mono text-base text-fg select-all"
+                >
+                  {status.signIn.userCode}
+                </code>
+                <button
+                  type="button"
+                  className={BUTTON}
+                  onClick={() => void navigator.clipboard.writeText(status.signIn?.userCode ?? '')}
+                >
+                  Copy
+                </button>
+                <button
+                  type="button"
+                  className={BUTTON}
+                  onClick={() => window.open(status.signIn?.verificationUri)}
+                >
+                  Open GitHub
+                </button>
+                <button type="button" className={BUTTON} onClick={actions.cancelSignIn}>
+                  Cancel
+                </button>
+              </span>
+            </>
+          ) : (
+            <span>
+              <button
+                type="button"
+                className={BUTTON}
+                disabled={actions.signIn.isPending}
+                onClick={() => actions.signIn.mutate()}
+              >
+                Sign in with GitHub
+              </button>
+            </span>
+          )}
+          {error && <p className="text-danger">{error.message}</p>}
+        </>
+      )}
+    </Requirement>
   )
 }
 
@@ -113,7 +209,7 @@ function RequirementsStep() {
             <p>
               Found at <Code>{check.data?.claude.path ?? ''}</Code>. Make sure you’re signed in: run{' '}
               <Code>claude</Code> in Terminal and use <Code>/login</Code> if you aren’t, or add an
-              API key in Settings.
+              API key in Settings → Claude Code.
             </p>
           ) : check.data?.claude.problem ? (
             <p>{check.data.claude.problem}</p>
@@ -121,9 +217,18 @@ function RequirementsStep() {
             <>
               <p>Batonstand can’t find Claude Code, which does the work in each chat.</p>
               <p>
-                Install it from <Code>https://claude.com/claude-code</Code>, run <Code>claude</Code>{' '}
-                in Terminal and sign in, then check again.
+                Run this in Terminal, then run <Code>claude</Code> to sign in, and check again:
               </p>
+              <Command command="curl -fsSL https://claude.ai/install.sh | bash" />
+              <span>
+                <button
+                  type="button"
+                  className={BUTTON}
+                  onClick={() => window.open('https://claude.com/claude-code')}
+                >
+                  Open the install page
+                </button>
+              </span>
             </>
           )}
         </Requirement>
@@ -133,19 +238,15 @@ function RequirementsStep() {
           ) : (
             <>
               <p>Batonstand needs git to make a workspace’s copy of your repository.</p>
+              <p>Run this in Terminal, follow the installer, then check again:</p>
+              <Command command="xcode-select --install" />
               <p>
-                Run <Code>xcode-select --install</Code> in Terminal, or{' '}
-                <Code>brew install git</Code> if you use Homebrew, then check again.
+                If you use Homebrew, <Code>brew install git</Code> works too.
               </p>
             </>
           )}
         </Requirement>
-        <Requirement title="GitHub" state="optional">
-          <p>
-            Optional. Sign in from Settings → GitHub to see pull requests and CI next to your
-            workspaces and to start workspaces from issues. Everything else works without it.
-          </p>
-        </Requirement>
+        <GitHubRequirement />
       </ul>
       <div className="flex items-center gap-2">
         <button
@@ -165,7 +266,6 @@ function RequirementsStep() {
 function ThemeStep() {
   const choice = useThemeChoice()
   const mode = useSetting(APPEARANCE_MODE_SETTING)
-  const setMode = useSetSetting(APPEARANCE_MODE_SETTING)
   const themes = useThemes().data?.themes ?? []
   const chosen = themeFor(themes, choice.appearance, choice.ids[choice.appearance])
   const ordered = [
@@ -176,11 +276,11 @@ function ThemeStep() {
     <div className="flex flex-col gap-3">
       <p>
         {mode.value === 'system'
-          ? `Batonstand follows your Mac, which is ${choice.appearance} now. Choose a theme to use it instead.`
-          : `Batonstand is set to ${mode.value}.`}{' '}
-        You can change this later in Settings → Appearance.
+          ? `Your Mac is in ${choice.appearance} mode, so ${chosen?.label ?? 'a'} theme is selected to match.`
+          : 'Pick the theme you like.'}{' '}
+        Choose another if you’d like; you can change it any time in Settings → Appearance.
       </p>
-      <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Theme">
+      <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-label="Theme">
         {ordered.map((theme) => (
           <ThemeCard
             key={theme.id}
@@ -190,41 +290,53 @@ function ThemeStep() {
           />
         ))}
       </div>
-      {mode.value !== 'system' && (
-        <div>
-          <button type="button" className={BUTTON} onClick={() => setMode.mutate('system')}>
-            Follow my Mac’s light or dark
-          </button>
-        </div>
-      )}
     </div>
   )
 }
 
-function PluginsStep({ browse }: { browse: () => void }) {
+function PluginsStep() {
+  const install = useInstall()
+  const installed = useInstalledPlugins().data?.plugins ?? []
+  const error = install.prepare.error
   return (
     <div className="flex flex-col gap-3">
       <p>
-        Plugins add themes and connect other tools. These are made by the Batonstand project. They
-        are optional and can be installed whenever you like.
+        Plugins connect other tools and add themes. These are made by the Batonstand project. They
+        are optional, and more are in Plugins → Find Plugins… whenever you want them.
       </p>
-      <ul className="flex flex-col gap-2">
-        {OFFICIAL_PLUGINS.map((plugin) => (
-          <li key={plugin.name} className="rounded-lg border border-border p-3">
-            <h3 className="font-medium">{plugin.name}</h3>
-            <p className="mt-1 text-fg-muted">{plugin.text}</p>
-          </li>
-        ))}
+      <ul aria-label="Plugins" className="grid grid-cols-3 gap-3">
+        {OFFICIAL_PLUGINS.map((plugin) => {
+          const done = installed.some((one) => one.name === plugin.name)
+          const checking =
+            install.prepare.isPending && install.prepare.variables?.name === plugin.name
+          return (
+            <li
+              key={plugin.name}
+              data-plugin={plugin.name}
+              className="flex flex-col gap-2 rounded-lg border border-border bg-bg-elevated p-3"
+            >
+              <h3 className="font-medium">{plugin.title}</h3>
+              <p className="flex-1 text-fg-muted">{plugin.text}</p>
+              <span>
+                <button
+                  type="button"
+                  className={BUTTON}
+                  disabled={done || install.prepare.isPending}
+                  onClick={() => install.prepare.mutate({ name: plugin.name })}
+                >
+                  {done ? 'Installed' : checking ? 'Checking…' : 'Install'}
+                </button>
+              </span>
+            </li>
+          )
+        })}
       </ul>
-      <div>
-        <button type="button" className={BUTTON} onClick={browse}>
-          Find plugins
-        </button>
-      </div>
-      <p className="text-xs text-fg-muted">
-        This closes the introduction. Plugins → Find Plugins… is in the menu bar, and Help → Welcome
-        to Batonstand… brings this back.
-      </p>
+      {error && (
+        <p role="alert" className="text-danger">
+          {error.message}
+        </p>
+      )}
+      <Confirming install={install} />
     </div>
   )
 }
@@ -244,7 +356,7 @@ function FirstWorkspaceStep({
     <div className="flex flex-col gap-3">
       {repo ? (
         <p>
-          <strong>{repo.name}</strong> is added. Make a workspace in it, and ask Claude for
+          <strong>{repo.name}</strong> is added. Make a workspace in it, and ask your agent for
           something in its chat.
         </p>
       ) : existing ? (
@@ -335,19 +447,15 @@ export function Introduction() {
       })
     } else close()
   }
-  const browsePlugins = () => {
-    close()
-    useSelection.getState().select({ kind: 'settings', id: 'plugins-find' })
-  }
   return (
     <dialog
       ref={ref}
       aria-label="Welcome to Batonstand"
       data-testid="introduction"
       onClose={close}
-      className="m-auto max-h-[90vh] w-[min(36rem,90vw)] overflow-hidden rounded-xl border border-border bg-bg p-0 text-fg shadow-2xl backdrop:bg-black/30"
+      className="m-auto h-[min(42rem,92vh)] w-[min(56rem,92vw)] overflow-hidden rounded-xl border border-border bg-bg p-0 text-fg shadow-2xl backdrop:bg-black/30"
     >
-      <div className="flex max-h-[90vh] flex-col text-sm">
+      <div className="flex h-full flex-col text-sm">
         <div className="shrink-0 px-5 pt-5 pb-3">
           <p className="text-xs text-fg-muted">
             Step {step + 1} of {STEPS.length}
@@ -358,7 +466,7 @@ export function Introduction() {
           {step === 0 && <WelcomeStep />}
           {step === 1 && <RequirementsStep />}
           {step === 2 && <ThemeStep />}
-          {step === 3 && <PluginsStep browse={browsePlugins} />}
+          {step === 3 && <PluginsStep />}
           {step === 4 && (
             <FirstWorkspaceStep
               repo={repo}
