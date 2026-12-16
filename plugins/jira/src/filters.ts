@@ -17,21 +17,14 @@ export type Filters = {
 
 type Columns = BoardConfiguration['columnConfig']['columns']
 
-const AGES = [1, 3, 7, 14, 28]
-const MOST_DAYS = 3650
+export const MOST_DAYS = 3650
 /** The most choices the app takes in one menu. */
 const MOST_CHOICES = 200
-const OTHER = 'other'
 
 export const FILTER_PREFIX = 'filters:'
 const keyOf = (boardId: number) => `${FILTER_PREFIX}${boardId}`
 
 const personId = (person: Person) => person.accountId ?? person.name ?? person.displayName ?? ''
-
-function age(days: number): string {
-  if (days % 7 === 0) return days === 7 ? '1 week' : `${days / 7} weeks`
-  return days === 1 ? '1 day' : `${days} days`
-}
 
 /** The column the age rule is about, if there's a rule and the board still has it. */
 const ruled = (columns: Columns, filters: Filters) =>
@@ -62,7 +55,7 @@ export function matching(issues: Issue[], { assignee, type }: Filters, me?: Pers
 }
 
 /** The menus above the board, offering who and what its tickets name. */
-export function filterOptions(filters: Filters, issues: Issue[], columns: Columns): BoardOption[] {
+export function filterOptions(filters: Filters, issues: Issue[]): BoardOption[] {
   const people = new Map<string, string>()
   const types = new Set<string>()
   for (const { fields } of issues) {
@@ -70,7 +63,7 @@ export function filterOptions(filters: Filters, issues: Issue[], columns: Column
     if (fields.assignee && name) people.set(`id:${personId(fields.assignee)}`, name.slice(0, 200))
     if (fields.issuetype?.name) types.add(fields.issuetype.name.slice(0, 200))
   }
-  const { assignee, type, hide } = filters
+  const { assignee, type } = filters
   // What's chosen stays listed when no ticket has it any more.
   if (assignee?.value.startsWith('id:')) people.set(assignee.value, assignee.label)
   if (type) types.add(type)
@@ -99,86 +92,35 @@ export function filterOptions(filters: Filters, issues: Issue[], columns: Column
       ].slice(0, MOST_CHOICES),
     },
   ]
-  const column = ruled(columns, filters) ?? columns.at(-1)
-  if (!column) return options
-  const days = ruled(columns, filters) ? hide?.days : undefined
-  const ages = days && !AGES.includes(days) ? [...AGES, days].sort((a, b) => a - b) : AGES
-  options.push({
-    id: 'hide',
-    title: `Hide from ${column.name}`.slice(0, 60),
-    value: days ? String(days) : '',
-    choices: [
-      { value: '', label: 'Nothing' },
-      ...ages.map((one) => ({ value: String(one), label: `After ${age(one)}` })),
-      { value: OTHER, label: 'Another column or time…' },
-    ],
-  })
   return options
 }
 
-/** Asks which column, and after how long; undefined if the user gives up. */
-async function askRule(ctx: ExtensionContext, columns: Columns, filters: Filters) {
-  let column = (ruled(columns, filters) ?? columns.at(-1))?.name ?? ''
-  let days = String(filters.hide?.days ?? 7)
-  let problem: string | undefined
-  for (;;) {
-    const answer = await ctx.ui.showDialog({
-      title: 'Hide old tickets',
-      message: problem ?? 'Tickets that have been in the column longer than this aren’t shown.',
-      confirmLabel: 'Hide',
-      fields: [
-        {
-          id: 'column',
-          label: 'Column',
-          type: 'select',
-          value: column,
-          options: columns.map(({ name }) => ({ value: name, label: name.slice(0, 200) })),
-        },
-        { id: 'days', label: 'Days in the column', value: days, required: true },
-      ],
-    })
-    if (!answer) return undefined
-    column = answer.column ?? column
-    days = (answer.days ?? '').trim()
-    const number = Number(days)
-    if (/^\d+$/.test(days) && number >= 1 && number <= MOST_DAYS) return { column, days: number }
-    problem = `Enter a number of days, from 1 to ${MOST_DAYS}.`
-  }
-}
-
-export const isFilter = (option: string) => ['assignee', 'type', 'hide'].includes(option)
+export const isFilter = (option: string) => ['assignee', 'type'].includes(option)
 
 export function createFilters(ctx: ExtensionContext) {
   const of = async (boardId: number): Promise<Filters> =>
     (await ctx.storage.kv.get<Filters>(keyOf(boardId))) ?? {}
+  // Nothing undefined is stored.
+  const keep = (boardId: number, filters: Filters) =>
+    ctx.storage.kv.set(keyOf(boardId), JSON.parse(JSON.stringify(filters)))
   return {
     of,
     /** Keeps a choice made in one of the menus. */
-    async choose(
-      boardId: number,
-      option: string,
-      value: string,
-      issues: Issue[],
-      columns: Columns,
-    ) {
+    async choose(boardId: number, option: string, value: string, issues: Issue[]) {
       const filters = await of(boardId)
-      const offered = filterOptions(filters, issues, columns).find((one) => one.id === option)
+      const offered = filterOptions(filters, issues).find((one) => one.id === option)
       const choice = offered?.choices.find((one) => one.value === value)
       if (!choice) throw new Error('There’s no such choice.')
       if (option === 'assignee') {
         filters.assignee = value ? { value, label: choice.label } : undefined
-      } else if (option === 'type') {
-        filters.type = value || undefined
-      } else if (value === OTHER) {
-        const rule = await askRule(ctx, columns, filters)
-        if (!rule) return
-        filters.hide = rule
       } else {
-        const column = (ruled(columns, filters) ?? columns.at(-1))?.name ?? ''
-        filters.hide = value ? { column, days: Number(value) } : undefined
+        filters.type = value || undefined
       }
-      // Nothing undefined is stored.
-      await ctx.storage.kv.set(keyOf(boardId), JSON.parse(JSON.stringify(filters)))
+      await keep(boardId, filters)
+    },
+    /** Sets, or with none removes, the rule that hides what has sat long in a column. */
+    async hide(boardId: number, hide: Filters['hide']) {
+      await keep(boardId, { ...(await of(boardId)), hide })
     },
   }
 }

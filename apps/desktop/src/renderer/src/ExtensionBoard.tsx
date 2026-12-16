@@ -16,6 +16,7 @@ import {
   LoaderCircle,
   Plus,
   RefreshCw,
+  Settings,
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { CardDetails } from './CardDetails.tsx'
@@ -393,6 +394,12 @@ export function ExtensionBoard({
     },
     onSettled: settled,
   })
+  const configure = useMutation<void, ProtocolError>({
+    mutationFn: async () => {
+      unwrap(await window.api.invoke('extensions.openBoardSettings', { name, page }))
+    },
+    onSettled: settled,
+  })
   const everything = [...(workspaces.data ?? []), ...(archived.data ?? [])]
   const data = board.data
   // What failed last time is no longer news once something else is tried.
@@ -413,7 +420,8 @@ export function ExtensionBoard({
     action.reset()
     lane.mutate({ laneId, actionId })
   }
-  const failed = board.error ?? move.error ?? action.error ?? lane.error ?? choose.error
+  const failed =
+    board.error ?? move.error ?? action.error ?? lane.error ?? choose.error ?? configure.error
   const drawCard = (shown: BoardData, card: Card) => (
     <BoardCard
       key={card.id}
@@ -466,21 +474,44 @@ export function ExtensionBoard({
             {failed?.message}
           </p>
         </div>
-        <button
-          type="button"
-          disabled={board.isFetching}
-          onClick={() => {
-            move.reset()
-            action.reset()
-            lane.reset()
-            choose.reset()
-            void board.refetch()
-          }}
-          className={`${BUTTON} flex items-center gap-1.5`}
-        >
-          <RefreshCw className={`size-3.5 ${board.isFetching ? 'animate-spin' : ''}`} aria-hidden />
-          Refresh
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          {data?.configurable && (
+            <button
+              type="button"
+              disabled={configure.isPending}
+              onClick={() => {
+                move.reset()
+                action.reset()
+                lane.reset()
+                choose.reset()
+                configure.mutate()
+              }}
+              className={`${BUTTON} flex items-center gap-1.5`}
+            >
+              <Settings className="size-3.5" aria-hidden />
+              Board settings
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={board.isFetching}
+            onClick={() => {
+              move.reset()
+              action.reset()
+              lane.reset()
+              choose.reset()
+              configure.reset()
+              void board.refetch()
+            }}
+            className={`${BUTTON} flex items-center gap-1.5`}
+          >
+            <RefreshCw
+              className={`size-3.5 ${board.isFetching ? 'animate-spin' : ''}`}
+              aria-hidden
+            />
+            Refresh
+          </button>
+        </div>
       </div>
       {data && openedCard && (
         <CardDetails

@@ -367,6 +367,11 @@ export interface BoardProvider {
   getOptions?(): BoardOption[] | Promise<BoardOption[]>
   /** The user made a choice; the board is read again after. */
   setOption?(optionId: string, value: string): unknown
+  /**
+   * With it, a Settings button sits beside Refresh. Pressing it runs this, which can ask the user
+   * with `ui.showDialog`; the board is read again after.
+   */
+  openSettings?(): unknown
   /** Calls `listener` when the board should be read again. */
   onDidChange?(listener: () => void): Disposable | undefined
 }

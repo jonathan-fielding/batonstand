@@ -96,6 +96,9 @@ export function activate(ctx) {
       grouping === 'kind'
         ? [{ id: 'bugs', title: 'Bugs', actions: [{ id: 'add', title: 'Add' }] }]
         : [],
+    openSettings: async () => {
+      await ctx.storage.kv.set('settings', 'opened')
+    },
     runLaneAction: async (action, lane) => {
       await ctx.storage.kv.set('pressed', action + ' in ' + lane)
     },
@@ -180,6 +183,7 @@ export function activate(ctx) {
       heard: () => heard,
       refused: () => refused,
       pressed: () => ctx.storage.kv.get('pressed'),
+      settings: () => ctx.storage.kv.get('settings'),
       ask: (request) => ctx.claude.ask(request),
       graphql: (query, variables) => ctx.github.graphql(query, variables),
       githubUser: () => ctx.github.user(),
@@ -473,6 +477,7 @@ describe('an extension’s board', () => {
       actions: [{ id: 'start', title: 'Start work' }],
       movable: true,
       detailed: true,
+      configurable: true,
     })
     await expect(manager.board('tracker', 'probe')).rejects.toThrow(/no board/)
   })
@@ -488,6 +493,11 @@ describe('an extension’s board', () => {
     expect(board.cards[0]?.laneId).toBe('bugs')
     expect(board.options[0]?.value).toBe('kind')
     await manager.setBoardOption('tracker', 'issues', 'group', 'none')
+  })
+
+  it('opens a board’s settings when asked', async () => {
+    await manager.openBoardSettings('tracker', 'issues')
+    expect((await probe('tracker')('settings')).value).toBe('opened')
   })
 
   it('reads what a card holds, and refuses what isn’t fit to show', async () => {

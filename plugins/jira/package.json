@@ -154,7 +154,7 @@
         "moveTickets": {
           "type": "boolean",
           "title": "Move tickets",
-          "description": "Move a ticket when work starts on it, and when its pull request is opened or merged.",
+          "description": "Move a ticket when work starts on it, and when its pull request is opened or merged. Each board says where, in its settings.",
           "default": true
         },
         "comment": {
@@ -162,21 +162,6 @@
           "title": "Comment on tickets",
           "description": "Say on the ticket which workspace and branch work on it, and link its pull request.",
           "default": true
-        },
-        "inProgressStatus": {
-          "type": "string",
-          "title": "Status when work starts",
-          "default": "In Progress"
-        },
-        "inReviewStatus": {
-          "type": "string",
-          "title": "Status when a pull request is opened",
-          "default": "In Review"
-        },
-        "doneStatus": {
-          "type": "string",
-          "title": "Status when it’s merged",
-          "default": "Done"
         }
       }
     }

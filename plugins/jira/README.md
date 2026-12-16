@@ -67,18 +67,21 @@ it. Take that back under **Settings → Installed plugins**. It must be https (o
 - **Filters.** Narrow the board with the menus above it; each board remembers its own.
   - **Assignee:** anyone, me, unassigned, or one of the people on the board.
   - **Type:** one type of ticket, such as bugs.
-  - **Hide from Done:** leave out tickets that have been in the last column for more than a day,
-    3 days, 1, 2 or 4 weeks. **Another column or time…** picks any column and number of days.
-    The time starts again when a ticket changes status, even within the same column. Jira does
-    this filtering, so hidden tickets don't count towards the 1000 read from a board.
 - **Assign to Claude** (a card's menu): choose the repository and base branch, and edit the
   first message. A workspace named after the ticket starts on a branch `jira/KEY-summary`, with
   the ticket (description, acceptance criteria, subtasks and latest comments) as a file Claude
   reads. Claude plans first, and waits for your approval (Settings → Plugin options → **Plan first
   for extensions**).
-- **The ticket follows.** It's moved to “In Progress” and told of the workspace and branch; when
-  the workspace's pull request is opened it's moved to “In Review” and given the link, and when
-  it's merged, to “Done”. Batonstand has to be running to hear of pull requests.
+- **The ticket follows.** It's moved to the board's “In Progress” column and told of the workspace
+  and branch; when the workspace's pull request is opened it's moved to “In Review” and given the
+  link, and when it's merged, to the last column (“Done”). Batonstand has to be running to hear of
+  pull requests. A ticket moves by the settings of the board it was assigned from.
+- **Board settings.** The **Board settings** button beside Refresh sets, for each board, the column
+  a ticket moves to when work starts, when its pull request is opened and when it's merged (or
+  none), picked from the board's own columns. It also holds **Hide from a column**: leave out
+  tickets that have been in a column (the last, by default) for more than a number of days. The
+  time starts again when a ticket changes status, even within the same column. Jira does this
+  filtering, so hidden tickets don't count towards the 1000 read from a board.
 - **Mentions.** Type `#` to find a ticket, or just its key (`AB-123`): Claude gets the ticket
   as a file.
 - **Tools for Claude.** In any chat, Claude can read a ticket (`jira_get_issue`) and comment on

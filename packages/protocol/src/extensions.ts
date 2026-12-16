@@ -559,6 +559,8 @@ export const BoardData = z.object({
   movable: z.boolean(),
   /** Whether a card's details can be asked for, to show when it's clicked. */
   detailed: z.boolean().default(false),
+  /** Whether the board has settings of its own, opened from a button beside Refresh. */
+  configurable: z.boolean().default(false),
 })
 export type BoardData = z.infer<typeof BoardData>
 
@@ -731,6 +733,8 @@ export const extensionCommands = {
     input: onPage.extend({ optionId: z.string().max(200), value: z.string().max(200) }),
     output: z.object({}),
   },
+  /** The board's Settings button was pressed. */
+  openBoardSettings: { input: onPage, output: z.object({}) },
   /** Null values: it was cancelled. */
   answerDialog: {
     input: z.object({ id: z.string(), values: DialogValues.nullable() }),

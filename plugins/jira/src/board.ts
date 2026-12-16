@@ -4,10 +4,13 @@ import type {
   BoardProvider,
   ExtensionContext,
 } from '@batonstand/extension-api'
+import { askBoardSettings } from './board-settings.ts'
+import { columnsOf, moveToColumn } from './columns.ts'
 import { boardLabel, type Connection } from './connection.ts'
 import { createFilters, filterOptions, isFilter, matching, narrowed } from './filters.ts'
 import { type BoardConfiguration, type Issue, MOST_ISSUES } from './jira.ts'
 import { GROUPINGS, type Grouping, isGrouping, laneEpic, swimlanes } from './lanes.ts'
+import { keepMoves, movesOf } from './moves.ts'
 import { createTicket } from './new-ticket.ts'
 import { ticketDetails } from './ticket.ts'
 import type { Work } from './work.ts'
@@ -28,15 +31,6 @@ const OPEN_FOR_MS = 90_000
 const NEW_TICKET = { id: 'new-ticket', title: 'New ticket' }
 
 const NOT_SET_UP = 'No Jira board yet. Run “Jira: Connect” from the command palette (⌘K).'
-
-const columnsOf = ({ columnConfig }: BoardConfiguration) =>
-  columnConfig.columns.map((column, i) => ({
-    // Jira's columns have names and no ids.
-    id: `${i}:${column.name}`.slice(0, 200),
-    title: column.name.slice(0, 200),
-    wipLimit: columnConfig.constraintType === 'issueCount' ? column.max : undefined,
-    statuses: column.statuses.map((status) => status.id),
-  }))
 
 /** What of a board's issues it shows, as JQL. */
 const shown = ({ type, subQuery }: BoardConfiguration) =>
@@ -158,15 +152,7 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
       const current = await open()
       const column = columnsOf(await known(current)).find((one) => one.id === columnId)
       if (!column) throw new Error('The board has changed. Refresh it and try again.')
-      const transitions = await current.jira.transitions(key)
-      // The column's first status that the ticket can reach.
-      const move = column.statuses
-        .map((status) => transitions.find((transition) => transition.to.id === status))
-        .find(Boolean)
-      if (!move) {
-        throw new Error(`Jira doesn’t allow moving ${key} to ${column.title} from its status.`)
-      }
-      await current.jira.transition(key, move.id)
+      await moveToColumn(current.jira, key, column)
     },
     getLanes: () => lanes,
     async runLaneAction(_action, laneId) {
@@ -213,7 +199,6 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
         ...filterOptions(
           await filters.of(current.board.id),
           last?.boardId === current.board.id ? last.issues : [],
-          (await known(current)).columnConfig.columns,
         ),
       ]
     },
@@ -227,16 +212,28 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
       if (!current) throw new Error(NOT_SET_UP)
       const { id } = current.board
       if (isFilter(option)) {
-        const issues = last?.boardId === id ? last.issues : []
-        const { columns } = (await known(current)).columnConfig
-        await filters.choose(id, option, value, issues, columns)
-        // Jira leaves out what's old, so a change of that reads the board again.
-        redraw = option !== 'hide'
+        await filters.choose(id, option, value, last?.boardId === id ? last.issues : [])
+        redraw = true
         return
       }
       if (option !== 'swimlanes' || !isGrouping(value)) throw new Error('There’s no such choice.')
       await ctx.storage.kv.set(groupingKey(id), value)
       redraw = true
+    },
+    async openSettings() {
+      const current = await open()
+      const { id, name } = current.board
+      // Asked afresh: the columns may have changed since the board was read.
+      const columns = columnsOf(await configurationOf(current))
+      const answer = await askBoardSettings(ctx, name, columns, {
+        moves: await movesOf(ctx, id, columns),
+        hide: (await filters.of(id)).hide,
+      })
+      if (!answer) return
+      await keepMoves(ctx, id, answer.moves)
+      await filters.hide(id, answer.hide)
+      // Jira leaves out what's old, so a change of that reads the board again.
+      redraw = false
     },
     async getCardDetails(key) {
       const { jira } = await open()

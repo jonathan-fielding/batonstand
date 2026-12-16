@@ -236,6 +236,7 @@ export function runExtensionHost(port: MessagePortLike, loadModule: Load = load)
           actions: board.actions?.map(({ id, title }) => ({ id, title })) ?? [],
           movable: typeof board.moveCard === 'function',
           detailed: typeof board.getCardDetails === 'function',
+          configurable: typeof board.openSettings === 'function',
         })
       }
       case 'moveCard': {
@@ -265,6 +266,12 @@ export function runExtensionHost(port: MessagePortLike, loadModule: Load = load)
         const board = registered(boards, call.provider, 'board')
         if (!board.setOption) throw new Error('Its board offers no choices.')
         await board.setOption(call.optionId, call.value)
+        return null
+      }
+      case 'boardSettings': {
+        const board = registered(boards, call.provider, 'board')
+        if (!board.openSettings) throw new Error('Its board has no settings.')
+        await board.openSettings()
         return null
       }
       case 'searchMentions': {
