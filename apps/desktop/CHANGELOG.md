@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.20.0
+
+### Minor Changes
+
+- [#156](https://github.com/jonathan-fielding/batonstand/pull/156) [`f09a724`](https://github.com/jonathan-fielding/batonstand/commit/f09a7246b05e9a74dc73a5e391564dd4f6a10134) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - A board an extension provides can have settings of its own: a "Board settings" button beside Refresh opens them.
+
+- [#153](https://github.com/jonathan-fielding/batonstand/pull/153) [`30fa46f`](https://github.com/jonathan-fielding/batonstand/commit/30fa46fdda239e1d1ea4a0569d34f0b972b247fb) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Pull the latest target branch into a workspace in one step: a "Pull latest" button in the git header when the branch is behind its target, File → Pull Latest from Target (⇧⌘U) and the command palette. It fetches and rebases or merges as `pull.rebase` says, refuses while a rebase or merge is in progress, and on conflicts leaves them in place and offers Resolve conflicts. It works for each repository of a project workspace.
+
+- [#154](https://github.com/jonathan-fielding/batonstand/pull/154) [`ced754b`](https://github.com/jonathan-fielding/batonstand/commit/ced754be9e0f68169a9f2c848c987dd272e9543b) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Per-repository instructions for Create PR, Fix errors, Resolve conflicts, branch renaming, code review and general messages, set on a repository's or project's page with a preview of what's sent. A repository's own text is added to the app's wording; where it has none, Settings' preferences still apply.
+
 ## 0.19.0
 
 ### Minor Changes
