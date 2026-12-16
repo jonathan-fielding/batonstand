@@ -23,7 +23,13 @@ import {
   useSystemCheck,
 } from './intro-state.ts'
 import { Confirming } from './PluginsSettings.tsx'
-import { useInstall, useInstalledPlugins, usePluginGallery, usePluginImage } from './plugins.ts'
+import {
+  useInstall,
+  useInstalledPlugins,
+  usePluginGallery,
+  usePluginImage,
+  usePrefetchPluginImages,
+} from './plugins.ts'
 import { useAddRepository, useRepos, useUpdateRepository } from './repositories.ts'
 import { InitRepositoryDialog } from './Sidebar.tsx'
 import { useSelection } from './selection.ts'
@@ -699,6 +705,11 @@ export function Introduction() {
   const [prompt, setPrompt] = useState<string | null>(FIRST_PROMPTS[0] ?? null)
   const [setup, setSetup] = useState(true)
   const ref = useRef<HTMLDialogElement>(null)
+  // While the earlier steps are read, so the plugins' pictures are there when that step is.
+  usePrefetchPluginImages(
+    OFFICIAL_PLUGINS.map((plugin) => plugin.name),
+    open,
+  )
 
   // A fresh install: opens by itself, once. Someone who already has repositories has no need.
   useEffect(() => {

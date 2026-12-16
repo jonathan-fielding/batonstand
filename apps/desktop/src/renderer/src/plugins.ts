@@ -5,7 +5,7 @@ import {
   unwrap,
 } from '@batonstand/protocol'
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSetting } from './settings.ts'
 
 const installedKey = ['plugins'] as const
@@ -31,26 +31,54 @@ export function usePluginSearch() {
   })
 }
 
+/** Asking the registry for every plugin it lists. */
+export const galleryQuery = (registry: string | undefined) => ({
+  queryKey: ['plugin-gallery', registry] as const,
+  queryFn: async () => unwrap(await window.api.invoke('plugins.search', { query: '' })).results,
+  staleTime: 5 * 60 * 1000,
+  retry: false,
+})
+
+/** Asking for a version's picture. */
+export const imageQuery = (registry: string | undefined, name: string, version: string) => ({
+  queryKey: ['plugin-image', registry, name, version] as const,
+  queryFn: async () => unwrap(await window.api.invoke('plugins.image', { name, version })).image,
+  staleTime: Number.POSITIVE_INFINITY,
+  retry: false,
+})
+
 /** Every plugin the registry lists, asked for when the gallery is opened. */
 export function usePluginGallery() {
   const registry = useSetting(NPM_REGISTRY_SETTING)
-  return useQuery({
-    queryKey: ['plugin-gallery', registry.data],
-    queryFn: async () => unwrap(await window.api.invoke('plugins.search', { query: '' })).results,
-    enabled: !registry.isPending,
-    staleTime: 5 * 60 * 1000,
-    retry: false,
-  })
+  return useQuery({ ...galleryQuery(registry.data), enabled: !registry.isPending })
 }
 
 export function usePluginImage(name: string, version: string) {
   const registry = useSetting(NPM_REGISTRY_SETTING)
-  return useQuery({
-    queryKey: ['plugin-image', registry.data, name, version],
-    queryFn: async () => unwrap(await window.api.invoke('plugins.image', { name, version })).image,
-    staleTime: Number.POSITIVE_INFINITY,
-    retry: false,
-  })
+  return useQuery(imageQuery(registry.data, name, version))
+}
+
+/**
+ * Asks for the gallery and the pictures of the named plugins ahead of time, so a page that
+ * shows them has them at once. Nothing happens until `enabled`.
+ */
+export function usePrefetchPluginImages(names: readonly string[], enabled: boolean) {
+  const registry = useSetting(NPM_REGISTRY_SETTING)
+  const queryClient = useQueryClient()
+  const wanted = names.join('\n')
+  useEffect(() => {
+    if (!enabled || registry.isPending) return
+    void (async () => {
+      const listings = await queryClient
+        .fetchQuery(galleryQuery(registry.data))
+        .catch(() => undefined)
+      for (const listing of listings ?? []) {
+        if (wanted.split('\n').includes(listing.name)) {
+          void queryClient.prefetchQuery(imageQuery(registry.data, listing.name, listing.version))
+        }
+      }
+    })()
+  }, [enabled, registry.isPending, registry.data, wanted, queryClient])
 }
 
 /**
