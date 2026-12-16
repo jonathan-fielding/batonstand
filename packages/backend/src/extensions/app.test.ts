@@ -130,6 +130,7 @@ export function activate(ctx) {
         fields: [
           { id: 'message', label: 'Message', type: 'multiline', required: true },
           { id: 'size', label: 'Size', type: 'select', options: [{ value: 's', label: 'Small' }] },
+          { id: 'owner', label: 'Owner', type: 'select', search: async (query) => [{ value: 'u-' + query, label: query }] },
         ],
       })
       if (!answer) return
@@ -527,7 +528,20 @@ describe('an extension’s board', () => {
     expect(() => manager.answerDialog(dialog.id, { message: 'x', size: 'xl' })).toThrow(
       /isn’t one of its choices/,
     )
-    manager.answerDialog(dialog.id, { message: 'Please fix it', size: 's', extra: 'dropped' })
+    // A search's findings may be chosen; nothing else outside the choices may.
+    expect(() =>
+      manager.answerDialog(dialog.id, { message: 'x', size: 's', owner: 'u-al' }),
+    ).toThrow(/isn’t one of its choices/)
+    expect(await manager.searchDialog(dialog.id, 'owner', 'al')).toEqual([
+      { value: 'u-al', label: 'al' },
+    ])
+    await expect(manager.searchDialog(dialog.id, 'size', 'al')).rejects.toThrow(/can’t be searched/)
+    manager.answerDialog(dialog.id, {
+      message: 'Please fix it',
+      size: 's',
+      owner: 'u-al',
+      extra: 'dropped',
+    })
     await done
     expect(emitted).toContainEqual({ type: 'dialogClosed', id: dialog.id })
     expect(() => manager.answerDialog(dialog.id, null)).toThrow(/no longer stands/)

@@ -595,6 +595,8 @@ export const ExtensionDialog = z.object({
         /** What it holds to begin with. */
         value: z.string().max(20_000).optional(),
         required: z.boolean().optional(),
+        /** A select the user can search, by `extensions.searchDialog`. */
+        search: z.boolean().optional(),
       }),
     )
     .max(20)
@@ -602,8 +604,15 @@ export const ExtensionDialog = z.object({
     .refine((fields) => new Set(fields.map((f) => f.id)).size === fields.length, {
       message: 'field ids must differ',
     })
-    .refine((fields) => fields.every((f) => f.type !== 'select' || (f.options?.length ?? 0) > 0), {
-      message: 'a select needs options',
+    .refine(
+      (fields) =>
+        fields.every((f) => f.type !== 'select' || f.search || (f.options?.length ?? 0) > 0),
+      {
+        message: 'a select needs options',
+      },
+    )
+    .refine((fields) => fields.every((f) => !f.search || f.type === 'select'), {
+      message: 'only a select can be searched',
     }),
 })
 export type ExtensionDialog = z.infer<typeof ExtensionDialog>
@@ -739,6 +748,13 @@ export const extensionCommands = {
   answerDialog: {
     input: z.object({ id: z.string(), values: DialogValues.nullable() }),
     output: z.object({}),
+  },
+  /** The choices an open dialog's searchable field has for what's typed. */
+  searchDialog: {
+    input: z.object({ id: z.string(), field: ContributionId, query: z.string().max(200) }),
+    output: z.object({
+      options: z.array(z.object({ value: z.string().max(500), label: shortText })).max(50),
+    }),
   },
   /** What every extension's mention providers find for what's typed after `#`. */
   searchMentions: {

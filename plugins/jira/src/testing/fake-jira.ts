@@ -93,6 +93,8 @@ export function createFakeJira() {
     refuseNew: '',
     /** Fields each type requires beyond the usual, by its name. */
     required: {} as Record<string, Record<string, unknown>[]>,
+    /** The people an issue can be given to. */
+    people: [] as { displayName: string; accountId: string; name: string }[],
     /** The sprints running; refused to a token that may not read them. */
     sprints: [] as { id: number; name: string }[],
     noSprintScope: false,
@@ -213,6 +215,20 @@ export function createFakeJira() {
           ...(cloud() ? typeOf(name) : { name }),
         })),
       })
+    }
+    if (path === '/user/assignable/search') {
+      const typed = ((cloud() ? query.query : query.username) ?? '')
+        .replace(/^\.$/, '')
+        .toLowerCase()
+      return json(
+        settings.people
+          .filter((one) => one.displayName.toLowerCase().includes(typed))
+          .map((one) =>
+            cloud()
+              ? { displayName: one.displayName, accountId: one.accountId }
+              : { displayName: one.displayName, name: one.name },
+          ),
+      )
     }
     const [, metaType] = /^\/issue\/createmeta\/\w+\/issuetypes\/type-(\w+)$/.exec(path) ?? []
     if (metaType) {

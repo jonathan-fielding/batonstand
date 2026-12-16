@@ -1316,6 +1316,9 @@ export function createCommandHandlers({
       requireExtensions(extensions).answerDialog(id, values)
       return {}
     },
+    'extensions.searchDialog': async ({ id, field, query }) => ({
+      options: await requireExtensions(extensions).searchDialog(id, field, query),
+    }),
     // The composer asks on every keystroke: without extensions, nothing is found.
     'extensions.searchMentions': async ({ query, repositoryId }) =>
       extensions ? await extensions.searchMentions(query, repositoryId) : { results: [] },

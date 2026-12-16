@@ -795,6 +795,7 @@ export const commands = {
   'extensions.setBoardOption': defineCommand(extensionCommands.setBoardOption),
   'extensions.openBoardSettings': defineCommand(extensionCommands.openBoardSettings),
   'extensions.answerDialog': defineCommand(extensionCommands.answerDialog),
+  'extensions.searchDialog': defineCommand(extensionCommands.searchDialog),
   'extensions.searchMentions': defineCommand(extensionCommands.searchMentions),
   'themes.list': defineCommand(themeCommands.list),
   'themes.syntax': defineCommand(themeCommands.syntax),
