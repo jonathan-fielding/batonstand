@@ -23,14 +23,14 @@ export function useAddRepository() {
   const mutation = useMutation<
     Repo | null,
     ProtocolError,
-    { path: string; init: true } | undefined
+    { path: string; init?: true } | undefined
   >({
     mutationFn: async (request) => {
       const path =
         request?.path ?? (await window.api.pickFolder({ title: 'Select project directory' }))
       if (!path) return null
       const result = await window.api.invoke('repos.add', { path, init: request?.init })
-      if (!result.ok && result.error.code === 'no_git_repository' && !request) {
+      if (!result.ok && result.error.code === 'no_git_repository' && !request?.init) {
         setNeedsInit(path)
         return null
       }

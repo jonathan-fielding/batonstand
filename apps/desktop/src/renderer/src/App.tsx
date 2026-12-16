@@ -15,6 +15,8 @@ import { ExtensionPageView } from './ExtensionPage.tsx'
 import { splitPageId, useExtensionEvents, useExtensions } from './extensions.ts'
 import { GitPanel } from './GitPanel.tsx'
 import { HomeView } from './HomeView.tsx'
+import { Introduction } from './Introduction.tsx'
+import { useIntroduction } from './intro-state.ts'
 import { NewWorkspaceDialog, useNewWorkspaceDialog } from './NewWorkspaceDialog.tsx'
 import { Overlays } from './Overlays.tsx'
 import { PreviewHost } from './PreviewHost.tsx'
@@ -34,6 +36,7 @@ import { useShortcuts, useSyncShortcuts } from './shortcuts.ts'
 import { useMarkViewed, useSidebarChanges } from './sidebar-data.ts'
 import { TerminalPanel } from './TerminalPanel.tsx'
 import { Toasts } from './Toasts.tsx'
+import { Tour } from './Tour.tsx'
 import { useTerminalSelection } from './terminals.ts'
 import { useAppliedTheme } from './themes.ts'
 import { UpdateBanner } from './UpdateBanner.tsx'
@@ -228,6 +231,9 @@ function useMenuCommands(
         useSelection.getState().select({ kind: 'settings', id })
         break
       }
+      case 'show-introduction':
+        useIntroduction.getState().setOpen(true)
+        break
       case 'shortcuts-help':
         useSelection.getState().select({ kind: 'settings', id: 'shortcuts' })
         break
@@ -437,6 +443,8 @@ export function App() {
               workspaces={[...(workspaces.data ?? []), ...(archived.data ?? [])]}
             />
             <ExtensionDialogs />
+            <Introduction />
+            <Tour />
             {/* Bottom right: the backend's notices, then the app's update. */}
             <div className="fixed right-4 bottom-4 z-50 flex w-96 flex-col gap-2">
               <Toasts />

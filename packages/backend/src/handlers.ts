@@ -1,11 +1,13 @@
 import { existsSync } from 'node:fs'
 import { open } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { setTimeout as sleep } from 'node:timers/promises'
 import {
   AGENT_LABELS,
   type AgentAction,
   ANTHROPIC_API_KEY_SECRET,
   BRANCH_PREFIX_SETTING,
+  CLAUDE_EXECUTABLE_SETTING,
   CLAUDE_TOOL_APPROVALS_SETTING,
   DISABLE_EXTENSIONS_SETTING,
   derivedStatus,
@@ -15,6 +17,7 @@ import {
   MAX_ATTACHMENT_DATA_BYTES,
   mergeMethodSetting,
   ProtocolError,
+  parseClaudeExecutable,
   REVIEW_MODEL_SETTING,
   REVIEW_PREFERENCES_SETTING,
   type Repo,
@@ -82,9 +85,11 @@ import { createReviewService } from './reviews/service.ts'
 import type { CommandHandlers, StreamHandlers } from './rpc-server.ts'
 import type { Secrets } from './secrets.ts'
 import { createSessionLog } from './sessions/log.ts'
+import { locateClaude } from './sessions/runners.ts'
 import type { SessionService } from './sessions/service.ts'
 import { chatTranscript, HANDOFF_PROMPT, lastReply } from './sessions/transcript.ts'
 import type { SpotlightService } from './spotlight/service.ts'
+import { claudeSignedIn, repoHealth, suggestFolders } from './system-check.ts'
 import type { TerminalService } from './terminals/service.ts'
 import { createThemeService } from './themes/service.ts'
 import type { Usage } from './usage/usage.ts'
@@ -95,7 +100,7 @@ import { shownName } from './workspaces/names.ts'
 import { createProject, updateProject } from './workspaces/projects.ts'
 import { createRepoRemover } from './workspaces/remove.ts'
 import { cancelSetupScript, hasSetup, isSetupRunning, runSetupScript } from './workspaces/setup.ts'
-import type { Env } from './workspaces/shell-env.ts'
+import { type Env, loginShellEnv } from './workspaces/shell-env.ts'
 import { activityOf, isUnread } from './workspaces/status.ts'
 
 export interface HandlerContext {
@@ -574,6 +579,66 @@ export function createCommandHandlers({
       await secrets.delete(key)
       if (key === ANTHROPIC_API_KEY_SECRET) sessions?.refreshRunners()
       return {}
+    },
+    'system.check': async () => {
+      const env = (await shellEnv?.()) ?? (await loginShellEnv())
+      let path: string | null = null
+      let problem: string | null = null
+      try {
+        path =
+          locateClaude(
+            env,
+            parseClaudeExecutable(db.reads.getSetting(CLAUDE_EXECUTABLE_SETTING)),
+          ) ?? null
+      } catch (error) {
+        problem = error instanceof Error ? error.message : String(error)
+      }
+      const version = await git(homedir(), ['--version'], { timeoutMs: 10_000 })
+      const signedIn = await claudeSignedIn({
+        env,
+        home: homedir(),
+        hasSettingsKey:
+          (await secrets.status(ANTHROPIC_API_KEY_SECRET).catch(() => 'unset')) === 'set',
+      })
+      const configured = async (key: string) => {
+        const value = await git(homedir(), ['config', '--get', key], { timeoutMs: 10_000 })
+        return value.ok && value.stdout.trim() ? value.stdout.trim() : null
+      }
+      return {
+        claude: { path, signedIn, problem },
+        git: {
+          version: version.ok ? version.stdout.trim() : null,
+          name: await configured('user.name'),
+          email: await configured('user.email'),
+        },
+      }
+    },
+    'system.setGitIdentity': async ({ name, email }) => {
+      for (const [key, value] of [
+        ['user.name', name],
+        ['user.email', email],
+      ] as const) {
+        const result = await git(homedir(), ['config', '--global', key, value])
+        if (!result.ok) {
+          throw new ProtocolError(
+            'internal',
+            `Couldn’t save your git ${key.slice(5)}: ${result.stderr || result.reason || 'git failed'}`,
+          )
+        }
+      }
+      return {}
+    },
+    'repos.suggestions': async () => ({
+      folders: suggestFolders(
+        homedir(),
+        db.reads.listRepos().map((repo) => repo.rootPath),
+      ),
+    }),
+    'repos.health': async ({ id }) => {
+      const repo = db.reads.getRepo(id)
+      if (!repo || repo.kind === 'project')
+        throw new ProtocolError('not_found', 'No such repository.')
+      return repoHealth(repo.rootPath, repo.setupScript)
     },
     'claude.defaultModel': async () => ({ model: (await sessions?.defaultModel()) ?? null }),
     'copilot.models': async ({ refresh }) =>

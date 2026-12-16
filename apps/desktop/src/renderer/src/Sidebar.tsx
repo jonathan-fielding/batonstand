@@ -1449,7 +1449,7 @@ export function Sidebar({
 }
 
 /** A picked folder isn't a git repository: offer to make it one. */
-function InitRepositoryDialog({
+export function InitRepositoryDialog({
   path,
   busy,
   error,

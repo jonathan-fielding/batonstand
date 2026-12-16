@@ -282,6 +282,7 @@ export function GitPanel({ workspace }: { workspace: Workspace }) {
   return (
     <section
       aria-label={PANEL_TITLES[panel]}
+      data-tour="git"
       className="flex min-h-0 flex-1 flex-col gap-2 px-3 pb-2"
     >
       {/* In a narrow panel things move down a line; none is cut off or hidden. */}

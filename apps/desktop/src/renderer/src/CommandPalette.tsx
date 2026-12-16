@@ -334,6 +334,12 @@ function usePaletteSections(
       shortcut('shortcuts-help'),
     ),
     command(
+      'restart-onboarding',
+      'Restart onboarding',
+      'introduction welcome first run intro',
+      () => dispatchCommand('show-introduction'),
+    ),
+    command(
       'home',
       'Go to Home',
       'all workspaces list',

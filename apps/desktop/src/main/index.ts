@@ -65,6 +65,8 @@ function testAgentArgs(): string[] {
   const github = process.env.BATON_TEST_GITHUB_URL
   const apps = process.env.BATON_TEST_APPS_DIR
   return [
+    // The end-to-end tests start with no repository; the introduction would be in their way.
+    ...(process.env.BATON_TEST_SHOW_INTRO === '1' ? [] : ['--test-skip-intro']),
     ...(recording ? [`--test-agent-recording=${recording}`] : []),
     ...(delay ? [`--test-agent-delay=${delay}`] : []),
     ...(github ? [`--test-github-url=${github}`] : []),
