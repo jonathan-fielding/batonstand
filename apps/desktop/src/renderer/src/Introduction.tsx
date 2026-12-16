@@ -251,8 +251,10 @@ function ClaudeRequirement({ check }: { check: ReturnType<typeof useSystemCheck>
   const found = check.data?.claude.path != null
   const state = check.isFetching ? 'checking' : found ? 'found' : 'missing'
   return (
-    <Requirement title="Claude Code" state={state}>
-      {found ? (
+    <Requirement title="Claude Code" state={check.isError ? 'optional' : state}>
+      {check.isError ? (
+        <p>Couldn’t check for Claude Code: {check.error.message}. Try Check again.</p>
+      ) : found ? (
         <>
           <p>
             Found at <Code>{check.data?.claude.path ?? ''}</Code>.
@@ -361,8 +363,15 @@ function RequirementsStep() {
       <AgentChoice />
       <ul className="flex flex-col gap-2">
         {agent === 'copilot' ? <CopilotRequirement /> : <ClaudeRequirement check={check} />}
-        <Requirement title="Git" state={checking ? 'checking' : gitFound ? 'found' : 'missing'}>
-          {gitFound ? (
+        <Requirement
+          title="Git"
+          state={
+            checking ? 'checking' : check.isError ? 'optional' : gitFound ? 'found' : 'missing'
+          }
+        >
+          {check.isError ? (
+            <p>Couldn’t check for git. Try Check again.</p>
+          ) : gitFound ? (
             <p>{check.data?.git.version}</p>
           ) : (
             <>

@@ -597,7 +597,8 @@ export function createCommandHandlers({
       const signedIn = await claudeSignedIn({
         env,
         home: homedir(),
-        hasSettingsKey: (await secrets.status(ANTHROPIC_API_KEY_SECRET)) === 'set',
+        hasSettingsKey:
+          (await secrets.status(ANTHROPIC_API_KEY_SECRET).catch(() => 'unset')) === 'set',
       })
       return {
         claude: { path, signedIn, problem },
