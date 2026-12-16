@@ -50,6 +50,9 @@ interface FakeIssue {
   parent?: string
   description?: Doc
   criteria?: Doc
+  /** Fields of the site's own. */
+  points?: number
+  team?: string
   comments: { author: string; created: string; body: Doc }[]
 }
 
@@ -71,6 +74,8 @@ export function createFakeJira() {
       assignee: 'Sam',
       description: text('The button does nothing.'),
       criteria: text('Signing in works.'),
+      points: 5,
+      team: 'Core',
       comments: [
         { author: 'Alex', created: '2026-11-02T10:00:00.000+0000', body: text('First.') },
         { author: 'Sam', created: '2026-11-03T10:00:00.000+0000', body: text('Second.') },
@@ -125,6 +130,8 @@ export function createFakeJira() {
           }
         : {}),
       customfield_10050: issue.criteria ?? null,
+      customfield_10016: issue.points ?? null,
+      customfield_10060: issue.team ? { id: '1', value: issue.team } : null,
     }
   }
   /** A ticket can go anywhere but straight from To Do to Done. */
@@ -142,6 +149,15 @@ export function createFakeJira() {
 
   /** Answers one that's signed in; `path` is from where the API starts, without its version. */
   function answer({ method, query, body }: Asked, path: string): Response {
+    if (path === '/field') {
+      return json([
+        { id: 'summary', name: 'Summary', custom: false },
+        { id: 'customfield_10016', name: 'Story Points', custom: true },
+        { id: 'customfield_10060', name: 'Team', custom: true },
+        { id: 'customfield_10070', name: 'Risk', custom: true },
+        { id: 'customfield_10071', name: 'Risk', custom: true },
+      ])
+    }
     if (path === '/myself') return json({ displayName: 'Sam', accountId: 'id-Sam' })
     if (path === '/rest/agile/1.0/board') {
       const boards = BOARDS.map((board) => ({ ...board, type: settings.boardType }))

@@ -1,5 +1,12 @@
 import type { ExtensionContext } from '@batonstand/extension-api'
 import type { Column } from './columns.ts'
+import {
+  type ChosenFields,
+  type KnownField,
+  MOST_FIELDS,
+  namesOf,
+  resolveFields,
+} from './custom-fields.ts'
 import { type Filters, MOST_DAYS } from './filters.ts'
 import { fromChoice, type Moves, moveChoices, moveValue, STEPS } from './moves.ts'
 
@@ -8,7 +15,11 @@ import { fromChoice, type Moves, moveChoices, moveValue, STEPS } from './moves.t
 export interface BoardSettings {
   moves: Moves
   hide: Filters['hide']
+  /** The fields of the site's own shown on its cards and in a ticket. */
+  fields: ChosenFields
 }
+
+const failed = (error: Error) => ({ problem: `Jira’s fields couldn’t be read. ${error.message}` })
 
 /** Asks, with what's set now filled in; undefined if the user gives up. */
 export async function askBoardSettings(
@@ -16,18 +27,22 @@ export async function askBoardSettings(
   boardName: string,
   columns: Column[],
   now: BoardSettings,
+  /** Everything Jira has, asked for only if a name must be looked up. */
+  known: () => Promise<KnownField[]>,
 ): Promise<BoardSettings | undefined> {
   let moves = now.moves
   let column =
     columns.find(({ title }) => title === now.hide?.column)?.title ?? columns.at(-1)?.title
   let days = now.hide ? String(now.hide.days) : ''
+  let card = namesOf(now.fields.card)
+  let ticket = namesOf(now.fields.ticket)
   let problem: string | undefined
   for (;;) {
     const answer = await ctx.ui.showDialog({
       title: `${boardName} settings`.slice(0, 100),
       message:
         problem ??
-        'Where a ticket moves as its work goes on, and which old tickets the board leaves out.',
+        'Where a ticket moves as its work goes on, which old tickets the board leaves out, and which fields of your Jira it shows.',
       confirmLabel: 'Save',
       fields: [
         ...STEPS.map(({ step, label }) => ({
@@ -49,6 +64,16 @@ export async function askBoardSettings(
           label: 'Once they’ve been there this many days (empty to hide none)',
           value: days,
         },
+        {
+          id: 'cardFields',
+          label: `Fields on cards (names or ids, separated by commas; up to ${MOST_FIELDS})`,
+          value: card,
+        },
+        {
+          id: 'ticketFields',
+          label: `Fields in a ticket when it’s opened (up to ${MOST_FIELDS})`,
+          value: ticket,
+        },
       ],
     })
     if (!answer) return undefined
@@ -59,11 +84,24 @@ export async function askBoardSettings(
     }
     column = answer.column ?? column
     days = (answer.days ?? '').trim()
-    if (!days) return { moves, hide: undefined }
+    card = answer.cardFields ?? ''
+    ticket = answer.ticketFields ?? ''
     const number = Number(days)
-    if (/^\d+$/.test(days) && column && number >= 1 && number <= MOST_DAYS) {
-      return { moves, hide: { column, days: number } }
+    if (days && !(/^\d+$/.test(days) && column && number >= 1 && number <= MOST_DAYS)) {
+      problem = `Enter a number of days, from 1 to ${MOST_DAYS}, or leave it empty.`
+      continue
     }
-    problem = `Enter a number of days, from 1 to ${MOST_DAYS}, or leave it empty.`
+    const onCards = await resolveFields(card, now.fields.card, known).catch(failed)
+    const inTicket = await resolveFields(ticket, now.fields.ticket, known).catch(failed)
+    const wrong = 'problem' in onCards ? onCards : 'problem' in inTicket ? inTicket : undefined
+    if (wrong || !('fields' in onCards) || !('fields' in inTicket)) {
+      problem = wrong?.problem
+      continue
+    }
+    return {
+      moves,
+      hide: days && column ? { column, days: number } : undefined,
+      fields: { card: onCards.fields, ticket: inTicket.fields },
+    }
   }
 }

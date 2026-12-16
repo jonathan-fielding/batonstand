@@ -82,6 +82,11 @@ it. Take that back under **Settings → Installed plugins**. It must be https (o
   tickets that have been in a column (the last, by default) for more than a number of days. The
   time starts again when a ticket changes status, even within the same column. Jira does this
   filtering, so hidden tickets don't count towards the 1000 read from a board.
+  **Fields on cards** and **Fields in a ticket** take the names (or ids, such as
+  `customfield_10016`) of any fields your Jira has, separated by commas, up to ten for each. Their
+  values show as badges on each card (“Story Points: 5”) and as facts, or sections for long text,
+  when a ticket is opened. Tickets where a field is empty don't show it. If two fields share a
+  name, use the id. A token with scopes needs `read:field:jira` to look fields up.
 - **Mentions.** Type `#` to find a ticket, or just its key (`AB-123`): Claude gets the ticket
   as a file.
 - **Tools for Claude.** In any chat, Claude can read a ticket (`jira_get_issue`) and comment on

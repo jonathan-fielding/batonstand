@@ -1,10 +1,11 @@
+import { type Field, fieldValues } from './custom-fields.ts'
 import type { Comment, Issue } from './jira.ts'
 import { markdown } from './markdown.ts'
 
 /** A ticket's facts, by name, and what's written in it, as Markdown. */
-export function ticketDetails(issue: Issue, comments: Comment[]) {
+export function ticketDetails(issue: Issue, comments: Comment[], custom: Field[] = []) {
   const { fields, names = {} } = issue
-  const facts = (
+  const facts: { label: string; value: string }[] = (
     [
       ['Type', fields.issuetype?.name],
       ['Status', fields.status?.name],
@@ -15,6 +16,15 @@ export function ticketDetails(issue: Issue, comments: Comment[]) {
       ['Parent', fields.parent && `${fields.parent.key} ${fields.parent.fields?.summary ?? ''}`],
     ] as const
   ).flatMap(([label, value]) => (value ? [{ label, value }] : []))
+  // Short ones sit beside the rest; long ones are sections of their own.
+  const own = fieldValues(issue, custom)
+  const short = (value: string) => value.length <= 100 && !value.includes('\n')
+  facts.push(
+    ...own.filter(({ value }) => short(value)).map(({ name, value }) => ({ label: name, value })),
+  )
+  const written = own
+    .filter(({ value }) => !short(value))
+    .map(({ name, value }) => `### ${name}\n\n${value}`)
   // Jira has no field of its own for these: sites add one, under names like this.
   const criteria = Object.entries(names)
     .filter(([, name]) => /acceptance criteria/i.test(name))
@@ -36,6 +46,7 @@ export function ticketDetails(issue: Issue, comments: Comment[]) {
     '## Description',
     markdown(fields.description) || '_None._',
     ...section('Acceptance criteria', criteria),
+    ...section('More fields', written),
     ...section('Subtasks', subtasks.length > 0 ? [subtasks.join('\n')] : []),
     ...section('Latest comments', said),
   ].join('\n\n')
