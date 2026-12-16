@@ -36,6 +36,8 @@ import {
   usePullLatest,
   usePullRequestLinks,
   usePullRequests,
+  useSetTargetBranch,
+  useTargetBranches,
 } from './pull-requests.ts'
 import { useSelection } from './selection.ts'
 import { useShortcuts } from './shortcuts.ts'
@@ -360,6 +362,10 @@ function GitActions({
   const action = useAgentAction(workspace.id)
   const pull = usePullLatest(workspace.id, folder)
   const behindTarget = branch.data?.behindTarget ?? 0
+  const [retargeting, setRetargeting] = useState(false)
+  const [picked, setPicked] = useState('')
+  const targets = useTargetBranches(workspace.id, retargeting, folder)
+  const setTarget = useSetTargetBranch(workspace.id, folder)
   const { link, unlink, close, markReady } = usePullRequestLinks(workspace.id)
   const [closing, setClosing] = useState<PullRequest>()
   const [linking, setLinking] = useState(false)
@@ -567,6 +573,23 @@ function GitActions({
       {pull.isPending ? 'Pulling…' : `Pull latest (${behindTarget} behind)`}
     </button>
   )
+  const currentTarget = checkout?.targetBranch ?? workspace.targetBranch
+  const targetButton = (
+    <button
+      type="button"
+      data-testid="target-branch"
+      className={`${BUTTON} text-fg-muted`}
+      disabled={busy}
+      title="Change the branch this workspace is compared with and its pull request targets"
+      onClick={() => {
+        setPicked(currentTarget)
+        setTarget.reset()
+        setRetargeting(true)
+      }}
+    >
+      → {currentTarget}
+    </button>
+  )
   const pulled = pull.data?.result === 'upToDate' && (
     <p role="status" className="self-end text-right text-sm text-fg-muted">
       Already up to date.
@@ -612,6 +635,7 @@ function GitActions({
             <div className="min-w-40 flex-1">{lead}</div>
             <div className="flex shrink-0 items-center gap-2">
               {approve}
+              {targetButton}
               {pullButton}
               {commit}
               {linkButton}
@@ -641,6 +665,7 @@ function GitActions({
           {pullRequest}
           {nextStep}
           {approve}
+          {targetButton}
           {pullButton}
           {commit}
           {linkButton}
@@ -673,6 +698,38 @@ function GitActions({
             Link
           </button>
         </form>
+      )}
+      {retargeting && (
+        <ConfirmDialog
+          title={`Change target branch${folder ? ` of ${folder}` : ''}`}
+          confirmLabel={setTarget.isPending ? 'Changing…' : 'Change target'}
+          busy={setTarget.isPending}
+          disabled={!picked || picked === currentTarget}
+          error={setTarget.error?.message ?? targets.error?.message}
+          onCancel={() => setRetargeting(false)}
+          onConfirm={() => setTarget.mutate(picked, { onSuccess: () => setRetargeting(false) })}
+        >
+          <label className="flex flex-col gap-1 text-sm">
+            Compare with and open pull requests against
+            <select
+              aria-label="Target branch"
+              value={picked}
+              onChange={(event) => setPicked(event.target.value)}
+              className="rounded-md border border-border bg-bg px-2 py-1"
+            >
+              {[...new Set([currentTarget, ...(targets.data?.branches ?? [])])].map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="mt-2 text-sm text-fg-muted">
+            {open && shown
+              ? `Pull request #${shown.number} stays open against ${shown.baseRef ?? currentTarget} on GitHub; change its base there. Changes and "Pull latest" use the new branch straight away.`
+              : 'Changes, “Pull latest” and the next pull request use the new branch straight away.'}
+          </p>
+        </ConfirmDialog>
       )}
       {conflicted}
       {pulled}
