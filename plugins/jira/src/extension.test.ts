@@ -137,9 +137,6 @@ beforeEach(() => {
   settings = new Map<string, SettingValue>([
     ['moveTickets', true],
     ['comment', true],
-    ['inProgressStatus', 'In Progress'],
-    ['inReviewStatus', 'in review'],
-    ['doneStatus', 'Done'],
   ])
   answers = []
   dialogs = []
@@ -178,11 +175,14 @@ const commentsOf = (api: string, key: string) =>
   jira.requests
     .filter((r) => r.method === 'POST' && r.path === `${api}/issue/${key}/comment`)
     .map((r) => JSON.stringify(r.body))
+const assignAB1 = async () => {
+  answers.push({ repository: 'r1', base: ' release ', message: 'Do it' })
+  await board.runAction?.('assign', 'AB-1')
+}
 const startAB1 = async () => {
   await connect()
   await board.getColumns()
-  answers.push({ repository: 'r1', base: ' release ', message: 'Do it' })
-  await board.runAction?.('assign', 'AB-1')
+  await assignAB1()
 }
 
 describe('the Jira extension', () => {
@@ -491,13 +491,56 @@ describe('the Jira extension', () => {
   })
 
   it('still starts the work when Jira won’t move the ticket, and says so', async () => {
-    settings.set('inProgressStatus', 'Doing')
-    await startAB1()
+    await connect()
+    await board.getColumns()
+    // A ticket can't go from To Do straight to Done.
+    answers.push({ start: 'Done', opened: 'In Review', merged: 'Done', column: 'Done', days: '' })
+    await board.openSettings?.()
+    await assignAB1()
     expect(created).toHaveLength(1)
     expect(toasts).toEqual([
-      'Started AB-1, but not all of it reached Jira. Jira doesn’t allow moving AB-1 to “Doing” from its status.',
+      'Started AB-1, but not all of it reached Jira. Jira doesn’t allow moving AB-1 to Done from its status.',
     ])
     expect(commentsOf('/rest/api/3', 'AB-1')).toHaveLength(1)
+  })
+
+  it('moves a ticket along its board’s columns, as each board is set', async () => {
+    await connect()
+    await board.getColumns()
+    // Until it's told otherwise, a board moves to its In Progress and In Review, and its last column.
+    answers.push(null)
+    await board.openSettings?.()
+    expect(
+      dialogs
+        .at(-1)
+        ?.fields?.slice(0, 3)
+        .map((field) => field.value),
+    ).toEqual(['In Progress', 'In Review', 'Done'])
+    answers.push({
+      start: 'In Review',
+      opened: 'In Progress',
+      merged: 'In Review',
+      column: 'Done',
+      days: '',
+    })
+    await board.openSettings?.()
+    await assignAB1()
+    expect(jira.statusName('AB-1')).toBe('In Review')
+    await hear('pullRequest.opened', 'w1')
+    expect(jira.statusName('AB-1')).toBe('In Progress')
+    // Another board has settings of its own; the ticket keeps those of the board it came from.
+    answers.push({ board: '8' })
+    await board.setOption?.('board', 'add')
+    answers.push(null)
+    await board.openSettings?.()
+    expect(
+      dialogs
+        .at(-1)
+        ?.fields?.slice(0, 3)
+        .map((field) => field.value),
+    ).toEqual(['In Progress', 'In Review', 'Done'])
+    await hear('pullRequest.merged', 'w1')
+    expect(jira.statusName('AB-1')).toBe('In Review')
   })
 
   it('passes a pull request on to its ticket, once', async () => {
@@ -994,49 +1037,64 @@ describe('filters', () => {
     await connect()
   })
 
+  const settle = async (answer: Record<string, string> | null) => {
+    answers.push(answer)
+    await board.openSettings?.()
+  }
+  const SAME = { start: 'In Progress', opened: 'In Review', merged: 'Done', column: 'Done' }
+
   it('hides nothing until asked', async () => {
     expect(await cards()).toEqual(['AB-1', 'AB-2', 'AB-3', 'AB-4', 'AB-5'])
     expect(reads().at(-1)?.query.jql).toBeUndefined()
-    expect(await option('hide')).toMatchObject({ title: 'Hide from Done', value: '' })
+    await settle(null)
+    expect(
+      dialogs
+        .at(-1)
+        ?.fields?.slice(3)
+        .map((field) => field.value),
+    ).toEqual(['Done', ''])
   })
 
   it('leaves out what has been done longer than chosen, asking Jira to', async () => {
     await cards()
-    await board.setOption?.('hide', '7')
+    await settle({ ...SAME, days: '7' })
     expect(await cards()).toEqual(['AB-1', 'AB-2', 'AB-4', 'AB-5'])
     expect(reads().at(-1)?.query.jql).toBe(
       'NOT (status in (4) AND created < "-7d" AND NOT status CHANGED AFTER "-7d")',
     )
-    expect(await option('hide')).toMatchObject({ value: '7' })
-    await board.setOption?.('hide', '')
+    await settle(null)
+    expect(
+      dialogs
+        .at(-1)
+        ?.fields?.slice(3)
+        .map((field) => field.value),
+    ).toEqual(['Done', '7'])
+    await settle({ ...SAME, days: '' })
     expect(await cards()).toHaveLength(5)
   })
 
   it('keeps a Scrum board to its sprint while hiding', async () => {
     jira.settings.boardType = 'scrum'
     await cards()
-    await board.setOption?.('hide', '14')
+    await settle({ ...SAME, days: '14' })
     await cards()
     expect(reads().at(-1)?.query.jql).toMatch(/^\(sprint in openSprints\(\)\) AND NOT \(status/)
   })
 
-  it('takes another column and time, asking again for a time that isn’t one', async () => {
+  it('takes another column, asking again for a time that isn’t one', async () => {
     await cards()
-    answers.push({ column: 'In Review', days: 'a week' }, { column: 'In Review', days: '10' })
-    await board.setOption?.('hide', 'other')
+    answers.push({ ...SAME, column: 'In Review', days: 'a week' })
+    await settle({ ...SAME, column: 'In Review', days: '10' })
     expect(dialogs.at(-1)?.message).toContain('Enter a number of days')
     expect(await cards()).toEqual(['AB-1', 'AB-2', 'AB-3', 'AB-4'])
-    const hide = await option('hide')
-    expect(hide).toMatchObject({ title: 'Hide from In Review', value: '10' })
-    expect(hide?.choices).toContainEqual({ value: '10', label: 'After 10 days' })
-    // Another time keeps the column.
-    await board.setOption?.('hide', '14')
-    expect(await cards()).toHaveLength(5)
-    expect(await option('hide')).toMatchObject({ title: 'Hide from In Review', value: '14' })
     // Giving up changes nothing.
-    answers.push(null)
-    await board.setOption?.('hide', 'other')
-    expect(await option('hide')).toMatchObject({ value: '14' })
+    await settle(null)
+    expect(
+      dialogs
+        .at(-1)
+        ?.fields?.slice(3)
+        .map((field) => field.value),
+    ).toEqual(['In Review', '10'])
   })
 
   it('shows one person’s, mine or nobody’s, without asking Jira for the board again', async () => {

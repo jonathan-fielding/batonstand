@@ -1282,6 +1282,10 @@ export function createCommandHandlers({
       await requireExtensions(extensions).setBoardOption(name, page, optionId, value)
       return {}
     },
+    'extensions.openBoardSettings': async ({ name, page }) => {
+      await requireExtensions(extensions).openBoardSettings(name, page)
+      return {}
+    },
     'extensions.answerDialog': ({ id, values }) => {
       requireExtensions(extensions).answerDialog(id, values)
       return {}

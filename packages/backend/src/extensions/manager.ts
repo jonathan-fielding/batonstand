@@ -785,6 +785,11 @@ export function createExtensionManager(options: ExtensionManagerOptions) {
       const running = await activate(extension)
       await running.call({ method: 'setBoardOption', provider, optionId, value }, timeouts.call)
     },
+    async openBoardSettings(name: string, page: string) {
+      const { extension, provider } = await boardOf(name, page)
+      const running = await activate(extension)
+      await running.call({ method: 'boardSettings', provider }, timeouts.call)
+    },
     /** The tools to give an agent working in a repository, by extension. */
     async agentTools(repositoryId: string): Promise<OfferedTools[]> {
       await loading

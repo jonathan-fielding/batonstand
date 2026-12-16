@@ -1,6 +1,8 @@
 import type { ExtensionContext, PullRequestEvent } from '@batonstand/extension-api'
+import { columnsOf, moveToColumn } from './columns.ts'
 import type { Connection } from './connection.ts'
 import type { Jira } from './jira.ts'
+import { columnFor, movesOf, type Step } from './moves.ts'
 import { slug, ticketFile } from './ticket.ts'
 
 /** Tickets handed to Claude, and moved along as the work goes. */
@@ -13,17 +15,19 @@ export function createWork(ctx: ExtensionContext, connection: Connection) {
   const warn = (text: string) => ctx.ui.toast(text.slice(0, 400), { tone: 'warning' })
   const on = (setting: string) => ctx.settings.get(setting) === true
 
-  /** Moves a ticket to the status a setting names, if tickets are to be moved. */
-  async function moveTo(jira: Jira, key: string, setting: string): Promise<void> {
+  /**
+   * Moves a ticket to the column its board names for this step, if tickets are to be moved. The
+   * board is the one it was assigned from, or else the one that's open.
+   */
+  async function moveTo(jira: Jira, key: string, step: Step, workspaceId: string): Promise<void> {
     if (!on('moveTickets')) return
-    const wanted = String(ctx.settings.get(setting) ?? '').trim()
-    if (!wanted) return
-    const same = (name: string | undefined) => name?.toLowerCase() === wanted.toLowerCase()
-    const move = (await jira.transitions(key)).find((transition) => same(transition.to.name))
-    if (move) await jira.transition(key, move.id)
-    else if (!same((await jira.status(key))?.name)) {
-      throw new Error(`Jira doesn’t allow moving ${key} to “${wanted}” from its status.`)
-    }
+    const boardId =
+      (await ctx.storage.kv.get<number>(`board:${workspaceId}`)) ??
+      (await connection.current())?.board.id
+    if (boardId === undefined) return
+    const columns = columnsOf(await jira.configuration(boardId))
+    const column = columnFor(columns, await movesOf(ctx, boardId, columns), step)
+    if (column) await moveToColumn(jira, key, column)
   }
 
   /** Does each, and says which couldn't be done. */
@@ -118,12 +122,15 @@ export function createWork(ctx: ExtensionContext, connection: Connection) {
       })
       await ctx.storage.kv.set(`ticket:${key}`, workspace.id)
       await ctx.storage.kv.set(`workspace:${workspace.id}`, key)
+      // Its moves are those of the board it was assigned from.
+      const board = (await connection.current())?.board.id
+      if (board !== undefined) await ctx.storage.kv.set(`board:${workspace.id}`, board)
       await ctx.storage.kv.set('repository', repository.id)
       changed()
       const where = workspace.branch ? ` on the branch ${workspace.branch}` : ''
       await attempt(
         `Started ${key}, but not all of it reached Jira.`,
-        () => moveTo(jira, key, 'inProgressStatus'),
+        () => moveTo(jira, key, 'start', workspace.id),
         async () => {
           if (!on('comment')) return
           const text = `Work started in Batonstand, in the workspace ${workspace.name}${where}.`
@@ -144,7 +151,7 @@ export function createWork(ctx: ExtensionContext, connection: Connection) {
       if (!jira) return
       const told = await attempt(
         `${key}’s pull request was ${what}, but not all of it reached Jira.`,
-        () => moveTo(jira, key, what === 'opened' ? 'inReviewStatus' : 'doneStatus'),
+        () => moveTo(jira, key, what === 'opened' ? 'opened' : 'merged', event.workspaceId),
         async () => {
           if (what !== 'opened' || !on('comment')) return
           await jira.comment(key, 'Pull request opened: ', event.url)
