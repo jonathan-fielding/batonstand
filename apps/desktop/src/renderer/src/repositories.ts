@@ -1,4 +1,10 @@
-import { type CommandInput, type ProtocolError, type Repo, unwrap } from '@batonstand/protocol'
+import {
+  type CommandInput,
+  type ProtocolError,
+  type Repo,
+  type RepoPromptKey,
+  unwrap,
+} from '@batonstand/protocol'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
@@ -61,5 +67,15 @@ export function useUpdateRepository() {
   return useMutation<Repo, ProtocolError, CommandInput<'repos.update'>>({
     mutationFn: async (input) => unwrap(await window.api.invoke('repos.update', input)).repo,
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: reposKey }),
+  })
+}
+
+/** The text an action sends for a repository with `text` as its instructions (for the preview). */
+export function usePromptPreview(id: string, key: RepoPromptKey, text: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['repos', 'promptPreview', id, key, text],
+    enabled,
+    queryFn: async () =>
+      unwrap(await window.api.invoke('repos.promptPreview', { id, key, text })).text,
   })
 }

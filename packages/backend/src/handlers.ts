@@ -21,6 +21,8 @@ import {
   REVIEW_MODEL_SETTING,
   REVIEW_PREFERENCES_SETTING,
   type Repo,
+  type RepoPromptKey,
+  repoPrompt,
   type SettingKeyOf,
   type SidebarGroup,
   type SidebarSection,
@@ -75,7 +77,7 @@ import {
   mergeSettings,
 } from './github/merge.ts'
 import type { PullRequestPoller } from './github/poller.ts'
-import { type ActionContext, agentActionPrompt } from './github/prompts.ts'
+import { type ActionContext, agentActionPrompt, promptPreview } from './github/prompts.ts'
 import type { PullRequestService } from './github/pull-requests.ts'
 import { replyToThread, resolveThread } from './github/review-threads.ts'
 import type { McpService } from './mcp/service.ts'
@@ -228,6 +230,7 @@ function toRepo(
     actions,
     deleteBranchOnArchive,
     archiveOnMerge,
+    prompts,
     previewUrls,
     spotlightTesting,
     excludedMcpServers,
@@ -253,6 +256,7 @@ function toRepo(
     actions,
     deleteBranchOnArchive,
     archiveOnMerge,
+    prompts,
     previewUrls,
     spotlightTesting,
     excludedMcpServers,
@@ -429,6 +433,7 @@ export function createCommandHandlers({
       checkout = await checkoutOfPull(workspaceId, open.githubRepo).catch(() => checkout)
     }
     const many = checkouts.length > 1
+    const workspaceRepo = db.reads.getRepo(workspace.repoId)
     const remote = await findRemote(checkout.repo.rootPath)
     const context: ActionContext = {
       branch: checkout.branch,
@@ -467,7 +472,14 @@ export function createCommandHandlers({
         context.prefersRebase = await prefersRebase(checkout.path)
       }
     }
-    if (action === 'review') context.preferences = textSetting(REVIEW_PREFERENCES_SETTING)
+    // The project's own instructions (a project's workspace) come before its repository's.
+    const own = (key: RepoPromptKey) =>
+      repoPrompt(workspaceRepo?.prompts, key) ?? repoPrompt(checkout.repo.prompts, key)
+    if (action === 'review') {
+      context.preferences = own('review') ?? textSetting(REVIEW_PREFERENCES_SETTING)
+    } else if (action !== 'commitAndPush' && action !== 'addressReview') {
+      context.instructions = own(action)
+    }
     return agentActionPrompt(action, context)
   }
   /** A repository on GitHub, its remote and the API, for what needs GitHub. */
@@ -814,7 +826,12 @@ export function createCommandHandlers({
       await remover.remove(id)
       return {}
     },
-    'repos.update': async ({ id, setupScript, archiveScript, runScript, ...settings }) => {
+    'repos.promptPreview': async ({ id, key, text }) => {
+      const repo = db.reads.getRepo(id)
+      if (!repo) throw new ProtocolError('not_found', 'That repository no longer exists.')
+      return { text: promptPreview(key, repo.kind === 'project', text) }
+    },
+    'repos.update': async ({ id, setupScript, archiveScript, runScript, prompts, ...settings }) => {
       if (settings.spotlightTesting && db.reads.getRepo(id)?.kind === 'project') {
         throw new ProtocolError(
           'invalid_input',
@@ -830,6 +847,10 @@ export function createCommandHandlers({
         ...(setupScript !== undefined && { setupScript: script(setupScript) }),
         ...(archiveScript !== undefined && { archiveScript: script(archiveScript) }),
         ...(runScript !== undefined && { runScript: script(runScript) }),
+        // Blank instructions are none, so that the app's settings apply.
+        ...(prompts !== undefined && {
+          prompts: Object.fromEntries(Object.entries(prompts).filter(([, text]) => text?.trim())),
+        }),
         ...settings,
       })
       if (!repo) throw new ProtocolError('not_found', 'That repository no longer exists.')

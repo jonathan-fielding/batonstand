@@ -147,6 +147,7 @@ export const writeOps = {
         | 'excludedExtensions'
         | 'deleteBranchOnArchive'
         | 'archiveOnMerge'
+        | 'prompts'
       >
     >,
   ) {

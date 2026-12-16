@@ -4,6 +4,7 @@ import {
   ARCHIVE_ON_MERGE_SETTING,
   type Notice,
   type PullRequest,
+  repoPrompt,
   type SessionEvent,
 } from '@batonstand/protocol'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -569,5 +570,26 @@ describe('prompts', () => {
     expect(reviewPrompt({ ...context, preferences: ' Be kind. ' })).toContain(
       '<preferences>\nBe kind.\n</preferences>',
     )
+  })
+})
+
+describe('a repository’s own instructions', () => {
+  const context = { branch: 'oak', targetBranch: 'main', remote: 'origin' }
+
+  it('are added to the exact text sent for Create PR, and left out when there are none', () => {
+    const plain = agentActionPrompt('createPullRequest', context)
+    expect(plain).not.toContain('instructions')
+    expect(plain).toBe(agentActionPrompt('createPullRequest', { ...context, instructions: '  \n' }))
+    expect(
+      agentActionPrompt('createPullRequest', { ...context, instructions: ' Use Jira keys. ' }),
+    ).toBe(
+      `${plain}\n\nThe repository’s own instructions for this:\n\n<instructions>\nUse Jira keys.\n</instructions>`,
+    )
+  })
+
+  it('follow the repository’s text, then the app’s, for the review', () => {
+    expect(repoPrompt({ review: ' Mine ' }, 'review', 'App')).toBe('Mine')
+    expect(repoPrompt({ review: ' ' }, 'review', 'App')).toBe('App')
+    expect(repoPrompt({}, 'fixChecks')).toBeUndefined()
   })
 })

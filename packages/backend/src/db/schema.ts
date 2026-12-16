@@ -95,6 +95,11 @@ export const repos = sqliteTable(
     /** Whether archiving deletes the branch; null follows the user's setting. */
     deleteBranchOnArchive: integer('delete_branch_on_archive', { mode: 'boolean' }),
     archiveOnMerge: integer('archive_on_merge', { mode: 'boolean' }),
+    /** The repository's own added instructions for each action; what's missing follows the app's. */
+    prompts: text('prompts', { mode: 'json' })
+      .$type<Partial<Record<string, string>>>()
+      .notNull()
+      .default({}),
     /** "Files to copy" globs (gitignore syntax); null means the default `.env*`. */
     fileIncludeGlobs: text('file_include_globs', { mode: 'json' }).$type<string[]>(),
     displayOrder: integer('display_order').notNull().default(0),

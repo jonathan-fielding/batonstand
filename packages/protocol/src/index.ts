@@ -53,6 +53,13 @@ export {
   mentionText,
   parseExtensionMention,
 } from './mentions.ts'
+export {
+  MAX_REPO_PROMPT_LENGTH,
+  REPO_PROMPT_KEYS,
+  RepoPromptKey,
+  RepoPrompts,
+  repoPrompt,
+} from './repo-prompts.ts'
 /** Version of the renderer ↔ main ↔ backend protocol. Bump on breaking changes. */
 export const PROTOCOL_VERSION = 1
 
