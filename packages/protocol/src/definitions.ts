@@ -16,6 +16,7 @@ import {
   GitHubStatus,
   githubCommands,
   IssueChoice,
+  PullLatestResult,
   PullRequest,
   PullRequestChoice,
   pullRequestCommands,
@@ -707,6 +708,11 @@ export const commands = {
     /** `folder`: which checkout of a project's workspace; the first when left out. */
     input: z.object({ workspaceId: z.string(), folder: z.string().optional() }),
     output: BranchStatus,
+  }),
+  /** Fetches and brings the branch up to date with its target, as `pull.rebase` says. */
+  'git.pullLatest': defineCommand({
+    input: z.object({ workspaceId: z.string(), folder: z.string().optional() }),
+    output: PullLatestResult,
   }),
   /** Sends one of the git header's prompts to the workspace's chat. */
   'workspaces.agentAction': defineCommand(agentActionCommand),

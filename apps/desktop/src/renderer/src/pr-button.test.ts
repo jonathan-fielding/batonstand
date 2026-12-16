@@ -44,6 +44,7 @@ const clean: BranchStatus = {
   ahead: 0,
   behind: 0,
   commitsAhead: 2,
+  behindTarget: 0,
   operation: null,
 }
 

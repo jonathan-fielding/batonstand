@@ -74,6 +74,7 @@ export const COMMAND_SHORTCUTS = {
   'open-pull-request': command('Workspace', 'Open pull request', 'Shift+Cmd+G'),
   'merge-pull-request': command('Workspace', 'Merge pull request', 'Shift+Cmd+M'),
   'fix-errors': command('Workspace', 'Fix errors', 'Shift+Cmd+X'),
+  'pull-latest': command('Workspace', 'Pull latest from target', 'Shift+Cmd+U'),
   'archive-workspace': command('Workspace', 'Archive workspace', 'Shift+Cmd+A'),
 
   'focus-chat': command('Chat', 'Focus the message box', 'Cmd+L'),

@@ -248,10 +248,21 @@ export const BranchStatus = z.object({
   behind: z.int(),
   /** Commits the target branch doesn't have. */
   commitsAhead: z.int(),
+  /** Commits the target branch has that this one doesn't (as last fetched). */
+  behindTarget: z.int(),
   /** A rebase or merge in progress. */
   operation: z.string().nullable(),
 })
 export type BranchStatus = z.infer<typeof BranchStatus>
+
+/** What pulling the latest target branch into a workspace came to. */
+export const PullLatestResult = z.object({
+  /** `conflict`: git stopped for conflicts, left in place for Resolve conflicts. */
+  result: z.enum(['upToDate', 'updated', 'conflict']),
+  /** `rebase` or `merge`: how it was brought up to date, going by `pull.rebase`. */
+  how: z.enum(['rebase', 'merge']),
+})
+export type PullLatestResult = z.infer<typeof PullLatestResult>
 
 /** What the git header's buttons ask the workspace's agent to do. */
 export const AGENT_ACTIONS = [

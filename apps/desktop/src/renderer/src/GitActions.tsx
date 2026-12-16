@@ -33,6 +33,7 @@ import {
   useBranchStatus,
   useMergeActions,
   useMergeOptions,
+  usePullLatest,
   usePullRequestLinks,
   usePullRequests,
 } from './pull-requests.ts'
@@ -357,6 +358,8 @@ function GitActions({
   const ready = workspace.state === 'ready'
   const branch = useBranchStatus(workspace.id, ready, folder)
   const action = useAgentAction(workspace.id)
+  const pull = usePullLatest(workspace.id, folder)
+  const behindTarget = branch.data?.behindTarget ?? 0
   const { link, unlink, close, markReady } = usePullRequestLinks(workspace.id)
   const [closing, setClosing] = useState<PullRequest>()
   const [linking, setLinking] = useState(false)
@@ -428,7 +431,9 @@ function GitActions({
   useCommands((command) => {
     if (!primary || document.querySelector('dialog[open]')) return
     const say = (text: string) => setNothing({ text })
-    if (command === 'open-pull-request') {
+    if (command === 'pull-latest') {
+      if (!busy) pull.mutate()
+    } else if (command === 'open-pull-request') {
       if (shown) window.open(shown.url)
       else say('No pull request is linked.')
     } else if (command === 'merge-pull-request') {
@@ -442,6 +447,7 @@ function GitActions({
 
   const error =
     action.error ??
+    pull.error ??
     link.error ??
     unlink.error ??
     markReady.error ??
@@ -453,6 +459,7 @@ function GitActions({
   const busy =
     !ready ||
     action.isPending ||
+    pull.isPending ||
     markReady.isPending ||
     merging ||
     mergeActions.disableAutoMerge.isPending
@@ -548,6 +555,39 @@ function GitActions({
       Commit and push
     </button>
   )
+  const pullButton = (behindTarget > 0 || pull.isPending) && (
+    <button
+      type="button"
+      data-testid="pull-latest"
+      className={BUTTON}
+      disabled={busy}
+      title={`Fetch and bring this branch up to date with ${checkout?.targetBranch ?? 'its target'} (${shortcut('pull-latest')})`}
+      onClick={() => pull.mutate()}
+    >
+      {pull.isPending ? 'Pulling…' : `Pull latest (${behindTarget} behind)`}
+    </button>
+  )
+  const pulled = pull.data?.result === 'upToDate' && (
+    <p role="status" className="self-end text-right text-sm text-fg-muted">
+      Already up to date.
+    </p>
+  )
+  const conflicted = pull.data?.result === 'conflict' && (
+    <div role="alert" className="flex items-center gap-2 self-end text-sm text-danger">
+      <span>The {pull.data.how} stopped with conflicts. They’re left in the workspace.</span>
+      <button
+        type="button"
+        className={BUTTON}
+        disabled={busy}
+        onClick={() => {
+          pull.reset()
+          run('resolveConflicts')
+        }}
+      >
+        Resolve conflicts
+      </button>
+    </div>
+  )
   const linkButton = (
     <button
       type="button"
@@ -572,6 +612,7 @@ function GitActions({
             <div className="min-w-40 flex-1">{lead}</div>
             <div className="flex shrink-0 items-center gap-2">
               {approve}
+              {pullButton}
               {commit}
               {linkButton}
               {trailing}
@@ -600,6 +641,7 @@ function GitActions({
           {pullRequest}
           {nextStep}
           {approve}
+          {pullButton}
           {commit}
           {linkButton}
         </div>
@@ -632,6 +674,8 @@ function GitActions({
           </button>
         </form>
       )}
+      {conflicted}
+      {pulled}
       {nothing && (
         <p role="status" className="self-end text-right text-sm text-fg-muted">
           {nothing.text}

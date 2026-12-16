@@ -195,6 +195,7 @@ export {
   MergeMethod,
   MergeOptions,
   mergeMethodSetting,
+  PullLatestResult,
   PullRequest,
   PullRequestCheck,
   PullRequestChoice,
