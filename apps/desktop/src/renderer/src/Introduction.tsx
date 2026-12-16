@@ -1,11 +1,11 @@
 import { APPEARANCE_MODE_SETTING, type Repo } from '@batonstand/protocol'
-import { Check, LoaderCircle, TriangleAlert } from 'lucide-react'
+import { Check, LoaderCircle, Puzzle, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ThemeCard } from './AppearanceSettings.tsx'
 import { useGitHubActions, useGitHubStatus } from './github.ts'
 import { useIntroduction, useIntroductionDone, useSystemCheck } from './intro-state.ts'
 import { Confirming } from './PluginsSettings.tsx'
-import { useInstall, useInstalledPlugins } from './plugins.ts'
+import { useInstall, useInstalledPlugins, usePluginGallery, usePluginImage } from './plugins.ts'
 import { useAddRepository, useRepos } from './repositories.ts'
 import { InitRepositoryDialog } from './Sidebar.tsx'
 import { useSelection } from './selection.ts'
@@ -294,7 +294,22 @@ function ThemeStep() {
   )
 }
 
+/** A plugin's picture from the registry, when the gallery has the plugin. */
+function PluginImage({ name, version }: { name: string; version: string }) {
+  const image = usePluginImage(name, version).data
+  return (
+    <div className="flex aspect-video items-center justify-center overflow-hidden rounded-md border border-border bg-fg/5">
+      {image ? (
+        <img src={image} alt="" className="size-full object-cover object-top" />
+      ) : (
+        <Puzzle className="size-8 text-fg-muted" aria-hidden />
+      )}
+    </div>
+  )
+}
+
 function PluginsStep() {
+  const gallery = usePluginGallery().data
   const install = useInstall()
   const installed = useInstalledPlugins().data?.plugins ?? []
   const error = install.prepare.error
@@ -307,6 +322,7 @@ function PluginsStep() {
       <ul aria-label="Plugins" className="grid grid-cols-3 gap-3">
         {OFFICIAL_PLUGINS.map((plugin) => {
           const done = installed.some((one) => one.name === plugin.name)
+          const listing = gallery?.find((one) => one.name === plugin.name)
           const checking =
             install.prepare.isPending && install.prepare.variables?.name === plugin.name
           return (
@@ -315,6 +331,13 @@ function PluginsStep() {
               data-plugin={plugin.name}
               className="flex flex-col gap-2 rounded-lg border border-border bg-bg-elevated p-3"
             >
+              {listing ? (
+                <PluginImage name={listing.name} version={listing.version} />
+              ) : (
+                <div className="flex aspect-video items-center justify-center rounded-md border border-border bg-fg/5">
+                  <Puzzle className="size-8 text-fg-muted" aria-hidden />
+                </div>
+              )}
               <h3 className="font-medium">{plugin.title}</h3>
               <p className="flex-1 text-fg-muted">{plugin.text}</p>
               <span>
@@ -453,16 +476,16 @@ export function Introduction() {
       aria-label="Welcome to Batonstand"
       data-testid="introduction"
       onClose={close}
-      className="m-auto h-[min(42rem,92vh)] w-[min(56rem,92vw)] overflow-hidden rounded-xl border border-border bg-bg p-0 text-fg shadow-2xl backdrop:bg-black/30"
+      className="m-auto h-[min(42rem,92vh)] w-[min(56rem,92vw)] open:flex open:flex-col overflow-hidden rounded-xl border border-border bg-bg p-0 text-fg shadow-2xl backdrop:bg-black/30"
     >
-      <div className="flex h-full flex-col text-sm">
+      <div className="flex min-h-0 flex-1 flex-col text-sm">
         <div className="shrink-0 px-5 pt-5 pb-3">
           <p className="text-xs text-fg-muted">
             Step {step + 1} of {STEPS.length}
           </p>
           <h2 className="text-lg font-semibold">{STEPS[step]}</h2>
         </div>
-        <div className="min-h-0 overflow-y-auto px-5 pb-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
           {step === 0 && <WelcomeStep />}
           {step === 1 && <RequirementsStep />}
           {step === 2 && <ThemeStep />}
