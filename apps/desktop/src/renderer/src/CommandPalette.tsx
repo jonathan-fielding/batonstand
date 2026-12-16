@@ -153,6 +153,13 @@ function useWorkspaceItems(
           ),
         ]
       : []),
+    item(
+      'pull-latest',
+      'Pull latest from target',
+      'git update merge rebase target main',
+      () => dispatchCommand('pull-latest'),
+      shortcut('pull-latest'),
+    ),
     ...(pr
       ? [
           item(

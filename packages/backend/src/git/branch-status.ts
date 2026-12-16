@@ -42,6 +42,7 @@ export async function branchStatus(directory: string, targetBranch: string): Pro
 
   const target = remote ? `${remote.remote}/${targetBranch}` : targetBranch
   const commits = await git(directory, ['rev-list', '--count', `${target}..HEAD`])
+  const missing = await git(directory, ['rev-list', '--count', `HEAD..${target}`])
   return {
     uncommitted,
     hasRemote: remote !== undefined,
@@ -49,6 +50,7 @@ export async function branchStatus(directory: string, targetBranch: string): Pro
     ahead,
     behind,
     commitsAhead: commits.ok ? Number(commits.stdout) || 0 : 0,
+    behindTarget: missing.ok ? Number(missing.stdout) || 0 : 0,
     operation: operation ?? null,
   }
 }

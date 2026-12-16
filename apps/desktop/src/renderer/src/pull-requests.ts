@@ -3,6 +3,7 @@ import {
   type CommandInput,
   type MergeMethod,
   type ProtocolError,
+  type PullLatestResult,
   type PullRequest,
   unwrap,
 } from '@batonstand/protocol'
@@ -86,6 +87,19 @@ export function useBranchStatus(workspaceId: string, enabled: boolean, folder?: 
     enabled,
     refetchInterval: 10_000,
     retry: false,
+  })
+}
+
+/** Pulls the target branch into the workspace; the branch status is read again after. */
+export function usePullLatest(workspaceId: string, folder?: string) {
+  const queryClient = useQueryClient()
+  return useMutation<PullLatestResult, ProtocolError>({
+    mutationFn: async () =>
+      unwrap(await window.api.invoke('git.pullLatest', { workspaceId, folder })),
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['branch-status', workspaceId] })
+      void window.api.invoke('pullRequests.refresh', { workspaceId })
+    },
   })
 }
 

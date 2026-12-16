@@ -43,6 +43,7 @@ import { createFileSearch } from './files/search.ts'
 import { createFileLister } from './files/tree.ts'
 import { branchStatus } from './git/branch-status.ts'
 import { git } from './git/git.ts'
+import { prefersRebase, pullLatest } from './git/pull-latest.ts'
 import {
   findRemote,
   githubRepo,
@@ -463,10 +464,7 @@ export function createCommandHandlers({
         )
       }
       if (action === 'resolveConflicts') {
-        const setting = await git(checkout.path, ['config', 'pull.rebase'])
-        context.prefersRebase = /^(true|yes|on|1|merges|interactive|preserve)$/i.test(
-          setting.stdout.trim(),
-        )
+        context.prefersRebase = await prefersRebase(checkout.path)
       }
     }
     if (action === 'review') context.preferences = textSetting(REVIEW_PREFERENCES_SETTING)
@@ -764,6 +762,13 @@ export function createCommandHandlers({
         throw new ProtocolError('invalid_input', 'The workspace has no files.')
       }
       return branchStatus(checkout.path, checkout.targetBranch)
+    },
+    'git.pullLatest': async ({ workspaceId, folder }) => {
+      const { workspace, checkout } = checkoutNamed(workspaceId, folder)
+      if (workspace.state === 'archived' || !existsSync(checkout.path)) {
+        throw new ProtocolError('invalid_input', 'The workspace has no files.')
+      }
+      return pullLatest(checkout.path, checkout.targetBranch)
     },
     'pullRequests.refresh': async ({ workspaceId }) => {
       await requirePullRequests(pullRequests).refresh(workspaceId)

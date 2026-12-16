@@ -114,6 +114,7 @@ function menus(
         item('open-pull-request', 'Open Pull Request'),
         item('merge-pull-request', 'Merge Pull Request…'),
         item('fix-errors', 'Fix Errors'),
+        item('pull-latest', 'Pull Latest from Target'),
         item('review', 'Review Changes'),
         separator,
         item('close-tab', 'Close Tab'),
