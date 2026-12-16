@@ -40,7 +40,7 @@ describe('system.check', () => {
     chmodSync(fake, 0o755)
     await db.write('setSetting', { key: CLAUDE_EXECUTABLE_SETTING, value: fake })
     const found = await commands['system.check']({})
-    expect(found.claude).toEqual({ path: fake, problem: null })
+    expect(found.claude).toMatchObject({ path: fake, problem: null })
     expect(found.git.version).toMatch(/^git version/)
   })
 

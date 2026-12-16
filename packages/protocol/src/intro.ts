@@ -8,6 +8,11 @@ export const SystemCheck = z.object({
   claude: z.object({
     /** Where Claude Code was found; null when it wasn't. */
     path: z.string().nullable(),
+    /**
+     * Whether a login or API key was found: an API key from Settings or the shell, or Claude
+     * Code's own login. False means none was seen, not that Claude Code would refuse.
+     */
+    signedIn: z.boolean(),
     /** Why it can't be run, when a path chosen in Settings → Advanced is wrong. */
     problem: z.string().nullable(),
   }),
@@ -17,3 +22,21 @@ export const SystemCheck = z.object({
   }),
 })
 export type SystemCheck = z.infer<typeof SystemCheck>
+
+/** Folders under the usual places for code that hold a git repository the app doesn't have yet. */
+export const FolderSuggestions = z.object({
+  folders: z.array(z.object({ path: z.string(), name: z.string() })),
+})
+
+/** What's worth knowing about a repository before the first workspace is made in it. */
+export const RepoHealth = z.object({
+  /** It has a commit: workspaces branch from one. */
+  hasCommits: z.boolean(),
+  hasRemote: z.boolean(),
+  /** Files changed or untracked in the checkout. */
+  hasUncommittedChanges: z.boolean(),
+  /** A command that installs what the project needs, when it has no setup script yet. */
+  setupSuggestion: z.string().nullable(),
+})
+export type RepoHealth = z.infer<typeof RepoHealth>
+export type FolderSuggestions = z.infer<typeof FolderSuggestions>

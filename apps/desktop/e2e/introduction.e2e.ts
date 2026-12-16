@@ -83,10 +83,17 @@ describe('the introduction', () => {
     git('add', '-A')
     git('commit', '--quiet', '-m', 'x')
     await app.setPickedFolder(repo)
-    await intro().getByRole('button', { name: 'Add a repository' }).click()
+    await intro().getByRole('button', { name: 'Choose a folder…' }).click()
     await intro().getByRole('button', { name: 'Create workspace' }).click()
     await page.locator('li[data-workspace]').first().waitFor({ timeout: 20_000 })
     expect(await intro().count()).toBe(0)
+
+    // The tour starts on the new workspace, and can be skipped.
+    const tour = page.getByRole('region', { name: 'Tour' })
+    await tour.waitFor()
+    expect(await tour.textContent()).toContain('Your repositories and workspaces')
+    await tour.getByRole('button', { name: 'Skip tour' }).click()
+    await expect.poll(() => tour.count()).toBe(0)
 
     await app.close()
     app = await launchApp({ userData, env: { BATON_TEST_SHOW_INTRO: '1' } })

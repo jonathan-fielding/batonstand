@@ -1,6 +1,8 @@
 import {
+  type FolderSuggestions,
   INTRO_DONE_SETTING,
   type ProtocolError,
+  type RepoHealth,
   type SystemCheck,
   unwrap,
 } from '@batonstand/protocol'
@@ -31,3 +33,32 @@ export function useSystemCheck(enabled: boolean) {
     retry: false,
   })
 }
+
+/** Git repositories in the usual places for code that aren't added yet. */
+export function useFolderSuggestions(enabled: boolean) {
+  return useQuery<FolderSuggestions['folders'], ProtocolError>({
+    queryKey: ['repos', 'suggestions'],
+    queryFn: async () => unwrap(await window.api.invoke('repos.suggestions', {})).folders,
+    enabled,
+    staleTime: 0,
+    retry: false,
+  })
+}
+
+/** What would get in the way of a first workspace in a repository. */
+export function useRepoHealth(id: string | undefined) {
+  return useQuery<RepoHealth, ProtocolError>({
+    queryKey: ['repos', 'health', id],
+    queryFn: async () => unwrap(await window.api.invoke('repos.health', { id: id ?? '' })),
+    enabled: id !== undefined,
+    staleTime: 0,
+    retry: false,
+  })
+}
+
+/** What a first workspace could be asked to do. */
+export const FIRST_PROMPTS = [
+  'Explain how this codebase is organised, and where I’d start.',
+  'Find a small bug or rough edge and fix it.',
+  'Suggest three improvements, with the effort each would take.',
+]

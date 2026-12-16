@@ -89,6 +89,7 @@ import { locateClaude } from './sessions/runners.ts'
 import type { SessionService } from './sessions/service.ts'
 import { chatTranscript, HANDOFF_PROMPT, lastReply } from './sessions/transcript.ts'
 import type { SpotlightService } from './spotlight/service.ts'
+import { claudeSignedIn, repoHealth, suggestFolders } from './system-check.ts'
 import type { TerminalService } from './terminals/service.ts'
 import { createThemeService } from './themes/service.ts'
 import type { Usage } from './usage/usage.ts'
@@ -593,10 +594,27 @@ export function createCommandHandlers({
         problem = error instanceof Error ? error.message : String(error)
       }
       const version = await git(homedir(), ['--version'], { timeoutMs: 10_000 })
+      const signedIn = await claudeSignedIn({
+        env,
+        home: homedir(),
+        hasSettingsKey: (await secrets.status(ANTHROPIC_API_KEY_SECRET)) === 'set',
+      })
       return {
-        claude: { path, problem },
+        claude: { path, signedIn, problem },
         git: { version: version.ok ? version.stdout.trim() : null },
       }
+    },
+    'repos.suggestions': async () => ({
+      folders: suggestFolders(
+        homedir(),
+        db.reads.listRepos().map((repo) => repo.rootPath),
+      ),
+    }),
+    'repos.health': async ({ id }) => {
+      const repo = db.reads.getRepo(id)
+      if (!repo || repo.kind === 'project')
+        throw new ProtocolError('not_found', 'No such repository.')
+      return repoHealth(repo.rootPath, repo.setupScript)
     },
     'claude.defaultModel': async () => ({ model: (await sessions?.defaultModel()) ?? null }),
     'copilot.models': async ({ refresh }) =>

@@ -1,16 +1,35 @@
-import { APPEARANCE_MODE_SETTING, type Repo } from '@batonstand/protocol'
+import {
+  AGENT_LABELS,
+  AGENT_TYPES,
+  ANTHROPIC_API_KEY_SECRET,
+  APPEARANCE_MODE_SETTING,
+  NEW_CHAT_AGENT_SETTING,
+  type ProtocolError,
+  unwrap,
+} from '@batonstand/protocol'
+import { useMutation } from '@tanstack/react-query'
 import { Check, LoaderCircle, Puzzle, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ThemeCard } from './AppearanceSettings.tsx'
+import { dispatchCommand } from './commands.ts'
+import { useComposerState } from './composer-state.ts'
 import { useGitHubActions, useGitHubStatus } from './github.ts'
-import { useIntroduction, useIntroductionDone, useSystemCheck } from './intro-state.ts'
+import {
+  FIRST_PROMPTS,
+  useFolderSuggestions,
+  useIntroduction,
+  useIntroductionDone,
+  useRepoHealth,
+  useSystemCheck,
+} from './intro-state.ts'
 import { Confirming } from './PluginsSettings.tsx'
 import { useInstall, useInstalledPlugins, usePluginGallery, usePluginImage } from './plugins.ts'
-import { useAddRepository, useRepos } from './repositories.ts'
+import { useAddRepository, useRepos, useUpdateRepository } from './repositories.ts'
 import { InitRepositoryDialog } from './Sidebar.tsx'
 import { useSelection } from './selection.ts'
-import { useSetting } from './settings.ts'
+import { useCopilotStatus, useSetSetting, useSetting } from './settings.ts'
 import { themeFor, useThemeChoice, useThemes } from './themes.ts'
+import { useTour } from './tour-stops.ts'
 import { BUTTON, PRIMARY } from './ui.tsx'
 import { useCreateWorkspace } from './workspaces.ts'
 
@@ -192,46 +211,156 @@ function GitHubRequirement() {
   )
 }
 
+/** An API key to sign in with, saved the way Settings → Claude Code saves it. */
+function ApiKeyForm({ saved }: { saved: () => void }) {
+  const [key, setKey] = useState('')
+  const save = useMutation<void, ProtocolError, string>({
+    mutationFn: async (value) => {
+      unwrap(await window.api.invoke('secrets.set', { key: ANTHROPIC_API_KEY_SECRET, value }))
+    },
+    onSuccess: () => {
+      setKey('')
+      saved()
+    },
+  })
+  return (
+    <form
+      className="flex items-center gap-2"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (key.trim()) save.mutate(key.trim())
+      }}
+    >
+      <input
+        type="password"
+        aria-label="Anthropic API key"
+        placeholder="sk-ant-…"
+        value={key}
+        onChange={(event) => setKey(event.target.value)}
+        className="min-w-0 flex-1 rounded-md border border-border bg-bg px-2 py-1 text-xs"
+      />
+      <button type="submit" className={BUTTON} disabled={!key.trim() || save.isPending}>
+        Save key
+      </button>
+      {save.error && <span className="text-danger">{save.error.message}</span>}
+    </form>
+  )
+}
+
+function ClaudeRequirement({ check }: { check: ReturnType<typeof useSystemCheck> }) {
+  const found = check.data?.claude.path != null
+  const state = check.isFetching ? 'checking' : found ? 'found' : 'missing'
+  return (
+    <Requirement title="Claude Code" state={state}>
+      {found ? (
+        <>
+          <p>
+            Found at <Code>{check.data?.claude.path ?? ''}</Code>.
+          </p>
+          {check.data?.claude.signedIn ? (
+            <p data-signed-in="true">You’re signed in.</p>
+          ) : (
+            <>
+              <p data-signed-in="false">
+                No sign-in found. Run this in Terminal and use <Code>/login</Code>, or sign in with
+                an API key:
+              </p>
+              <Command command="claude" />
+              <ApiKeyForm saved={() => void check.refetch()} />
+            </>
+          )}
+        </>
+      ) : check.data?.claude.problem ? (
+        <p>{check.data.claude.problem}</p>
+      ) : (
+        <>
+          <p>Batonstand can’t find Claude Code, which does the work in each chat.</p>
+          <p>
+            Run this in Terminal, then run <Code>claude</Code> to sign in, and check again:
+          </p>
+          <Command command="curl -fsSL https://claude.ai/install.sh | bash" />
+          <span>
+            <button
+              type="button"
+              className={BUTTON}
+              onClick={() => window.open('https://claude.com/claude-code')}
+            >
+              Open the install page
+            </button>
+          </span>
+        </>
+      )}
+    </Requirement>
+  )
+}
+
+function CopilotRequirement() {
+  const { status, asking, refresh } = useCopilotStatus(true)
+  const found = status.executable !== null && status.problem === null
+  return (
+    <Requirement title="GitHub Copilot" state={asking ? 'checking' : found ? 'found' : 'missing'}>
+      {found ? (
+        <p>
+          Found at <Code>{status.executable ?? ''}</Code>, and signed in.
+        </p>
+      ) : (
+        <>
+          <p>{status.problem ?? 'Batonstand can’t find the GitHub Copilot CLI.'}</p>
+          <p>
+            Install it, then run <Code>copilot</Code> in Terminal and use <Code>/login</Code>:
+          </p>
+          <Command command="npm install -g @github/copilot" />
+          <span>
+            <button type="button" className={BUTTON} onClick={refresh}>
+              Check Copilot again
+            </button>
+          </span>
+        </>
+      )}
+    </Requirement>
+  )
+}
+
+/** Which agent new chats start with; each has its own check below. */
+function AgentChoice() {
+  const agent = useSetting(NEW_CHAT_AGENT_SETTING).value
+  const setAgent = useSetSetting(NEW_CHAT_AGENT_SETTING)
+  return (
+    <fieldset className="flex flex-wrap items-center gap-3">
+      <legend className="sr-only">Agent</legend>
+      <span className="text-fg-muted">Which agent will you use?</span>
+      <span className="flex rounded-md border border-border p-0.5">
+        {AGENT_TYPES.map((type) => (
+          <label
+            key={type}
+            className="cursor-pointer rounded px-3 py-0.5 text-fg-muted has-checked:bg-accent/15 has-checked:text-fg has-focus-visible:outline-2 has-focus-visible:outline-accent"
+          >
+            <input
+              type="radio"
+              name="intro-agent"
+              checked={agent === type}
+              onChange={() => setAgent.mutate(type)}
+              className="sr-only"
+            />
+            {AGENT_LABELS[type]}
+          </label>
+        ))}
+      </span>
+    </fieldset>
+  )
+}
+
 function RequirementsStep() {
   const check = useSystemCheck(true)
+  const agent = useSetting(NEW_CHAT_AGENT_SETTING).value
   const checking = check.isFetching
-  const claudeFound = check.data?.claude.path != null
   const gitFound = check.data?.git.version != null
   return (
     <div className="flex flex-col gap-3">
       <p>Batonstand uses programs already on your Mac. It checks for them here.</p>
+      <AgentChoice />
       <ul className="flex flex-col gap-2">
-        <Requirement
-          title="Claude Code"
-          state={checking ? 'checking' : claudeFound ? 'found' : 'missing'}
-        >
-          {claudeFound ? (
-            <p>
-              Found at <Code>{check.data?.claude.path ?? ''}</Code>. Make sure you’re signed in: run{' '}
-              <Code>claude</Code> in Terminal and use <Code>/login</Code> if you aren’t, or add an
-              API key in Settings → Claude Code.
-            </p>
-          ) : check.data?.claude.problem ? (
-            <p>{check.data.claude.problem}</p>
-          ) : (
-            <>
-              <p>Batonstand can’t find Claude Code, which does the work in each chat.</p>
-              <p>
-                Run this in Terminal, then run <Code>claude</Code> to sign in, and check again:
-              </p>
-              <Command command="curl -fsSL https://claude.ai/install.sh | bash" />
-              <span>
-                <button
-                  type="button"
-                  className={BUTTON}
-                  onClick={() => window.open('https://claude.com/claude-code')}
-                >
-                  Open the install page
-                </button>
-              </span>
-            </>
-          )}
-        </Requirement>
+        {agent === 'copilot' ? <CopilotRequirement /> : <ClaudeRequirement check={check} />}
         <Requirement title="Git" state={checking ? 'checking' : gitFound ? 'found' : 'missing'}>
           {gitFound ? (
             <p>{check.data?.git.version}</p>
@@ -364,48 +493,167 @@ function PluginsStep() {
   )
 }
 
+/** What the last step has chosen so far. */
+interface FirstChoices {
+  repoId: string | undefined
+  setRepoId: (id: string) => void
+  /** The message the new chat starts with; null for none. */
+  prompt: string | null
+  setPrompt: (prompt: string | null) => void
+  /** Whether to run the suggested install in each new workspace. */
+  setup: boolean
+  setSetup: (setup: boolean) => void
+}
+
+function Warning({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="flex gap-2 text-fg-muted">
+      <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+      <span>{children}</span>
+    </p>
+  )
+}
+
 function FirstWorkspaceStep({
-  repo,
   addRepository,
   createWorkspace,
-  existing,
+  choices,
 }: {
-  repo: Repo | undefined
   addRepository: ReturnType<typeof useAddRepository>
   createWorkspace: ReturnType<typeof useCreateWorkspace>
-  existing: boolean
+  choices: FirstChoices
 }) {
+  const repos = useRepos().data ?? []
+  const repo = repos.find((one) => one.id === choices.repoId)
+  const suggestions = useFolderSuggestions(repos.length === 0)
+  const health = useRepoHealth(repo?.id).data
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       {repo ? (
-        <p>
-          <strong>{repo.name}</strong> is added. Make a workspace in it, and ask your agent for
-          something in its chat.
-        </p>
-      ) : existing ? (
-        <p>You already have a repository. Choose Finish, or add another one.</p>
+        <div className="flex flex-col gap-2">
+          {repos.length > 1 ? (
+            <label className="flex items-center gap-2">
+              <span className="text-fg-muted">Repository</span>
+              <select
+                value={repo.id}
+                onChange={(event) => choices.setRepoId(event.target.value)}
+                className="rounded-md border border-border bg-bg-elevated px-2 py-1"
+              >
+                {repos.map((one) => (
+                  <option key={one.id} value={one.id}>
+                    {one.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <p>
+              <strong>{repo.name}</strong> is added.
+            </p>
+          )}
+          {health && (
+            <div data-testid="repo-health" className="flex flex-col gap-1">
+              {!health.hasCommits && (
+                <Warning>
+                  <strong>It has no commits yet.</strong> A workspace starts from a commit, so make
+                  one first (<Code>git add -A && git commit -m "First commit"</Code>), then come
+                  back.
+                </Warning>
+              )}
+              {health.hasUncommittedChanges && (
+                <Warning>
+                  It has uncommitted changes. They stay in your own checkout; a workspace starts
+                  from the last commit.
+                </Warning>
+              )}
+              {!health.hasRemote && (
+                <Warning>
+                  It has no remote, so there’s nowhere to push. Workspaces still work; pull requests
+                  need a remote.
+                </Warning>
+              )}
+            </div>
+          )}
+        </div>
       ) : (
-        <p>
-          Choose the folder of a git repository. Batonstand leaves it alone; each workspace is a
-          separate copy.
-        </p>
-      )}
-      {!repo && (
-        <div>
-          <button
-            type="button"
-            className={PRIMARY}
-            disabled={addRepository.isPending}
-            onClick={() => addRepository.mutate()}
-          >
-            Add a repository
-          </button>
+        <div className="flex flex-col gap-2">
+          <p>
+            Choose the folder of a git repository. Batonstand leaves it alone; each workspace is a
+            separate copy.
+          </p>
+          {suggestions.data && suggestions.data.length > 0 && (
+            <>
+              <p className="text-fg-muted">Found on this Mac:</p>
+              <ul aria-label="Suggested repositories" className="flex flex-wrap gap-2">
+                {suggestions.data.map((folder) => (
+                  <li key={folder.path}>
+                    <button
+                      type="button"
+                      title={folder.path}
+                      className={BUTTON}
+                      disabled={addRepository.isPending}
+                      onClick={() => addRepository.mutate({ path: folder.path })}
+                    >
+                      {folder.name}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <div>
+            <button
+              type="button"
+              className={PRIMARY}
+              disabled={addRepository.isPending}
+              onClick={() => addRepository.mutate(undefined)}
+            >
+              Choose a folder…
+            </button>
+          </div>
         </div>
       )}
       {addRepository.error && !addRepository.needsInit && (
         <p role="alert" className="text-danger">
           Couldn’t add the repository: {addRepository.error.message}
         </p>
+      )}
+      {repo && health?.setupSuggestion && (
+        <label className="flex items-start gap-2">
+          <input
+            type="checkbox"
+            checked={choices.setup}
+            onChange={(event) => choices.setSetup(event.target.checked)}
+            className="mt-0.5"
+          />
+          <span>
+            Run <Code>{health.setupSuggestion}</Code> in each new workspace. A fresh copy of the
+            repository doesn’t have its installed dependencies. You can change this in the
+            repository’s settings.
+          </span>
+        </label>
+      )}
+      {repo && (
+        <fieldset className="flex flex-col gap-1">
+          <legend className="mb-1 font-medium">Start the chat with</legend>
+          {[...FIRST_PROMPTS, null].map((prompt) => (
+            <label key={prompt ?? 'none'} className="flex items-start gap-2">
+              <input
+                type="radio"
+                name="first-prompt"
+                checked={choices.prompt === prompt}
+                onChange={() => choices.setPrompt(prompt)}
+                className="mt-0.5"
+              />
+              <span className={prompt ? '' : 'text-fg-muted'}>
+                {prompt ?? 'Nothing: I’ll write my own'}
+              </span>
+            </label>
+          ))}
+          <p className="text-xs text-fg-muted">
+            It’s put in the message box for you to read and send; nothing is sent by itself.
+          </p>
+        </fieldset>
       )}
       {createWorkspace.error && (
         <p role="alert" className="text-danger">
@@ -437,6 +685,10 @@ export function Introduction() {
   const [step, setStep] = useState(0)
   const addRepository = useAddRepository()
   const createWorkspace = useCreateWorkspace()
+  const updateRepository = useUpdateRepository()
+  const [picked, setPicked] = useState<string>()
+  const [prompt, setPrompt] = useState<string | null>(FIRST_PROMPTS[0] ?? null)
+  const [setup, setSetup] = useState(true)
   const ref = useRef<HTMLDialogElement>(null)
 
   // A fresh install: opens by itself, once. Someone who already has repositories has no need.
@@ -451,8 +703,11 @@ export function Introduction() {
     if (open) setStep(0)
   }, [open])
 
+  const repoList = repos.data ?? []
+  const repoId = picked ?? addRepository.data?.id ?? repoList[0]?.id
+  const repo = repoList.find((one) => one.id === repoId)
+  const health = useRepoHealth(repo?.id).data
   if (!open) return null
-  const repo = addRepository.data ?? undefined
   const close = () => {
     markDone()
     setOpen(false)
@@ -460,15 +715,21 @@ export function Introduction() {
     createWorkspace.reset()
   }
   const last = step === STEPS.length - 1
-  const finish = () => {
-    if (repo) {
-      createWorkspace.mutate(repo.id, {
-        onSuccess: (workspace) => {
-          useSelection.getState().select({ kind: 'workspace', id: workspace.id })
-          close()
-        },
-      })
-    } else close()
+  const finish = async () => {
+    if (!repo) return close()
+    if (setup && health?.setupSuggestion) {
+      await updateRepository.mutateAsync({ id: repo.id, setupScript: health.setupSuggestion })
+    }
+    createWorkspace.mutate(repo.id, {
+      onSuccess: (workspace) => {
+        if (prompt) useComposerState.getState().setDraft(`workspace:${workspace.id}`, prompt)
+        useSelection.getState().select({ kind: 'workspace', id: workspace.id })
+        close()
+        useTour.getState().start()
+        // The chat is still opening.
+        setTimeout(() => dispatchCommand('focus-chat'), 400)
+      },
+    })
   }
   return (
     <dialog
@@ -492,10 +753,9 @@ export function Introduction() {
           {step === 3 && <PluginsStep />}
           {step === 4 && (
             <FirstWorkspaceStep
-              repo={repo}
               addRepository={addRepository}
               createWorkspace={createWorkspace}
-              existing={(repos.data?.length ?? 0) > 0}
+              choices={{ repoId, setRepoId: setPicked, prompt, setPrompt, setup, setSetup }}
             />
           )}
         </div>
@@ -513,8 +773,10 @@ export function Introduction() {
             <button
               type="button"
               className={PRIMARY}
-              disabled={createWorkspace.isPending}
-              onClick={finish}
+              disabled={
+                createWorkspace.isPending || (repo !== undefined && health?.hasCommits === false)
+              }
+              onClick={() => void finish()}
             >
               {repo ? 'Create workspace' : 'Finish'}
             </button>

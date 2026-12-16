@@ -36,6 +36,7 @@ import { useShortcuts, useSyncShortcuts } from './shortcuts.ts'
 import { useMarkViewed, useSidebarChanges } from './sidebar-data.ts'
 import { TerminalPanel } from './TerminalPanel.tsx'
 import { Toasts } from './Toasts.tsx'
+import { Tour } from './Tour.tsx'
 import { useTerminalSelection } from './terminals.ts'
 import { useAppliedTheme } from './themes.ts'
 import { UpdateBanner } from './UpdateBanner.tsx'
@@ -443,6 +444,7 @@ export function App() {
             />
             <ExtensionDialogs />
             <Introduction />
+            <Tour />
             {/* Bottom right: the backend's notices, then the app's update. */}
             <div className="fixed right-4 bottom-4 z-50 flex w-96 flex-col gap-2">
               <Toasts />

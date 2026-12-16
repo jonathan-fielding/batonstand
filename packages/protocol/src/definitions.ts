@@ -21,7 +21,7 @@ import {
   pullRequestCommands,
   WorkspaceSource,
 } from './github.ts'
-import { SystemCheck } from './intro.ts'
+import { FolderSuggestions, RepoHealth, SystemCheck } from './intro.ts'
 import { McpSignIn, mcpCommands } from './mcp.ts'
 import { AGENT_TYPES, EFFORT_LEVELS } from './models.ts'
 import { Notice } from './notices.ts'
@@ -306,6 +306,16 @@ export const commands = {
   'repos.add': defineCommand({
     input: z.object({ path: z.string().min(1).max(4096), init: z.boolean().optional() }),
     output: z.object({ repo: Repo }),
+  }),
+  /** Git repositories in the usual places for code that aren't added yet, newest first. */
+  'repos.suggestions': defineCommand({
+    input: z.object({}),
+    output: FolderSuggestions,
+  }),
+  /** Checks a repository for what would get in the way of a first workspace. */
+  'repos.health': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: RepoHealth,
   }),
   /** Groups repositories into a project, listed with them. */
   'projects.create': defineCommand({
