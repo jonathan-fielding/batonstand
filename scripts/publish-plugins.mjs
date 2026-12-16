@@ -75,12 +75,22 @@ for (const { folder, manifest } of packages) {
   const command = dryRun
     ? ['pack', '--dry-run']
     : [...(direct ? ['publish'] : ['stage', 'publish']), '--access', 'public', '--provenance']
-  const { status } = spawnSync('npm', command, { cwd: folder, stdio: 'inherit' })
+  const { status, stderr } = spawnSync('npm', command, {
+    cwd: folder,
+    stdio: ['inherit', 'inherit', 'pipe'],
+    encoding: 'utf8',
+  })
+  if (stderr) process.stderr.write(stderr)
+  // A version staged by an earlier run and still awaiting approval isn't on npm yet, and npm
+  // refuses to stage it again. It's waiting for a maintainer, not failing.
+  if (status !== 0 && !direct && stderr?.includes('Cannot stage previously published version')) {
+    console.log(`${id}: already staged, awaiting approval on npm`)
+    continue
+  }
   if (status !== 0) failed.push(id)
 }
 
 if (failed.length > 0) {
-  // A version staged earlier and still awaiting approval fails here too.
   console.error(`Couldn’t publish: ${failed.join(', ')}`)
   process.exit(1)
 }
