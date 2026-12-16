@@ -1,4 +1,4 @@
-import { chmodSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CLAUDE_EXECUTABLE_SETTING } from '@batonstand/protocol'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -52,5 +52,26 @@ describe('system.check', () => {
     const found = await commands['system.check']({})
     expect(found.claude.path).toBeNull()
     expect(found.claude.problem).toContain('can’t be run')
+  })
+
+  it('saves a git name and email, and reports them', async () => {
+    const home = dir.path('home')
+    mkdirSync(home)
+    const before = { HOME: process.env.HOME, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL }
+    process.env.HOME = home
+    process.env.GIT_CONFIG_GLOBAL = join(home, '.gitconfig')
+    try {
+      expect((await commands['system.check']({})).git).toMatchObject({ name: null, email: null })
+      await commands['system.setGitIdentity']({ name: 'Ada Lovelace', email: 'ada@example.com' })
+      expect((await commands['system.check']({})).git).toMatchObject({
+        name: 'Ada Lovelace',
+        email: 'ada@example.com',
+      })
+    } finally {
+      for (const [key, value] of Object.entries(before)) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
+    }
   })
 })

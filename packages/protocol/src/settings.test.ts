@@ -43,3 +43,12 @@ describe('the settings registry', () => {
     expect(settingDefinition('toString')).toBeUndefined()
   })
 })
+
+describe('git identity', () => {
+  it('needs a name and an email address', async () => {
+    const { GitIdentity } = await import('./intro.ts')
+    expect(GitIdentity.safeParse({ name: 'Ada', email: 'ada@example.com' }).success).toBe(true)
+    expect(GitIdentity.safeParse({ name: ' ', email: 'ada@example.com' }).success).toBe(false)
+    expect(GitIdentity.safeParse({ name: 'Ada', email: 'ada' }).success).toBe(false)
+  })
+})

@@ -21,7 +21,7 @@ import {
   pullRequestCommands,
   WorkspaceSource,
 } from './github.ts'
-import { FolderSuggestions, RepoHealth, SystemCheck } from './intro.ts'
+import { FolderSuggestions, GitIdentity, RepoHealth, SystemCheck } from './intro.ts'
 import { McpSignIn, mcpCommands } from './mcp.ts'
 import { AGENT_TYPES, EFFORT_LEVELS } from './models.ts'
 import { Notice } from './notices.ts'
@@ -306,6 +306,11 @@ export const commands = {
   'repos.add': defineCommand({
     input: z.object({ path: z.string().min(1).max(4096), init: z.boolean().optional() }),
     output: z.object({ repo: Repo }),
+  }),
+  /** Sets the name and email git puts on commits, for every repository (`git config --global`). */
+  'system.setGitIdentity': defineCommand({
+    input: GitIdentity,
+    output: z.object({}),
   }),
   /** Git repositories in the usual places for code that aren't added yet, newest first. */
   'repos.suggestions': defineCommand({

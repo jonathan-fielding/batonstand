@@ -60,6 +60,8 @@ describe('the introduction', () => {
     await intro().getByRole('radio').last().check({ force: true })
     await expect.poll(() => page.locator('html').getAttribute('data-appearance')).toBe('dark')
     await next()
+    expect(await intro().textContent()).toContain('Notify me when an agent needs me')
+    await next()
     expect(await intro().textContent()).toContain('GitHub Projects')
     expect(await intro().textContent()).toContain('Jira')
   })

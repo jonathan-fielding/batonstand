@@ -209,7 +209,13 @@ export {
   HostResultMessage,
   hostCalls,
 } from './host-calls.ts'
-export { FolderSuggestions, INTRO_DONE_SETTING, RepoHealth, SystemCheck } from './intro.ts'
+export {
+  FolderSuggestions,
+  GitIdentity,
+  INTRO_DONE_SETTING,
+  RepoHealth,
+  SystemCheck,
+} from './intro.ts'
 export {
   MAX_MCP_HEADERS,
   MAX_MCP_SERVERS,

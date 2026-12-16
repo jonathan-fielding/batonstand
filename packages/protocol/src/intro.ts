@@ -19,6 +19,9 @@ export const SystemCheck = z.object({
   git: z.object({
     /** The line `git --version` prints; null when git can't be run. */
     version: z.string().nullable(),
+    /** `user.name` and `user.email` as git sees them; null when not set. Commits need both. */
+    name: z.string().nullable(),
+    email: z.string().nullable(),
   }),
 })
 export type SystemCheck = z.infer<typeof SystemCheck>
@@ -40,3 +43,14 @@ export const RepoHealth = z.object({
 })
 export type RepoHealth = z.infer<typeof RepoHealth>
 export type FolderSuggestions = z.infer<typeof FolderSuggestions>
+
+/** The name and email git puts on commits. */
+export const GitIdentity = z.object({
+  name: z.string().trim().min(1, 'Enter your name.').max(200),
+  email: z
+    .string()
+    .trim()
+    .max(320)
+    .regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Enter an email address, such as you@example.com.'),
+})
+export type GitIdentity = z.infer<typeof GitIdentity>

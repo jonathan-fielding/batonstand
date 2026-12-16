@@ -600,10 +600,33 @@ export function createCommandHandlers({
         hasSettingsKey:
           (await secrets.status(ANTHROPIC_API_KEY_SECRET).catch(() => 'unset')) === 'set',
       })
+      const configured = async (key: string) => {
+        const value = await git(homedir(), ['config', '--get', key], { timeoutMs: 10_000 })
+        return value.ok && value.stdout.trim() ? value.stdout.trim() : null
+      }
       return {
         claude: { path, signedIn, problem },
-        git: { version: version.ok ? version.stdout.trim() : null },
+        git: {
+          version: version.ok ? version.stdout.trim() : null,
+          name: await configured('user.name'),
+          email: await configured('user.email'),
+        },
       }
+    },
+    'system.setGitIdentity': async ({ name, email }) => {
+      for (const [key, value] of [
+        ['user.name', name],
+        ['user.email', email],
+      ] as const) {
+        const result = await git(homedir(), ['config', '--global', key, value])
+        if (!result.ok) {
+          throw new ProtocolError(
+            'internal',
+            `Couldn’t save your git ${key.slice(5)}: ${result.stderr || result.reason || 'git failed'}`,
+          )
+        }
+      }
+      return {}
     },
     'repos.suggestions': async () => ({
       folders: suggestFolders(

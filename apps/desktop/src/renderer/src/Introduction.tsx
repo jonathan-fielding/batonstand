@@ -3,7 +3,11 @@ import {
   AGENT_TYPES,
   ANTHROPIC_API_KEY_SECRET,
   APPEARANCE_MODE_SETTING,
+  CLAUDE_TOOL_APPROVALS_SETTING,
+  GitIdentity,
+  KEEP_AWAKE_SETTING,
   NEW_CHAT_AGENT_SETTING,
+  NOTIFICATIONS_SETTING,
   type ProtocolError,
   unwrap,
 } from '@batonstand/protocol'
@@ -36,10 +40,17 @@ import { useSelection } from './selection.ts'
 import { useCopilotStatus, useSetSetting, useSetting } from './settings.ts'
 import { themeFor, useThemeChoice, useThemes } from './themes.ts'
 import { useTour } from './tour-stops.ts'
-import { BUTTON, PRIMARY } from './ui.tsx'
+import { BUTTON, PRIMARY, Switch } from './ui.tsx'
 import { useCreateWorkspace } from './workspaces.ts'
 
-const STEPS = ['Welcome', 'What you need', 'Theme', 'Plugins', 'First workspace'] as const
+const STEPS = [
+  'Welcome',
+  'What you need',
+  'Theme',
+  'Preferences',
+  'Plugins',
+  'First workspace',
+] as const
 
 function Code({ children }: { children: string }) {
   return <code className="rounded bg-fg/10 px-1 py-0.5 text-xs">{children}</code>
@@ -358,6 +369,84 @@ function AgentChoice() {
   )
 }
 
+/** The name and email git puts on commits, which it won't make one without. */
+function GitIdentityRequirement({
+  name,
+  email,
+  checking,
+  saved,
+}: {
+  name: string | null
+  email: string | null
+  checking: boolean
+  saved: () => void
+}) {
+  const [typedName, setName] = useState(name ?? '')
+  const [typedEmail, setEmail] = useState(email ?? '')
+  const [shown, setShown] = useState(false)
+  const parsed = GitIdentity.safeParse({ name: typedName, email: typedEmail })
+  const save = useMutation<void, ProtocolError, GitIdentity>({
+    mutationFn: async (identity) => {
+      unwrap(await window.api.invoke('system.setGitIdentity', identity))
+    },
+    onSuccess: saved,
+  })
+  const complete = name !== null && email !== null
+  const problems = parsed.success ? [] : parsed.error.issues.map((issue) => issue.message)
+  return (
+    <Requirement
+      title="Git name and email"
+      state={checking ? 'checking' : complete ? 'found' : 'missing'}
+    >
+      {complete ? (
+        <p>
+          Commits are made as {name} &lt;{email}&gt;.
+        </p>
+      ) : (
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            setShown(true)
+            if (parsed.success) save.mutate(parsed.data)
+          }}
+        >
+          <p>
+            Git puts a name and email on every commit, and won’t make one without them. This saves
+            them for all your repositories, as <Code>git config --global</Code> would.
+          </p>
+          <span className="flex gap-2">
+            <input
+              aria-label="Your name"
+              placeholder="Your name"
+              value={typedName}
+              onChange={(event) => setName(event.target.value)}
+              className="min-w-0 flex-1 rounded-md border border-border bg-bg px-2 py-1 text-xs"
+            />
+            <input
+              aria-label="Your email"
+              placeholder="you@example.com"
+              value={typedEmail}
+              onChange={(event) => setEmail(event.target.value)}
+              className="min-w-0 flex-1 rounded-md border border-border bg-bg px-2 py-1 text-xs"
+            />
+            <button type="submit" className={BUTTON} disabled={save.isPending}>
+              Save
+            </button>
+          </span>
+          {shown &&
+            problems.map((problem) => (
+              <p key={problem} className="text-danger">
+                {problem}
+              </p>
+            ))}
+          {save.error && <p className="text-danger">{save.error.message}</p>}
+        </form>
+      )}
+    </Requirement>
+  )
+}
+
 function RequirementsStep() {
   const check = useSystemCheck(true)
   const agent = useSetting(NEW_CHAT_AGENT_SETTING).value
@@ -390,6 +479,15 @@ function RequirementsStep() {
             </>
           )}
         </Requirement>
+        {gitFound && !checking && (
+          <GitIdentityRequirement
+            key={`${check.data?.git.name}${check.data?.git.email}`}
+            name={check.data?.git.name ?? null}
+            email={check.data?.git.email ?? null}
+            checking={false}
+            saved={() => void check.refetch()}
+          />
+        )}
         <GitHubRequirement />
       </ul>
       <div className="flex items-center gap-2">
@@ -448,6 +546,65 @@ function PluginImage({ name, version }: { name: string; version: string }) {
       ) : (
         <Puzzle className="size-8 text-fg-muted" aria-hidden />
       )}
+    </div>
+  )
+}
+
+/** One choice from Settings, with what it does. */
+function Preference({
+  title,
+  text,
+  checked,
+  onChange,
+}: {
+  title: string
+  text: string
+  checked: boolean
+  onChange: (on: boolean) => void
+}) {
+  return (
+    <li className="flex items-center gap-4 rounded-lg border border-border p-3">
+      <div className="min-w-0 flex-1">
+        <h3 className="font-medium">{title}</h3>
+        <p className="mt-0.5 text-fg-muted">{text}</p>
+      </div>
+      <Switch label={title} checked={checked} onChange={onChange} />
+    </li>
+  )
+}
+
+function PreferencesStep() {
+  const notify = useSetting(NOTIFICATIONS_SETTING).value
+  const setNotify = useSetSetting(NOTIFICATIONS_SETTING)
+  const approvals = useSetting(CLAUDE_TOOL_APPROVALS_SETTING).value
+  const setApprovals = useSetSetting(CLAUDE_TOOL_APPROVALS_SETTING)
+  const awake = useSetting(KEEP_AWAKE_SETTING).value
+  const setAwake = useSetSetting(KEEP_AWAKE_SETTING)
+  return (
+    <div className="flex flex-col gap-3">
+      <p>
+        A few choices that are worth making now. Each one is in Settings if you change your mind.
+      </p>
+      <ul className="flex flex-col gap-2">
+        <Preference
+          title="Notify me when an agent needs me"
+          text="Show a notification when a chat you aren’t looking at finishes or has a question."
+          checked={notify}
+          onChange={(on) => setNotify.mutate(on)}
+        />
+        <Preference
+          title="Ask before tool calls"
+          text="Your agent asks before it runs commands or edits files. Off, it works without asking."
+          checked={approvals}
+          onChange={(on) => setApprovals.mutate(on)}
+        />
+        <Preference
+          title="Keep my Mac awake while agents work"
+          text="A long task isn’t cut short by your Mac going to sleep."
+          checked={awake}
+          onChange={(on) => setAwake.mutate(on)}
+        />
+      </ul>
     </div>
   )
 }
@@ -770,8 +927,9 @@ export function Introduction() {
           {step === 0 && <WelcomeStep />}
           {step === 1 && <RequirementsStep />}
           {step === 2 && <ThemeStep />}
-          {step === 3 && <PluginsStep />}
-          {step === 4 && (
+          {step === 3 && <PreferencesStep />}
+          {step === 4 && <PluginsStep />}
+          {step === 5 && (
             <FirstWorkspaceStep
               addRepository={addRepository}
               createWorkspace={createWorkspace}
