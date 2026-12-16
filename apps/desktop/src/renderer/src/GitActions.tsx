@@ -273,11 +273,14 @@ export function WorkspaceGitActions({
   workspace,
   repos,
   lead,
+  subtitle,
   trailing,
 }: {
   workspace: Workspace
   repos: Repo[]
   lead: ReactNode
+  /** In a project's workspace, the line under the title; one repository's draws its own. */
+  subtitle?: ReactNode
   trailing: ReactNode
 }) {
   const pullRequests = usePullRequests(workspace.id)
@@ -311,6 +314,7 @@ export function WorkspaceGitActions({
         <div className="min-w-0 flex-1">{lead}</div>
         {trailing}
       </div>
+      {subtitle}
       {lines.map((line) => (
         <GitActions
           key={line.checkout.folder}
@@ -578,7 +582,7 @@ function GitActions({
     <button
       type="button"
       data-testid="target-branch"
-      className={`${BUTTON} text-fg-muted`}
+      className="underline decoration-dotted underline-offset-2 hover:text-fg disabled:no-underline"
       disabled={busy}
       title="Change the branch this workspace is compared with and its pull request targets"
       onClick={() => {
@@ -587,7 +591,7 @@ function GitActions({
         setRetargeting(true)
       }}
     >
-      → {currentTarget}
+      {currentTarget}
     </button>
   )
   const pulled = pull.data?.result === 'upToDate' && (
@@ -635,13 +639,18 @@ function GitActions({
             <div className="min-w-40 flex-1">{lead}</div>
             <div className="flex shrink-0 items-center gap-2">
               {approve}
-              {targetButton}
               {pullButton}
               {commit}
               {linkButton}
               {trailing}
             </div>
           </div>
+          {/* A project's workspace has its own line under the title; one repository's is here. */}
+          {!checkout && (
+            <p className="-mt-1 truncate text-sm text-fg-muted" title={workspace.directoryPath}>
+              {workspace.branch} from {targetButton}
+            </p>
+          )}
           {(pullRequest || nextStep) && (
             <div data-testid="git-actions" className="flex flex-wrap items-center gap-2">
               {pullRequest}
@@ -660,12 +669,12 @@ function GitActions({
               className={`truncate text-sm font-medium ${shown || creates || label ? '' : 'mr-auto'}`}
             >
               {checkout.folder}
+              <span className="font-normal text-fg-muted"> → {targetButton}</span>
             </span>
           )}
           {pullRequest}
           {nextStep}
           {approve}
-          {targetButton}
           {pullButton}
           {commit}
           {linkButton}

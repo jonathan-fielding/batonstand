@@ -264,14 +264,22 @@ export function WorkspaceView({ workspace, repos }: { workspace: Workspace; repo
   const log = useWorkspaceLog(workspace, shownLog)
   const { run } = useSetupActions()
 
+  const heading = <h1 className={`truncate ${PAGE_TITLE}`}>{workspace.name}</h1>
+  const project = workspace.checkouts.some((checkout) => checkout.folder)
+  const subtitleClass = 'truncate text-sm text-fg-muted'
+  const subtitle = project ? (
+    <p className={subtitleClass} title={workspace.directoryPath}>
+      {`${workspace.branch} in ${workspace.checkouts.map((c) => c.folder).join(', ')}`}
+    </p>
+  ) : (
+    <p className={subtitleClass} title={workspace.directoryPath}>
+      {`${workspace.branch} from ${workspace.targetBranch}`}
+    </p>
+  )
   const title = (
     <>
-      <h1 className={`truncate ${PAGE_TITLE}`}>{workspace.name}</h1>
-      <p className="truncate text-sm text-fg-muted" title={workspace.directoryPath}>
-        {workspace.checkouts.some((checkout) => checkout.folder)
-          ? `${workspace.branch} in ${workspace.checkouts.map((c) => c.folder).join(', ')}`
-          : `${workspace.branch} from ${workspace.targetBranch}`}
-      </p>
+      {heading}
+      {subtitle}
     </>
   )
 
@@ -287,7 +295,8 @@ export function WorkspaceView({ workspace, repos }: { workspace: Workspace; repo
           <WorkspaceGitActions
             workspace={workspace}
             repos={repos}
-            lead={title}
+            lead={heading}
+            subtitle={project ? subtitle : undefined}
             trailing={<OpenInButton workspaceId={workspace.id} />}
           />
         )}
