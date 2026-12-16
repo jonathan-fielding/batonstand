@@ -204,6 +204,13 @@
       "when": 1796506294173,
       "tag": "0028_mcp_usage_logging",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1797458170769,
+      "tag": "0029_repo_prompts",
+      "breakpoints": true
     }
   ]
 }

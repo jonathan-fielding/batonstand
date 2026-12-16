@@ -35,6 +35,7 @@ import {
   queuePosition,
   RESUME_MESSAGE,
   type RunnerListeners,
+  repoPrompt,
   runningTurn,
   type Session,
   SessionEvent,
@@ -1150,7 +1151,11 @@ export function createSessionService({
         // The agent knows nothing of the workspace at the start, or once it has cleared.
         const unaware =
           first || (lastSent?.type === 'userMessage' && clearsConversation(lastSent.message))
-        const preferences = db.reads.getSetting(GENERAL_PROMPT_SETTING)
+        const preferences = repoPrompt(
+          repo.prompts,
+          'general',
+          db.reads.getSetting(GENERAL_PROMPT_SETTING),
+        )
         const enriched = await enrichMessage({
           message,
           first: unaware,

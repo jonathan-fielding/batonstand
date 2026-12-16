@@ -1,4 +1,5 @@
-import type { AgentAction } from '@batonstand/protocol'
+import type { AgentAction, RepoPromptKey } from '@batonstand/protocol'
+import { namingPrompt } from '../sessions/naming.ts'
 import type { FailedCheck } from './ci-logs.ts'
 
 /**
@@ -22,6 +23,8 @@ export interface ActionContext {
   prefersRebase?: boolean
   /** Review: the user's code review preferences. */
   preferences?: string
+  /** The repository's own instructions for this action, added after the app's wording. */
+  instructions?: string
   /** A project's workspace, one of its checkouts: where the work is to be done. */
   folder?: string
   /** A project's workspace as a whole: every checkout. */
@@ -209,6 +212,25 @@ function projectPrompt(action: AgentAction, context: ActionContext): string | un
 }
 
 export function agentActionPrompt(action: AgentAction, context: ActionContext): string {
+  return withInstructions(action, basePrompt(action, context), context.instructions)
+}
+
+/** The repository's own instructions, after the app's wording. The review has its own place for them. */
+function withInstructions(action: AgentAction, prompt: string, instructions?: string): string {
+  const wanted = instructions?.trim()
+  if (!wanted || action === 'review') return prompt
+  return [
+    prompt,
+    '',
+    'The repository’s own instructions for this:',
+    '',
+    '<instructions>',
+    wanted,
+    '</instructions>',
+  ].join('\n')
+}
+
+function basePrompt(action: AgentAction, context: ActionContext): string {
   const whole = projectPrompt(action, context)
   if (whole) return whole
   const prompt = actionPrompt(action, context)
@@ -235,4 +257,32 @@ function actionPrompt(action: AgentAction, context: ActionContext): string {
     case 'review':
       return reviewPrompt(context)
   }
+}
+
+/** What an action sends with `text` as the repository's instructions, with example details. */
+export function promptPreview(key: RepoPromptKey, project: boolean, text: string): string {
+  const instructions = text.trim() || undefined
+  if (key === 'general') {
+    return [
+      'Your first message in a chat, as typed.',
+      '',
+      ...(instructions ? ['<user-preferences>', instructions, '</user-preferences>'] : []),
+    ].join('\n')
+  }
+  if (key === 'branchRename') return namingPrompt('Add a shopping cart', instructions)
+  const context: ActionContext = {
+    branch: 'add-cart',
+    targetBranch: 'main',
+    remote: 'origin',
+    pullRequest: { number: 42, githubRepo: 'owner/name' },
+    failedChecks: [{ name: 'test', url: 'https://github.com/owner/name/actions/runs/1' }],
+    ...(project && {
+      checkouts: [
+        { folder: 'web', targetBranch: 'main', remote: 'origin' },
+        { folder: 'api', targetBranch: 'main', remote: 'origin' },
+      ],
+    }),
+    ...(key === 'review' ? { preferences: instructions } : { instructions }),
+  }
+  return agentActionPrompt(key, context)
 }

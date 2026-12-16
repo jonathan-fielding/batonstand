@@ -6,6 +6,7 @@ import {
   type BranchTemplateField,
   branchTemplateParts,
   branchTemplateProblem,
+  repoPrompt,
 } from '@batonstand/protocol'
 import type { Database } from '../db/index.ts'
 import { gitOperation } from '../git/busy.ts'
@@ -183,7 +184,11 @@ export async function nameAfterFirstMessage({
   const fields = template ? branchTemplateParts(template).fields : new Set<BranchTemplateField>()
   if (!renameBranch && session.title) return
   try {
-    const preferences = db.reads.getSetting(BRANCH_RENAME_PROMPT_SETTING)
+    const preferences = repoPrompt(
+      db.reads.getRepo(workspace.repoId)?.prompts,
+      'branchRename',
+      db.reads.getSetting(BRANCH_RENAME_PROMPT_SETTING),
+    )
     const answer = await generate({
       prompt: namingPrompt(message, preferences),
       systemPrompt: namingSystemPrompt(fields),

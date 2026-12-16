@@ -3,7 +3,9 @@ import {
   MAX_ACTIONS,
   MAX_PREVIEW_URLS,
   PreviewUrl,
+  REPO_PROMPT_KEYS,
   type Repo,
+  type RepoPromptKey,
   type RunAction,
   type RunMode,
   repoEnvironmentSetting,
@@ -16,7 +18,7 @@ import { ProjectMembers } from './ProjectViews.tsx'
 import { useInstalledPlugins } from './plugins.ts'
 import { projectMembers } from './projects.ts'
 import { removeLabel, useRemoveRequest } from './RemoveRepository.tsx'
-import { useUpdateRepository } from './repositories.ts'
+import { usePromptPreview, useUpdateRepository } from './repositories.ts'
 import { useShortcuts } from './shortcuts.ts'
 import { BUTTON, PAGE_TITLE, PRIMARY, Switch } from './ui.tsx'
 
@@ -53,6 +55,8 @@ interface Draft {
   previewUrls: string
   deleteBranchOnArchive: boolean | null
   archiveOnMerge: boolean | null
+  /** The repository's own instructions, by action; empty follows Settings. */
+  prompts: Record<RepoPromptKey, string>
 }
 
 const draftOf = (repo: Repo): Draft => ({
@@ -67,6 +71,9 @@ const draftOf = (repo: Repo): Draft => ({
   previewUrls: repo.previewUrls.join('\n'),
   deleteBranchOnArchive: repo.deleteBranchOnArchive,
   archiveOnMerge: repo.archiveOnMerge,
+  prompts: Object.fromEntries(
+    REPO_PROMPT_KEYS.map((key) => [key, repo.prompts[key] ?? '']),
+  ) as Record<RepoPromptKey, string>,
 })
 
 const lines = (text: string) =>
@@ -119,6 +126,115 @@ function ScriptField({
         className={`${fieldClass} font-mono`}
       />
     </div>
+  )
+}
+
+/** What each action's instructions are for, and what the field follows when empty. */
+const PROMPT_FIELDS: { key: RepoPromptKey; label: string; hint: string }[] = [
+  {
+    key: 'general',
+    label: 'General instructions',
+    hint: 'Added to the first message of every chat here. Empty: General preferences in Settings.',
+  },
+  {
+    key: 'createPullRequest',
+    label: 'Create pull request',
+    hint: 'Added to the request when you click Create PR, such as how to word descriptions.',
+  },
+  {
+    key: 'fixChecks',
+    label: 'Fix errors',
+    hint: 'Added to the request to fix failing checks, such as how to run the tests.',
+  },
+  {
+    key: 'resolveConflicts',
+    label: 'Resolve conflicts',
+    hint: 'Added to the request to resolve conflicts, such as merge or rebase.',
+  },
+  {
+    key: 'branchRename',
+    label: 'Branch rename',
+    hint: 'Added to the request for a branch name. Empty: Branch rename preferences in Settings.',
+  },
+  {
+    key: 'review',
+    label: 'Code review',
+    hint: 'Added to every review request. Empty: Code review preferences in Settings.',
+  },
+]
+
+function PromptField({
+  repoId,
+  field,
+  value,
+  onChange,
+}: {
+  repoId: string
+  field: (typeof PROMPT_FIELDS)[number]
+  value: string
+  onChange: (value: string) => void
+}) {
+  const id = useId()
+  const [open, setOpen] = useState(false)
+  const preview = usePromptPreview(repoId, field.key, value, open)
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="text-sm font-medium">
+        {field.label}
+      </label>
+      <p className="text-xs text-fg-muted">{field.hint}</p>
+      <textarea
+        id={id}
+        aria-label={`${field.label} instructions`}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        rows={3}
+        className={fieldClass}
+      />
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="self-start text-xs text-fg-muted underline"
+      >
+        {open ? 'Hide' : 'Preview'} what’s sent
+      </button>
+      {open && (
+        <pre className={`${fieldClass} max-h-64 overflow-auto font-mono whitespace-pre-wrap`}>
+          {preview.data ?? '…'}
+        </pre>
+      )}
+    </div>
+  )
+}
+
+/** The repository's own instructions for each action, added to the app’s wording. */
+function PromptsEditor({
+  repoId,
+  prompts,
+  onChange,
+}: {
+  repoId: string
+  prompts: Record<RepoPromptKey, string>
+  onChange: (prompts: Record<RepoPromptKey, string>) => void
+}) {
+  return (
+    <section aria-label="Instructions" className="flex flex-col gap-3">
+      <h2 className="text-sm font-semibold">Instructions</h2>
+      <p className="text-xs text-fg-muted">
+        Your own words for each action, added to the app’s. Empty ones follow Settings, where there
+        is one.
+      </p>
+      {PROMPT_FIELDS.map((field) => (
+        <PromptField
+          key={field.key}
+          repoId={repoId}
+          field={field}
+          value={prompts[field.key]}
+          onChange={(value) => onChange({ ...prompts, [field.key]: value })}
+        />
+      ))}
+    </section>
   )
 }
 
@@ -184,6 +300,7 @@ export function RepositoryView({ repo, repos }: { repo: Repo; repos: Repo[] }) {
             previewUrls: lines(draft.previewUrls).join('\n'),
             deleteBranchOnArchive: draft.deleteBranchOnArchive,
             archiveOnMerge: draft.archiveOnMerge,
+            prompts: draft.prompts,
           }
           setDraft(saved)
           update.mutate({ id: repo.id, ...saved, previewUrls: lines(saved.previewUrls) })
@@ -444,6 +561,11 @@ export function RepositoryView({ repo, repos }: { repo: Repo; repos: Repo[] }) {
             ))}
           </select>
         </label>
+        <PromptsEditor
+          repoId={repo.id}
+          prompts={draft.prompts}
+          onChange={(prompts) => edit({ prompts })}
+        />
         {/* Always in reach, however far down the change was. */}
         <div className="sticky bottom-0 flex items-center gap-3 border-t border-border bg-bg py-3">
           <button

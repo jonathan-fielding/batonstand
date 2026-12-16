@@ -30,6 +30,7 @@ import { pluginCommands } from './plugins.ts'
 import { MAX_PREVIEW_URLS, PreviewUrl } from './preview.ts'
 import { Checkout, projectCommands } from './projects.ts'
 import { FOLLOW_UP_MODES } from './queue.ts'
+import { RepoPromptKey, RepoPrompts } from './repo-prompts.ts'
 import { reviewCommands } from './review.ts'
 import { MAX_ACTIONS, RunAction, RunMode, Script } from './scripts.ts'
 import { Session, SessionStreamItem } from './session-events.ts'
@@ -130,6 +131,8 @@ export const Repo = z.object({
   deleteBranchOnArchive: z.boolean().nullable(),
   /** Overrides the Archive on merge setting; null: as set there. */
   archiveOnMerge: z.boolean().nullable(),
+  /** The repository's own added instructions for actions; missing ones follow Settings. */
+  prompts: RepoPrompts,
   actions: z.array(RunAction),
   /** What the preview opens, the first by default, and the sites besides this Mac it may. */
   previewUrls: z.array(z.string()),
@@ -351,6 +354,7 @@ export const commands = {
       runMode: RunMode.optional(),
       deleteBranchOnArchive: z.boolean().nullable().optional(),
       archiveOnMerge: z.boolean().nullable().optional(),
+      prompts: RepoPrompts.optional(),
       previewUrls: z.array(PreviewUrl).max(MAX_PREVIEW_URLS).optional(),
       /** Turning it off stops a Spotlight that's on, putting the folder back. */
       spotlightTesting: z.boolean().optional(),
@@ -363,6 +367,14 @@ export const commands = {
         .optional(),
     }),
     output: z.object({ repo: Repo }),
+  }),
+  /**
+   * The text an action sends for a repository, with `text` as the repository's instructions
+   * (as typed, not yet saved), using example details. For previewing what's being written.
+   */
+  'repos.promptPreview': defineCommand({
+    input: z.object({ id: z.string(), key: RepoPromptKey, text: z.string().max(20_000) }),
+    output: z.object({ text: z.string() }),
   }),
   /** Workspaces oldest first; or, with `archived`, the archived ones, newest first. */
   'workspaces.list': defineCommand({
