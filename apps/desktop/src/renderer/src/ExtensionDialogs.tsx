@@ -47,7 +47,11 @@ function SearchSelect({
     let stale = false
     const timer = setTimeout(() => {
       window.api
-        .invoke('extensions.searchDialog', { id: dialogId, field: field.id, query: query.trim() })
+        .invoke('extensions.searchDialog', {
+          id: dialogId,
+          field: field.id,
+          query: query.trim(),
+        })
         .then((reply) => {
           if (stale) return
           setFound(unwrap(reply).options)
@@ -104,6 +108,98 @@ function SearchSelect({
   )
 }
 
+/** The word being typed: what follows the last comma or line break. */
+const lastWord = (text: string) =>
+  text.slice(Math.max(text.lastIndexOf(','), text.lastIndexOf('\n')) + 1)
+
+/** A text field that suggests, once 3 letters of the last word are typed, what fits it. */
+function SuggestText({
+  dialogId,
+  field,
+  shared,
+  value,
+  onChange,
+}: {
+  dialogId: string
+  field: Field
+  shared: Record<string, unknown>
+  value: string
+  onChange: (value: string) => void
+}) {
+  const [found, setFound] = useState<Option[]>([])
+  const word = lastWord(value).trim()
+
+  useEffect(() => {
+    if (word.length < 3) {
+      setFound([])
+      return
+    }
+    let stale = false
+    const timer = setTimeout(() => {
+      window.api
+        .invoke('extensions.searchDialog', {
+          id: dialogId,
+          field: field.id,
+          query: word,
+        })
+        .then((reply) => {
+          if (!stale) setFound(unwrap(reply).options)
+        })
+        .catch(() => {
+          if (!stale) setFound([])
+        })
+    }, 250)
+    return () => {
+      stale = true
+      clearTimeout(timer)
+    }
+  }, [word, dialogId, field.id])
+
+  const pick = (option: Option) => {
+    const cut = Math.max(value.lastIndexOf(','), value.lastIndexOf('\n')) + 1
+    const before = value.slice(0, cut)
+    onChange(`${before}${before ? ' ' : ''}${option.value}, `.replace(/^\s+/, ''))
+    setFound([])
+  }
+
+  return (
+    <>
+      <input
+        {...shared}
+        type="text"
+        autoComplete="off"
+        spellCheck={false}
+        onKeyDown={(event) => {
+          // Return takes the first suggestion rather than confirming.
+          const [first] = found
+          if (event.key === 'Enter' && first) {
+            event.preventDefault()
+            pick(first)
+          }
+        }}
+      />
+      {found.length > 0 && (
+        <ul
+          aria-label={`Suggestions for ${field.label}`}
+          className="max-h-40 overflow-y-auto rounded-md border border-border bg-bg-elevated"
+        >
+          {found.map((option) => (
+            <li key={option.value}>
+              <button
+                type="button"
+                className="w-full px-2 py-1 text-left hover:bg-fg/10"
+                onClick={() => pick(option)}
+              >
+                {option.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  )
+}
+
 function Input({
   dialogId,
   field,
@@ -150,6 +246,17 @@ function Input({
       </select>
     )
   }
+  if (field.search && (field.type ?? 'text') === 'text') {
+    return (
+      <SuggestText
+        dialogId={dialogId}
+        field={field}
+        shared={shared}
+        value={value}
+        onChange={onChange}
+      />
+    )
+  }
   return (
     <input
       {...shared}
@@ -177,7 +284,12 @@ function Asked({ asked: { id, name, dialog, fromApp } }: { asked: AskedDialog })
     setBusy(true)
     setError(undefined)
     try {
-      unwrap(await window.api.invoke('extensions.answerDialog', { id, values: given }))
+      unwrap(
+        await window.api.invoke('extensions.answerDialog', {
+          id,
+          values: given,
+        }),
+      )
       close(id)
     } catch (failure) {
       // Cancelling always closes it: there may be nothing left to answer.

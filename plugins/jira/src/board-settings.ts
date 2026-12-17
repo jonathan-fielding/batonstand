@@ -19,7 +19,29 @@ export interface BoardSettings {
   fields: ChosenFields
 }
 
-const failed = (error: Error) => ({ problem: `Jira’s fields couldn’t be read. ${error.message}` })
+/** Fields whose name starts with, or has a word starting with, what's typed; up to 50. */
+export function suggestFields(all: KnownField[], query: string) {
+  const wanted = query.trim().toLowerCase()
+  const rank = (field: KnownField) => {
+    const name = field.name.toLowerCase()
+    if (name.startsWith(wanted)) return 0
+    if (name.split(/\s+/).some((word) => word.startsWith(wanted))) return 1
+    return name.includes(wanted) || field.id.toLowerCase() === wanted ? 2 : 3
+  }
+  return all
+    .map((field) => ({ field, rank: rank(field) }))
+    .filter(({ rank }) => rank < 3)
+    .sort((a, b) => a.rank - b.rank || a.field.name.localeCompare(b.field.name))
+    .slice(0, 50)
+    .map(({ field }) => ({
+      value: field.name.slice(0, 100),
+      label: field.custom ? `${field.name} (${field.id})` : field.name,
+    }))
+}
+
+const failed = (error: Error) => ({
+  problem: `Jira’s fields couldn’t be read. ${error.message}`,
+})
 
 /** Asks, with what's set now filled in; undefined if the user gives up. */
 export async function askBoardSettings(
@@ -37,6 +59,7 @@ export async function askBoardSettings(
   let card = namesOf(now.fields.card)
   let ticket = namesOf(now.fields.ticket)
   let problem: string | undefined
+  const suggest = async (query: string) => suggestFields(await known(), query)
   for (;;) {
     const answer = await ctx.ui.showDialog({
       title: `${boardName} settings`.slice(0, 100),
@@ -66,13 +89,15 @@ export async function askBoardSettings(
         },
         {
           id: 'cardFields',
-          label: `Fields on cards (names or ids, separated by commas; up to ${MOST_FIELDS})`,
+          label: `Fields on cards (names or ids, separated by commas; up to ${MOST_FIELDS}. Type 3 letters for matches)`,
           value: card,
+          search: suggest,
         },
         {
           id: 'ticketFields',
           label: `Fields in a ticket when it’s opened (up to ${MOST_FIELDS})`,
           value: ticket,
+          search: suggest,
         },
       ],
     })
