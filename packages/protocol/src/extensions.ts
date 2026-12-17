@@ -595,7 +595,7 @@ export const ExtensionDialog = z.object({
         /** What it holds to begin with. */
         value: z.string().max(20_000).optional(),
         required: z.boolean().optional(),
-        /** A select the user can search, by `extensions.searchDialog`. */
+        /** A select the user can search, or a text field that suggests, by `extensions.searchDialog`. */
         search: z.boolean().optional(),
       }),
     )
@@ -611,9 +611,12 @@ export const ExtensionDialog = z.object({
         message: 'a select needs options',
       },
     )
-    .refine((fields) => fields.every((f) => !f.search || f.type === 'select'), {
-      message: 'only a select can be searched',
-    }),
+    .refine(
+      (fields) => fields.every((f) => !f.search || f.type === 'select' || f.type === 'text'),
+      {
+        message: 'only a select or a text field can be searched',
+      },
+    ),
 })
 export type ExtensionDialog = z.infer<typeof ExtensionDialog>
 

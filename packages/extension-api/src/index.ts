@@ -94,6 +94,9 @@ export interface DialogField {
   /**
    * A select that can be searched: the user types, and this gives the choices that fit, up to 50.
    * `options` are what it shows before anything is typed.
+   *
+   * On a text field it suggests instead: as the user types, it's given the word after the last
+   * comma or line break once that's 3 letters long, and the user may pick one to fill it in.
    */
   search?: (query: string) => Promise<{ value: string; label: string }[]>
 }
