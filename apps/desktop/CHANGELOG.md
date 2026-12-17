@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.21.0
+
+### Minor Changes
+
+- [#157](https://github.com/jonathan-fielding/batonstand/pull/157) [`41316ae`](https://github.com/jonathan-fielding/batonstand/commit/41316aee37858207b8a200fcd7131a538bd25105) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Change a workspace's target branch from the git header: a button beside the pull request controls shows the current target and opens a picker of the repository's branches. The Changes list, "Pull latest" and the next pull request use the new branch straight away; a pull request that's already open keeps its base on GitHub, and the dialog says so. It works for each repository of a project workspace.
+
+### Patch Changes
+
+- [#161](https://github.com/jonathan-fielding/batonstand/pull/161) [`fe15a05`](https://github.com/jonathan-fielding/batonstand/commit/fe15a05818bfa711863dbb2287a645f146418766) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - `git add` and `git commit` in a workspace no longer fail now and then with "index.lock: File exists" while Batonstand is open. Batonstand's own git status checks no longer lock or rewrite the index, which also stops each check from setting off another refresh of the diff.
+
 ## 0.20.0
 
 ### Minor Changes
