@@ -1,5 +1,11 @@
 # @batonstand/jira
 
+## 1.6.1
+
+### Patch Changes
+
+- [#164](https://github.com/jonathan-fielding/batonstand/pull/164) [`6727b9f`](https://github.com/jonathan-fielding/batonstand/commit/6727b9f55a517706e1b640a95651adf852714398) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Suggest Jira fields as you type their name in "Board settings": after three letters, pick a match to fill it in.
+
 ## 1.6.0
 
 ### Minor Changes
