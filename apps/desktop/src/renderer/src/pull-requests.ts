@@ -103,6 +103,33 @@ export function usePullLatest(workspaceId: string, folder?: string) {
   })
 }
 
+/** The repository's branches a checkout can target; read when the picker opens. */
+export function useTargetBranches(workspaceId: string, enabled: boolean, folder?: string) {
+  return useQuery({
+    queryKey: ['target-branches', workspaceId, folder ?? ''],
+    queryFn: async () => unwrap(await window.api.invoke('git.branches', { workspaceId, folder })),
+    enabled,
+    retry: false,
+  })
+}
+
+/** Changes a checkout's target branch; the diff and git header are read again after. */
+export function useSetTargetBranch(workspaceId: string, folder?: string) {
+  const queryClient = useQueryClient()
+  return useMutation<unknown, ProtocolError, string>({
+    mutationFn: async (targetBranch) =>
+      unwrap(await window.api.invoke('git.setTargetBranch', { workspaceId, folder, targetBranch })),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['diff', workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ['branch-status', workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
+      ])
+      void window.api.invoke('pullRequests.refresh', { workspaceId })
+    },
+  })
+}
+
 export function usePullRequestLinks(workspaceId: string) {
   return {
     link: useMutation<PullRequest, ProtocolError, string>({

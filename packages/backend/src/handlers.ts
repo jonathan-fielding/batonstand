@@ -782,6 +782,30 @@ export function createCommandHandlers({
       }
       return pullLatest(checkout.path, checkout.targetBranch)
     },
+    'git.branches': async ({ workspaceId, folder }) => {
+      const { checkout } = checkoutNamed(workspaceId, folder)
+      return { branches: await listBranches(checkout.repo.rootPath) }
+    },
+    'git.setTargetBranch': async ({ workspaceId, folder, targetBranch }) => {
+      const { workspace, checkouts, checkout } = checkoutNamed(workspaceId, folder)
+      const branch = targetBranch.replace(/^refs\/heads\//, '')
+      if (!(await listBranches(checkout.repo.rootPath)).includes(branch)) {
+        throw new ProtocolError('invalid_input', `There’s no branch ${branch} in this repository.`)
+      }
+      if (checkout.folder) {
+        await db.write('updateCheckout', {
+          workspaceId,
+          folder: checkout.folder,
+          targetBranch: branch,
+        })
+      }
+      // The workspace itself says the first one's.
+      if (checkout.folder === checkouts[0]?.folder) {
+        await db.write('updateWorkspace', { id: workspace.id, targetBranch: branch })
+      }
+      changes?.notify()
+      return {}
+    },
     'pullRequests.refresh': async ({ workspaceId }) => {
       await requirePullRequests(pullRequests).refresh(workspaceId)
       return {}
