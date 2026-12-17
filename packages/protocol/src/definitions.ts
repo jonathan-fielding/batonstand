@@ -726,6 +726,23 @@ export const commands = {
     input: z.object({ workspaceId: z.string(), folder: z.string().optional() }),
     output: PullLatestResult,
   }),
+  /** The branches of a checkout's repository a workspace can target: remote ones first. */
+  'git.branches': defineCommand({
+    input: z.object({ workspaceId: z.string(), folder: z.string().optional() }),
+    output: z.object({ branches: z.array(z.string()) }),
+  }),
+  /**
+   * Changes the branch a checkout is compared with and its pull request targets. A pull request
+   * that's open keeps its base on GitHub.
+   */
+  'git.setTargetBranch': defineCommand({
+    input: z.object({
+      workspaceId: z.string(),
+      folder: z.string().optional(),
+      targetBranch: z.string().min(1),
+    }),
+    output: z.object({}),
+  }),
   /** Sends one of the git header's prompts to the workspace's chat. */
   'workspaces.agentAction': defineCommand(agentActionCommand),
   'attachments.add': defineCommand(attachmentCommands.add),
@@ -795,6 +812,7 @@ export const commands = {
   'extensions.setBoardOption': defineCommand(extensionCommands.setBoardOption),
   'extensions.openBoardSettings': defineCommand(extensionCommands.openBoardSettings),
   'extensions.answerDialog': defineCommand(extensionCommands.answerDialog),
+  'extensions.searchDialog': defineCommand(extensionCommands.searchDialog),
   'extensions.searchMentions': defineCommand(extensionCommands.searchMentions),
   'themes.list': defineCommand(themeCommands.list),
   'themes.syntax': defineCommand(themeCommands.syntax),

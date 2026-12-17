@@ -79,6 +79,8 @@ export function runExtensionHost(port: MessagePortLike, loadModule: Load = load)
   let nextId = 0
   const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>()
   const commands = new Map<string, () => unknown>()
+  /** What the open dialog's searchable fields ask, by their ids. */
+  const searches = new Map<string, (query: string) => Promise<{ value: string; label: string }[]>>()
   const pages = new Map<string, (message: Json) => unknown>()
   const boards = new Map<string, BoardProvider>()
   const mentions = new Map<string, MentionProvider>()
@@ -139,8 +141,25 @@ export function runExtensionHost(port: MessagePortLike, loadModule: Load = load)
         toast: (text, options) => done('ui.toast', { text, tone: options?.tone }),
         openPage: (id) => done('ui.openPage', { page: id }),
         openWorkspace: (id) => done('ui.openWorkspace', { workspaceId: id }),
-        showDialog: async (dialog) =>
-          (await request<Record<string, string> | null>('ui.showDialog', dialog)) ?? undefined,
+        showDialog: async (dialog) => {
+          // Functions don't cross: the app asks for a search by the field's id.
+          searches.clear()
+          const fields = dialog.fields?.map(({ search, ...field }) => {
+            if (!search) return field
+            searches.set(field.id, search)
+            return { ...field, search: true }
+          })
+          try {
+            return (
+              (await request<Record<string, string> | null>('ui.showDialog', {
+                ...dialog,
+                fields,
+              })) ?? undefined
+            )
+          } finally {
+            searches.clear()
+          }
+        },
       },
       github: {
         graphql: (query, variables = {}) => request('github.graphql', { query, variables }),
@@ -297,6 +316,11 @@ export function runExtensionHost(port: MessagePortLike, loadModule: Load = load)
         const handler = pages.get(call.page)
         if (!handler) throw new Error(`It registered no handler for the page ${call.page}.`)
         return asJson(await handler(call.message as Json))
+      }
+      case 'dialogSearch': {
+        const search = searches.get(call.field)
+        if (!search) throw new Error(`The dialog has no search in ${call.field}.`)
+        return asJson((await search(call.query)).slice(0, 50))
       }
       case 'deactivate':
         await extension?.deactivate?.()

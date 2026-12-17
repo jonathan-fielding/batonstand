@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import packageJson from '../package.json' with { type: 'json' }
 import { REFRESH_MS } from './board.ts'
 import { activate, deactivate } from './index.ts'
+import { forgetCached } from './jira.ts'
 import {
   ACCESS_TOKEN,
   CLOUD_ID,
@@ -131,6 +132,7 @@ function context(): ExtensionContext {
 }
 
 beforeEach(() => {
+  forgetCached()
   jira = createFakeJira()
   kv = new Map()
   secrets = new Map()
@@ -804,7 +806,13 @@ describe('a new ticket', () => {
     fieldId: 'customfield_3',
     name: 'Owner',
     required: true,
-    schema: { type: 'user' },
+    schema: { type: 'option' },
+  }
+  const ASSIGNEE = {
+    fieldId: 'assignee',
+    name: 'Assignee',
+    required: true,
+    schema: { type: 'user', system: 'assignee' },
   }
   const epicLane = async () => {
     jira.issues.push({ key: 'AB-3', summary: 'Sign-in', status: '1', type: 'Epic', comments: [] })
@@ -903,6 +911,61 @@ describe('a new ticket', () => {
     expect(posted()).toHaveLength(1)
   })
 
+  it('asks for a required person from those the project can give it to, and keeps them for a while', async () => {
+    jira.settings.people = [
+      { displayName: 'Sam', accountId: 'id-Sam', name: 'sam' },
+      { displayName: 'Alex', accountId: 'id-Alex', name: 'alex' },
+    ]
+    jira.settings.required.Bug = [ASSIGNEE]
+    await epicLane()
+    claudeSays.push(JSON.stringify({ ...DRAFT, fields: { assignee: 'Alex' } }))
+    answers.push({ wanted: 'passkeys' }, { ...confirm, 'field.assignee': 'id-Alex' })
+    await press('epic:AB-3')
+    expect(dialogs[1]?.fields?.find((field) => field.id === 'field.assignee')?.options).toEqual([
+      { value: '', label: 'Choose…' },
+      { value: 'id-Sam', label: 'Sam' },
+      { value: 'id-Alex', label: 'Alex' },
+    ])
+    expect(posted()[0]?.body).toMatchObject({ fields: { assignee: { accountId: 'id-Alex' } } })
+    const reads = () => jira.requests.filter((r) => r.path.includes('/assignable/')).length
+    expect(reads()).toBe(1)
+    claudeSays.push(JSON.stringify({ ...DRAFT, fields: { assignee: 'Sam' } }))
+    answers.push({ wanted: 'again' }, confirm)
+    await press('epic:AB-3')
+    expect(reads()).toBe(1)
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 31 * 60 * 1000 })
+    try {
+      claudeSays.push(JSON.stringify({ ...DRAFT, fields: { assignee: 'Sam' } }))
+      answers.push({ wanted: 'later' }, confirm)
+      await press('epic:AB-3')
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(reads()).toBe(2)
+  })
+
+  it('finds people by what’s typed, and lets one found be chosen', async () => {
+    jira.settings.people = [
+      { displayName: 'Sam', accountId: 'id-Sam', name: 'sam' },
+      { displayName: 'Alex', accountId: 'id-Alex', name: 'alex' },
+    ]
+    jira.settings.required.Bug = [ASSIGNEE]
+    await epicLane()
+    claudeSays.push(JSON.stringify(DRAFT))
+    answers.push(
+      { wanted: 'passkeys' },
+      { 'field.assignee': 'id-Alex' },
+      { ...confirm, 'field.assignee': 'id-Alex' },
+    )
+    await press('epic:AB-3')
+    const field = dialogs[1]?.fields?.find((one) => one.id === 'field.assignee')
+    expect(await field?.search?.('ale')).toEqual([{ value: 'id-Alex', label: 'Alex' }])
+    expect(await field?.search?.('nobody')).toEqual([])
+    const again = dialogs[2]?.fields?.find((one) => one.id === 'field.assignee')
+    expect(again?.options?.map((option) => option.value)).toContain('id-Alex')
+    expect(posted()[0]?.body).toMatchObject({ fields: { assignee: { accountId: 'id-Alex' } } })
+  })
+
   it('leaves out types that require what can’t be filled in here', async () => {
     jira.settings.required.Bug = [OWNER]
     await epicLane()
@@ -910,6 +973,7 @@ describe('a new ticket', () => {
     await press('epic:AB-3')
     expect(dialogs[0]?.message).toContain('Bug isn’t offered: it requires Owner')
     jira.settings.required.Task = [OWNER]
+    forgetCached()
     await expect(press('epic:AB-3')).rejects.toThrow('No ticket can be made in AB')
   })
 

@@ -212,6 +212,27 @@ function textDoc(text: string, link?: string): Doc {
   }
 }
 
+/** How long what Jira says of a project's fields and people is kept. */
+export const CACHE_MS = 30 * 60 * 1000
+
+/** What was read lately, by site, account and what was asked. Outlives each connection. */
+const remembered = new Map<string, { at: number; value: Promise<unknown> }>()
+
+/** Reads once in {@link CACHE_MS}; a read that fails is forgotten. */
+function lately<T>(key: string, read: () => Promise<T>): Promise<T> {
+  const found = remembered.get(key)
+  if (found && Date.now() - found.at < CACHE_MS) return found.value as Promise<T>
+  const value = read()
+  remembered.set(key, { at: Date.now(), value })
+  value.catch(() => {
+    if (remembered.get(key)?.value === value) remembered.delete(key)
+  })
+  return value
+}
+
+/** Forgets what was kept; for tests. */
+export const forgetCached = () => remembered.clear()
+
 export function createJira(account: Account, http: Http) {
   const { kind, site, api, email, token } = account
   const cloud = kind === 'cloud'
@@ -256,6 +277,22 @@ export function createJira(account: Account, http: Http) {
       )
     }
     return data as T
+  }
+
+  async function readCreateFields(project: string, type: string): Promise<CreateField[]> {
+    const path = `${rest}/issue/createmeta/${encodeURIComponent(project)}/issuetypes/${encodeURIComponent(type)}`
+    const fields: CreateField[] = []
+    for (;;) {
+      // Cloud and Data Center name the list differently.
+      const page = await request<{
+        fields?: CreateField[]
+        values?: CreateField[]
+        total?: number
+      }>(path, { startAt: fields.length, maxResults: 50 })
+      const found = page.fields ?? page.values ?? []
+      fields.push(...found)
+      if (found.length === 0 || fields.length >= (page.total ?? 0)) return fields
+    }
   }
 
   const ISSUE_FIELDS = 'summary,status,assignee,issuetype,priority,parent,epic'
@@ -363,21 +400,26 @@ export function createJira(account: Account, http: Http) {
     /** A project, with the types of issue it has. */
     project: (key: string) => request<Project>(`${rest}/project/${encodeURIComponent(key)}`),
     /** The fields an issue of a project and type can be made with. */
-    async createFields(project: string, type: string): Promise<CreateField[]> {
-      const path = `${rest}/issue/createmeta/${encodeURIComponent(project)}/issuetypes/${encodeURIComponent(type)}`
-      const fields: CreateField[] = []
-      for (;;) {
-        // Cloud and Data Center name the list differently.
-        const page = await request<{
-          fields?: CreateField[]
-          values?: CreateField[]
-          total?: number
-        }>(path, { startAt: fields.length, maxResults: 50 })
-        const found = page.fields ?? page.values ?? []
-        fields.push(...found)
-        if (found.length === 0 || fields.length >= (page.total ?? 0)) return fields
-      }
-    },
+    createFields: (project: string, type: string): Promise<CreateField[]> =>
+      lately(`${api}|${email}|fields|${project}|${type}`, () => readCreateFields(project, type)),
+    /** The people an issue of a project can be given to, as a field's choices. */
+    assignable: (project: string, query = ''): Promise<NonNullable<CreateField['allowedValues']>> =>
+      // What was typed isn't kept long: the first people, asked for most, are.
+      lately(`${api}|${email}|people|${project}|${query.toLowerCase()}`, async () => {
+        const people = await request<Person[]>(`${rest}/user/assignable/search`, {
+          project,
+          // Cloud's name for what Data Center calls `username`.
+          ...(cloud ? { query: query || undefined } : { username: query || '.' }),
+          maxResults: query ? 50 : 200,
+        })
+        return people.flatMap((one) => {
+          const id = cloud ? one.accountId : one.name
+          const name = one.displayName ?? id
+          return id && name ? [{ id, name }] : []
+        })
+      }),
+    /** A person as a field takes them. */
+    person: (id: string) => (cloud ? { accountId: id } : { name: id }),
     /** Long text as a field takes it: a document on Cloud, and Data Center as it is. */
     text: (text: string): Doc | string => (cloud ? textDoc(text) : text),
     /** The sprints a board is running. */

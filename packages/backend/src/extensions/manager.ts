@@ -155,6 +155,10 @@ interface Extension extends InstalledExtension {
   waiting: ToHost[]
 }
 
+const DialogOptions = z
+  .array(z.object({ value: z.string().max(500), label: z.string().max(200) }))
+  .max(50)
+
 async function readManifest(folder: string) {
   const text = await readFile(join(folder, 'package.json'), 'utf8')
   return ExtensionManifest.safeParse((JSON.parse(text) as { batonstand?: unknown }).batonstand)
@@ -201,6 +205,8 @@ export function createExtensionManager(options: ExtensionManagerOptions) {
       dialog: ExtensionDialog
       fromApp: boolean
       answer: (values: Record<string, string> | null) => void
+      /** What its searches have found, by field: those a search found may be chosen. */
+      found: Map<string, Set<string>>
     }
   >()
   const asking = (extension: Asking) =>
@@ -217,6 +223,7 @@ export function createExtensionManager(options: ExtensionManagerOptions) {
         extension,
         dialog,
         fromApp,
+        found: new Map(),
         answer: (values) => {
           dialogs.delete(id)
           closedQuestions.set(extension, closedFor(extension) + 1)
@@ -717,6 +724,29 @@ export function createExtensionManager(options: ExtensionManagerOptions) {
         dialog,
         ...(fromApp && { fromApp }),
       })),
+    /** What an open dialog's searchable field offers for what's typed. */
+    async searchDialog(id: string, field: string, query: string) {
+      const open = dialogs.get(id)
+      if (!open) throw new ProtocolError('not_found', 'That question no longer stands.')
+      if (open.fromApp || !open.dialog.fields.some((one) => one.id === field && one.search)) {
+        throw new ProtocolError('invalid_input', 'That field can’t be searched.')
+      }
+      const running = extensions.get(open.extension.name)?.running
+      if (!running) throw new ProtocolError('extension_failed', 'The extension isn’t running.')
+      const answer = DialogOptions.safeParse(
+        await running.call({ method: 'dialogSearch', field, query }, timeouts.call),
+      )
+      if (!answer.success) {
+        throw new ProtocolError(
+          'extension_failed',
+          `Its search gave ${describeZodError(answer.error)}`,
+        )
+      }
+      const known = open.found.get(field) ?? new Set<string>()
+      for (const { value } of answer.data) known.add(value)
+      open.found.set(field, known)
+      return answer.data
+    },
     answerDialog(id: string, values: Record<string, string> | null): void {
       const open = dialogs.get(id)
       if (!open) throw new ProtocolError('not_found', 'That question no longer stands.')
@@ -727,7 +757,9 @@ export function createExtensionManager(options: ExtensionManagerOptions) {
       const answered: Record<string, string> = {}
       for (const field of open.dialog.fields) {
         const value = Object.hasOwn(values, field.id) ? (values[field.id] ?? '') : ''
-        const known = field.options?.some((option) => option.value === value)
+        const known =
+          field.options?.some((option) => option.value === value) ||
+          open.found.get(field.id)?.has(value)
         if (field.required && value.trim() === '') {
           throw new ProtocolError('invalid_input', `${field.label} is needed.`)
         }

@@ -21,6 +21,12 @@ export interface GitResult {
 /**
  * Runs `git -C <cwd> <args>` without a shell. Never throws: check `ok`. Prompts are turned off,
  * so a command that would ask for credentials fails instead of hanging.
+ *
+ * Optional locks are off too: commands that only read, such as `git status`, otherwise take
+ * `index.lock` to save what they learned into the index. Run as often as the app runs them, in
+ * a checkout someone is also working in, that makes their `git add` or `git commit` fail with
+ * “index.lock: File exists”; and each index it writes is a change the diff watcher reports,
+ * which runs them again. Commands that change the index still lock it.
  */
 export function git(
   cwd: string,
@@ -59,7 +65,13 @@ function run(
       {
         timeout: timeoutMs,
         maxBuffer: 256 * 1024 * 1024,
-        env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', ...env },
+        env: {
+          ...process.env,
+          GIT_TERMINAL_PROMPT: '0',
+          GIT_OPTIONAL_LOCKS: '0',
+          LC_ALL: 'C',
+          ...env,
+        },
       },
       (error, stdout, stderr) => {
         const code = error ? (typeof error.code === 'number' ? error.code : -1) : 0
