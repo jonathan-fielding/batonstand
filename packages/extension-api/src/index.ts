@@ -91,6 +91,11 @@ export interface DialogField {
   /** What it holds to begin with. */
   value?: string
   required?: boolean
+  /**
+   * A select that can be searched: the user types, and this gives the choices that fit, up to 50.
+   * `options` are what it shows before anything is typed.
+   */
+  search?: (query: string) => Promise<{ value: string; label: string }[]>
 }
 
 export interface Dialog {

@@ -14,10 +14,16 @@ export interface Required {
   choices: { value: string; label: string }[]
   /** Whether Jira takes a list of them. */
   many: boolean
+  /** Whether the choices are people. */
+  people?: boolean
 }
 
 /** Filled in without asking. */
 const FILLED = new Set(['project', 'issuetype', 'summary', 'description', 'parent', 'reporter'])
+
+/** A field that holds a person, or people. */
+export const holdsPeople = ({ schema }: CreateField) =>
+  schema?.type === 'user' || (schema?.type === 'array' && schema.items === 'user')
 
 export const isEpicLink = (field: CreateField) =>
   field.schema?.custom === 'com.pyxis.greenhopper.jira:gh-epic-link'
@@ -60,7 +66,14 @@ export function requiredFields(fields: CreateField[], epic: boolean) {
     })
     if (kind === 'choice' && choices.length === 0) beyond.push(name)
     else
-      asked.push({ id: field.fieldId, name, kind, choices, many: field.schema?.type === 'array' })
+      asked.push({
+        id: field.fieldId,
+        name,
+        kind,
+        choices,
+        many: field.schema?.type === 'array',
+        ...(holdsPeople(field) ? { people: true } : {}),
+      })
   }
   return { asked, beyond }
 }
@@ -82,13 +95,21 @@ const HINTS: Partial<Record<Required['kind'], string>> = {
   words: ' (separated by spaces)',
 }
 
-export function dialogField(field: Required, value: string): DialogField {
+export function dialogField(
+  field: Required,
+  value: string,
+  search?: (query: string) => Promise<{ value: string; label: string }[]>,
+): DialogField {
   const shared = { id: `field.${field.id}`, required: true, value }
   const label = `${field.name.slice(0, 70)}${HINTS[field.kind] ?? ''}`
   if (field.kind === 'choice') {
     // Nothing is chosen for the user.
-    const options = [{ value: '', label: 'Choose…' }, ...field.choices.slice(0, CHOICES - 1)]
-    return { ...shared, label, type: 'select', options }
+    const shown = field.choices.slice(0, CHOICES - 2)
+    // Whoever was found by searching is still there when it's shown again.
+    const held = field.choices.find((one) => one.value === value)
+    if (held && !shown.includes(held)) shown.push(held)
+    const options = [{ value: '', label: 'Choose…' }, ...shown]
+    return { ...shared, label, type: 'select', options, ...(search ? { search } : {}) }
   }
   return { ...shared, label, type: field.kind === 'long' ? 'multiline' : 'text' }
 }
@@ -96,7 +117,10 @@ export function dialogField(field: Required, value: string): DialogField {
 /** A field's value as Jira takes it. Throws for one that isn't of its kind. */
 export function jiraValue(jira: Jira, field: Required, held: string): unknown {
   const text = held.trim()
-  if (field.kind === 'choice') return field.many ? [{ id: text }] : { id: text }
+  if (field.kind === 'choice') {
+    const one = field.people ? jira.person(text) : { id: text }
+    return field.many ? [one] : one
+  }
   if (field.kind === 'long') return jira.text(text)
   if (field.kind === 'words') return text.split(/[\s,]+/).filter(Boolean)
   if (field.kind === 'number') {

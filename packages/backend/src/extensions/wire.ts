@@ -24,6 +24,7 @@ export type HostCall =
       input: Record<string, unknown>
       caller: { workspaceId: string; sessionId: string }
     }
+  | { method: 'dialogSearch'; field: string; query: string }
   | { method: 'deactivate' }
 
 export type ToHost =

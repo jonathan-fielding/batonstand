@@ -1,5 +1,5 @@
 import { type ExtensionDialog, unwrap } from '@batonstand/protocol'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { type AskedDialog, useExtensionDialogs } from './extension-dialogs.ts'
 import { LinkedText } from './LinkedText.tsx'
@@ -15,11 +15,102 @@ const startingValue = ({ type, value, options = [] }: Field) => {
   return options.find((option) => option.value === value)?.value ?? options[0]?.value ?? ''
 }
 
+type Option = { value: string; label: string }
+
+/** A select the user types into: what fits is asked of the extension as they pause. */
+function SearchSelect({
+  dialogId,
+  field,
+  shared,
+  value,
+  onChange,
+}: {
+  dialogId: string
+  field: Field
+  shared: Record<string, unknown>
+  value: string
+  onChange: (value: string) => void
+}) {
+  const [query, setQuery] = useState('')
+  const [found, setFound] = useState<Option[]>()
+  const [failure, setFailure] = useState<string>()
+  /** What was chosen, kept as it may not be among what's found next. */
+  const [chosen, setChosen] = useState<Option>()
+  const initial = field.options ?? []
+
+  useEffect(() => {
+    if (!query.trim()) {
+      setFound(undefined)
+      setFailure(undefined)
+      return
+    }
+    let stale = false
+    const timer = setTimeout(() => {
+      window.api
+        .invoke('extensions.searchDialog', { id: dialogId, field: field.id, query: query.trim() })
+        .then((reply) => {
+          if (stale) return
+          setFound(unwrap(reply).options)
+          setFailure(undefined)
+        })
+        .catch((error: Error) => {
+          if (!stale) setFailure(error.message)
+        })
+    }, 300)
+    return () => {
+      stale = true
+      clearTimeout(timer)
+    }
+  }, [query, dialogId, field.id])
+
+  const shown = found ?? initial
+  const options =
+    chosen && chosen.value !== '' && !shown.some((one) => one.value === chosen.value)
+      ? [...shown, chosen]
+      : shown
+  return (
+    <>
+      <input
+        type="search"
+        className={INPUT}
+        placeholder="Type to search"
+        aria-label={`Search ${field.label}`}
+        autoComplete="off"
+        spellCheck={false}
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={(event) => {
+          // Return here searches, it doesn't confirm.
+          if (event.key === 'Enter') event.preventDefault()
+        }}
+      />
+      {failure && <p className="text-xs text-danger">{failure}</p>}
+      {found?.length === 0 && <p className="text-xs text-fg-muted">Nothing fits.</p>}
+      <select
+        {...shared}
+        value={value}
+        onChange={(event) => {
+          onChange(event.target.value)
+          setChosen(options.find((one) => one.value === event.target.value))
+        }}
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </>
+  )
+}
+
 function Input({
+  dialogId,
   field,
   value,
   onChange,
 }: {
+  dialogId: string
   field: Field
   value: string
   onChange: (value: string) => void
@@ -36,6 +127,17 @@ function Input({
     // Taller when it starts with more to read.
     const lines = field.value?.split('\n').length ?? 0
     return <textarea {...shared} rows={Math.min(12, Math.max(4, lines))} />
+  }
+  if (field.type === 'select' && field.search) {
+    return (
+      <SearchSelect
+        dialogId={dialogId}
+        field={field}
+        shared={shared}
+        value={value}
+        onChange={onChange}
+      />
+    )
   }
   if (field.type === 'select') {
     return (
@@ -115,6 +217,7 @@ function Asked({ asked: { id, name, dialog, fromApp } }: { asked: AskedDialog })
             <div key={field.id} className="flex flex-col gap-1">
               <label htmlFor={fieldId(field)}>{field.label}</label>
               <Input
+                dialogId={id}
                 field={field}
                 value={values[field.id] ?? ''}
                 onChange={(value) => setValues((now) => ({ ...now, [field.id]: value }))}

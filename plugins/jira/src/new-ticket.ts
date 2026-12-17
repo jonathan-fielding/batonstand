@@ -3,6 +3,7 @@ import type { CreateField, Jira, Project, Sprint } from './jira.ts'
 import {
   dialogField,
   heldValue,
+  holdsPeople,
   isEpicLink,
   jiraValue,
   type Required,
@@ -113,12 +114,43 @@ export function readDraft(answer: string, wanted: string, types: [Type, ...Type[
   return { type, summary, description, values, questions }
 }
 
+/** The fields, with the people a required person field can hold, which Jira doesn't list. */
+async function withPeople(jira: Jira, project: string, fields: CreateField[]) {
+  const wanted = (field: CreateField) =>
+    field.required && !field.hasDefaultValue && holdsPeople(field) && !field.allowedValues?.length
+  if (!fields.some(wanted)) return fields
+  // Without them, the field is one that can't be filled in here.
+  const people = await jira.assignable(project).catch(() => [])
+  return fields.map((field) => (wanted(field) ? { ...field, allowedValues: people } : field))
+}
+
+/** What a person field asks to find people by name; those found may then be chosen. */
+function searchFor(jira: Jira, project: string, field: Required) {
+  if (!field.people) return undefined
+  return async (query: string) => {
+    const found = (await jira.assignable(project, query.trim())).map(({ id, name }) => ({
+      value: id ?? '',
+      label: (name ?? '').slice(0, 200),
+    }))
+    // So that who is chosen is known when the ticket is made, and shown again.
+    for (const one of found) {
+      if (
+        !field.choices.some((known) => known.value === one.value) &&
+        field.choices.length < 1000
+      ) {
+        field.choices.push(one)
+      }
+    }
+    return found.filter((one) => one.value && one.label)
+  }
+}
+
 /** The types that can be made here, and why any others can't. */
 async function readTypes(jira: Jira, { project, epic }: Where) {
   const listed = (await jira.project(project)).issueTypes.filter(ordinary).slice(0, TYPES)
   const read = await Promise.all(
     listed.map(async ({ id, name }) => {
-      const fields = await jira.createFields(project, id)
+      const fields = await withPeople(jira, project, await jira.createFields(project, id))
       const { asked, beyond } = requiredFields(fields, epic !== undefined)
       return { type: { id, name, fields, required: asked }, beyond }
     }),
@@ -204,6 +236,7 @@ const valuesIn = (answer: Record<string, string>, fields: Required[]) =>
  */
 async function askMissing(
   ctx: ExtensionContext,
+  jira: Jira,
   where: Where,
   types: [Type, ...Type[]],
   wanted: string,
@@ -213,7 +246,7 @@ async function askMissing(
   const { questions } = draft
   if (fields.length === 0 && questions.length === 0) return draft
   const asked: DialogField[] = [
-    ...fields.map((field) => dialogField(field, '')),
+    ...fields.map((field) => dialogField(field, '', searchFor(jira, where.project, field))),
     // A dialog's label is short: a long question is cut.
     ...questions.map((label, i) => ({ id: `question.${i}`, label: label.slice(0, 100) })),
   ]
@@ -296,7 +329,7 @@ export async function createTicket(
   ])
   const started = await firstDraft(ctx, where, types, left)
   if (!started) return
-  let draft = await askMissing(ctx, where, types, started.wanted, started.draft)
+  let draft = await askMissing(ctx, jira, where, types, started.wanted, started.draft)
   let sprint = String(sprints[0]?.id ?? '')
   let problem = ''
   while (draft) {
@@ -325,7 +358,9 @@ export async function createTicket(
           type: 'multiline',
           value: draft.description.slice(0, DESCRIPTION),
         },
-        ...type.required.map((field) => dialogField(field, draft?.values.get(field.id) ?? '')),
+        ...type.required.map((field) =>
+          dialogField(field, draft?.values.get(field.id) ?? '', searchFor(jira, project, field)),
+        ),
         ...(sprints.length > 0
           ? [
               {
@@ -364,7 +399,7 @@ export async function createTicket(
       for (const field of other.required) {
         changed.values.set(field.id, heldValue(field, changed.values.get(field.id)))
       }
-      draft = await askMissing(ctx, where, types, started.wanted, changed)
+      draft = await askMissing(ctx, jira, where, types, started.wanted, changed)
       continue
     }
     draft = checked
