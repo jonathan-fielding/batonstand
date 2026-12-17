@@ -7,6 +7,7 @@ import type {
 import { askBoardSettings } from './board-settings.ts'
 import { columnsOf, moveToColumn } from './columns.ts'
 import { boardLabel, type Connection } from './connection.ts'
+import { type Field, fieldsOf, fieldValues, keepFields } from './custom-fields.ts'
 import { createFilters, filterOptions, isFilter, matching, narrowed } from './filters.ts'
 import { type BoardConfiguration, type Issue, MOST_ISSUES } from './jira.ts'
 import { GROUPINGS, type Grouping, isGrouping, laneEpic, swimlanes } from './lanes.ts'
@@ -85,17 +86,25 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
   let redraw = false
   let lanes: BoardLane[] = []
 
-  const card = (site: string, columnId: string, { key, fields }: Issue): BoardCard => ({
-    id: key,
-    columnId,
-    title: (fields.summary || key).slice(0, 500),
-    subtitle: key,
-    badges: [fields.issuetype?.name, fields.priority?.name].flatMap((name) =>
-      name ? name.slice(0, 50) : [],
-    ),
-    assignee: fields.assignee?.displayName?.slice(0, 200),
-    url: `${site}/browse/${key}`,
-  })
+  const card = (site: string, columnId: string, issue: Issue, custom: Field[]): BoardCard => {
+    const { key, fields } = issue
+    return {
+      id: key,
+      columnId,
+      title: (fields.summary || key).slice(0, 500),
+      subtitle: key,
+      badges: [
+        ...[fields.issuetype?.name, fields.priority?.name].flatMap((name) =>
+          name ? name.slice(0, 50) : [],
+        ),
+        ...fieldValues(issue, custom).map(({ name, value }) =>
+          `${name}: ${value.replace(/\s+/g, ' ')}`.slice(0, 100),
+        ),
+      ],
+      assignee: fields.assignee?.displayName?.slice(0, 200),
+      url: `${site}/browse/${key}`,
+    }
+  }
 
   const provider: BoardProvider = {
     async getColumns() {
@@ -108,6 +117,7 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
       const columns = columnsOf(configuration)
       const { jira, board } = current
       const chosen = await filters.of(board.id)
+      const shownFields = await fieldsOf(ctx, board.id)
       // Only how they're shown changed: the same issues, in other lanes or fewer.
       const reuse = redraw && last?.boardId === board.id ? last.issues : undefined
       redraw = false
@@ -116,6 +126,7 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
         : await jira.boardIssues(
             board.id,
             narrowed(shown(configuration), configuration.columnConfig.columns, chosen),
+            shownFields.card.map(({ id }) => id),
           )
       last = { boardId: board.id, issues }
       lastRead = Date.now()
@@ -143,7 +154,10 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
         .filter(({ issue }) => !grouped.heads.has(issue.key))
         .map(({ issue, column }) => {
           const laneId = grouped.laneOf.get(issue.key)
-          return { ...card(jira.site, column.id, issue), ...(laneId ? { laneId } : {}) }
+          return {
+            ...card(jira.site, column.id, issue, shownFields.card),
+            ...(laneId ? { laneId } : {}),
+          }
         })
       const linked = await work.workspaces(cards.map(({ id }) => id))
       return cards.map((one) => ({ ...one, linkedWorkspaceId: linked.get(one.id) }))
@@ -225,22 +239,37 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
       const { id, name } = current.board
       // Asked afresh: the columns may have changed since the board was read.
       const columns = columnsOf(await configurationOf(current))
-      const answer = await askBoardSettings(ctx, name, columns, {
-        moves: await movesOf(ctx, id, columns),
-        hide: (await filters.of(id)).hide,
-      })
+      const answer = await askBoardSettings(
+        ctx,
+        name,
+        columns,
+        {
+          moves: await movesOf(ctx, id, columns),
+          hide: (await filters.of(id)).hide,
+          fields: await fieldsOf(ctx, id),
+        },
+        current.jira.fields,
+      )
       if (!answer) return
       await keepMoves(ctx, id, answer.moves)
       await filters.hide(id, answer.hide)
+      await keepFields(ctx, id, answer.fields)
       // Jira leaves out what's old, so a change of that reads the board again.
       redraw = false
     },
     async getCardDetails(key) {
-      const { jira } = await open()
-      const [issue, comments] = await Promise.all([jira.issue(key), jira.comments(key)])
-      const { facts, body } = ticketDetails(issue, comments)
+      const { jira, board } = await open()
+      const [issue, comments, shownFields] = await Promise.all([
+        jira.issue(key),
+        jira.comments(key),
+        fieldsOf(ctx, board.id),
+      ])
+      const { facts, body } = ticketDetails(issue, comments, shownFields.ticket)
       return {
-        facts: facts.map(({ label, value }) => ({ label, value: value.slice(0, 500) })),
+        facts: facts.slice(0, 20).map(({ label, value }) => ({
+          label: label.slice(0, 100),
+          value: value.slice(0, 500),
+        })),
         body: body.slice(0, 200_000),
       }
     },

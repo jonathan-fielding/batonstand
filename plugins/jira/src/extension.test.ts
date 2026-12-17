@@ -1084,6 +1084,70 @@ describe('a new ticket', () => {
   })
 })
 
+describe('custom fields', () => {
+  const set = (cardFields: string, ticketFields: string, then?: null) => {
+    answers.push({
+      start: 'In Progress',
+      opened: 'In Review',
+      merged: 'Done',
+      column: 'Done',
+      days: '',
+      cardFields,
+      ticketFields,
+    })
+    if (then === null) answers.push(null)
+    return board.openSettings?.()
+  }
+
+  beforeEach(async () => {
+    await connect()
+    await board.getColumns()
+  })
+
+  it('shows fields of the site’s own on cards and in a ticket, as each board is set', async () => {
+    const before = await board.getCards()
+    expect(before[0]?.badges).toEqual(['Bug', 'Medium'])
+    // By name, or by id; only those with something show.
+    await set('story points, customfield_10060', 'Team, Story Points')
+    const [first, second] = await board.getCards()
+    expect(first?.badges).toEqual(['Bug', 'Medium', 'Story Points: 5', 'Team: Core'])
+    expect(second?.badges).toEqual(['Task', 'Medium'])
+    const read = jira.requests.filter((r) => r.path.endsWith('/issue')).at(-1)
+    expect(read?.query.fields).toContain('customfield_10016,customfield_10060')
+    const details = await board.getCardDetails?.('AB-1')
+    expect(details?.facts).toContainEqual({ label: 'Team', value: 'Core' })
+    expect(details?.facts).toContainEqual({ label: 'Story Points', value: '5' })
+    // Asked again, the settings hold the names.
+    answers.push(null)
+    await board.openSettings?.()
+    expect(
+      dialogs
+        .at(-1)
+        ?.fields?.slice(5)
+        .map((field) => field.value),
+    ).toEqual(['Story Points, Team', 'Team, Story Points'])
+    // Another board has none.
+    answers.push({ board: '8' })
+    await board.setOption?.('board', 'add')
+    answers.push(null)
+    await board.openSettings?.()
+    expect(
+      dialogs
+        .at(-1)
+        ?.fields?.slice(5)
+        .map((field) => field.value),
+    ).toEqual(['', ''])
+  })
+
+  it('asks again for a field Jira hasn’t, or can’t tell apart', async () => {
+    await set('Nonsense', '', null)
+    expect(dialogs.at(-1)?.message).toContain('no field called “Nonsense”')
+    await set('Risk', '', null)
+    expect(dialogs.at(-1)?.message).toContain('Enter its id: customfield_10070, customfield_10071')
+    expect([...kv.keys()].some((key) => key.startsWith('fields:'))).toBe(false)
+  })
+})
+
 describe('filters', () => {
   const cards = async () => {
     await board.getColumns()
@@ -1114,7 +1178,7 @@ describe('filters', () => {
     expect(
       dialogs
         .at(-1)
-        ?.fields?.slice(3)
+        ?.fields?.slice(3, 5)
         .map((field) => field.value),
     ).toEqual(['Done', ''])
   })
@@ -1130,7 +1194,7 @@ describe('filters', () => {
     expect(
       dialogs
         .at(-1)
-        ?.fields?.slice(3)
+        ?.fields?.slice(3, 5)
         .map((field) => field.value),
     ).toEqual(['Done', '7'])
     await settle({ ...SAME, days: '' })
@@ -1156,7 +1220,7 @@ describe('filters', () => {
     expect(
       dialogs
         .at(-1)
-        ?.fields?.slice(3)
+        ?.fields?.slice(3, 5)
         .map((field) => field.value),
     ).toEqual(['In Review', '10'])
   })

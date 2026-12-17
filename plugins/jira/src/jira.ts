@@ -1,4 +1,5 @@
 import type { Http } from '@batonstand/extension-api'
+import type { KnownField } from './custom-fields.ts'
 import type { Doc } from './markdown.ts'
 
 /**
@@ -29,6 +30,8 @@ export const SCOPES = [
   'read:board-scope.admin:jira-software',
   'read:project:jira',
   'read:issue-details:jira',
+  // To offer the site's fields to show on a board.
+  'read:field:jira',
   // To put a new ticket in a sprint.
   'read:sprint:jira-software',
   'write:sprint:jira-software',
@@ -295,8 +298,13 @@ export function createJira(account: Account, http: Http) {
   const ISSUE_FIELDS = 'summary,status,assignee,issuetype,priority,parent,epic'
 
   /** A page of a board's issues, and what asks for the next one; nothing after the last. */
-  async function issuesPage(boardId: number, jql: string | undefined, after: PageStart) {
-    const query = { fields: ISSUE_FIELDS, maxResults: 100, jql }
+  async function issuesPage(
+    boardId: number,
+    jql: string | undefined,
+    after: PageStart,
+    extra: string[],
+  ) {
+    const query = { fields: [ISSUE_FIELDS, ...extra].join(','), maxResults: 100, jql }
     if (cloud) {
       const page = await request<{ issues: Issue[]; isLast?: boolean; nextPageToken?: string }>(
         `/rest/software/1.0/board/${boardId}/issue`,
@@ -340,8 +348,16 @@ export function createJira(account: Account, http: Http) {
     },
     configuration: (boardId: number) =>
       request<BoardConfiguration>(`/rest/agile/1.0/board/${boardId}/configuration`),
-    /** A board's issues in its order, and whether there are more than were read. */
-    async boardIssues(boardId: number, jql?: string) {
+    /** The fields the site has, its own among them. */
+    async fields(): Promise<KnownField[]> {
+      const all = await request<{ id: string; name?: string; custom?: boolean }[]>(`${rest}/field`)
+      return all.flatMap(({ id, name, custom }) => (name ? [{ id, name, custom }] : []))
+    },
+    /**
+     * A board's issues in its order, and whether there are more than were read; `extra` names
+     * fields to read besides the usual.
+     */
+    async boardIssues(boardId: number, jql?: string, extra: string[] = []) {
       const issues: Issue[] = []
       let after: PageStart | undefined = {}
       while (after && issues.length < MOST_ISSUES) {
@@ -349,6 +365,7 @@ export function createJira(account: Account, http: Http) {
           boardId,
           jql,
           after,
+          extra.filter((id) => /^[\w-]+$/.test(id)),
         )
         issues.push(...page.issues)
         after = page.next
