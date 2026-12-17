@@ -1,5 +1,13 @@
 # @batonstand/jira
 
+## 1.6.0
+
+### Minor Changes
+
+- [#159](https://github.com/jonathan-fielding/batonstand/pull/159) [`3cbcc81`](https://github.com/jonathan-fielding/batonstand/commit/3cbcc81f65f59b444329b010f3352f4f139187ba) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Show any of your Jira's fields, including custom ones such as Story Points or Team, on a board's cards and in a ticket when it's opened. Name them in each board's "Board settings". A token with scopes now also needs `read:field:jira`.
+
+- [#160](https://github.com/jonathan-fielding/batonstand/pull/160) [`d6ea89a`](https://github.com/jonathan-fielding/batonstand/commit/d6ea89aebd3e19cd11f80e56e511d08b6cbb05cd) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - A new ticket asks for a required person, such as the assignee, instead of failing. The dialog lists people the project can give it to, and a search box finds others as you type. What Jira says of a project's fields and people is kept for 30 minutes. Extensions can make a dialog's select searchable with `search`.
+
 ## 1.5.0
 
 ### Minor Changes
