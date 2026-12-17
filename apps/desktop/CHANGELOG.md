@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.21.1
+
+### Patch Changes
+
+- [#164](https://github.com/jonathan-fielding/batonstand/pull/164) [`6727b9f`](https://github.com/jonathan-fielding/batonstand/commit/6727b9f55a517706e1b640a95651adf852714398) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - An extension's text field can now suggest matches as you type.
+
 ## 0.21.0
 
 ### Minor Changes
