@@ -81,7 +81,7 @@ const message = () => page.getByRole('textbox', { name: 'Message' })
 const dialog = () => page.getByRole('dialog')
 const turnsEnded = () => transcript().getByTestId('turn-meta').count()
 const workspaceRow = () => page.locator('[data-repo="shop"] [data-state="ready"] button[data-row]')
-const changes = () => page.getByRole('tab', { name: /^Changes/ })
+const changes = () => page.getByRole('tab', { name: /^Diff/ })
 
 describe('multi-repository projects, end to end in the packaged app', () => {
   it('makes a project of two repositories', async () => {
@@ -145,7 +145,7 @@ describe('multi-repository projects, end to end in the packaged app', () => {
       .toBe(1)
     expect(await changed.locator('li[title="web/added.txt"]').count()).toBe(1)
     // A file of the second repository opens as a diff.
-    const panel = page.getByRole('region', { name: 'Changes', exact: true })
+    const panel = page.getByRole('region', { name: 'Diff', exact: true })
     await panel.locator('button[data-path="web/added.txt"]').click()
     await page.getByTestId('diff-scroll').getByText('added', { exact: true }).first().waitFor()
     await shot('project-diff')

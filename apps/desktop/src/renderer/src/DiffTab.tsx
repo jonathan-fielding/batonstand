@@ -242,7 +242,7 @@ export function DiffTab({ workspace, path }: { workspace: Workspace; path: strin
 
   return (
     <section
-      aria-label={`Changes to ${path}`}
+      aria-label={`Edits to ${path}`}
       onKeyDown={onKeyDown}
       className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-border"
     >
@@ -313,7 +313,7 @@ export function DiffTab({ workspace, path }: { workspace: Workspace; path: strin
         ) : (
           <>
             <Unplaced threads={threads} actions={actions} />
-            <Note>This file has no changes in this view.</Note>
+            <Note>This file has no edits in this view.</Note>
           </>
         )}
       </div>

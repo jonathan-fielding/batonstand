@@ -694,7 +694,7 @@ function ClaudeCodePage() {
       </Row>
       <Row
         title="Review model"
-        description="The model that reviews a workspace’s changes when you click Review."
+        description="The model that reviews a workspace’s edits when you click Review."
       >
         <ReviewModel />
       </Row>

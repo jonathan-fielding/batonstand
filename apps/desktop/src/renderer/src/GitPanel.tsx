@@ -166,7 +166,7 @@ function turnLabel({ message, files, running }: DiffTurn): string {
   return files === undefined ? short : `${short} · ${files} ${files === 1 ? 'file' : 'files'}`
 }
 
-const PANEL_TITLES = { artifacts: 'Artifacts', files: 'All files', changes: 'Changes' }
+const PANEL_TITLES = { artifacts: 'Artifacts', files: 'All files', changes: 'Diff' }
 const TAB =
   'rounded-md px-2 py-1 whitespace-nowrap text-fg-muted aria-selected:bg-fg/10 aria-selected:text-fg'
 
@@ -315,7 +315,7 @@ export function GitPanel({ workspace }: { workspace: Workspace }) {
             onClick={() => setPanel(id, 'changes')}
             className={TAB}
           >
-            Changes
+            Diff
             {count !== undefined && (
               <span className="ml-1.5 text-fg-muted" data-testid="change-count">
                 {count}
@@ -360,7 +360,7 @@ export function GitPanel({ workspace }: { workspace: Workspace }) {
         <div className="flex flex-wrap items-center gap-2">
           {turns.data && turns.data.length > 0 && (
             <select
-              aria-label="Changes from one turn"
+              aria-label="Edits from one turn"
               value={turn?.turnId ?? ''}
               onChange={(event) =>
                 showTurn(
@@ -381,7 +381,7 @@ export function GitPanel({ workspace }: { workspace: Workspace }) {
           <button
             type="button"
             aria-pressed={!turn && scope === 'uncommitted'}
-            title="Show uncommitted changes only"
+            title="Show uncommitted edits only"
             onClick={() => {
               const only = turn !== undefined || scope === 'all'
               showTurn(id, undefined)
@@ -412,7 +412,7 @@ export function GitPanel({ workspace }: { workspace: Workspace }) {
             {turn
               ? 'This turn has changed no files.'
               : scope === 'all'
-                ? `No changes compared with ${workspace.targetBranch}.`
+                ? `No edits compared with ${workspace.targetBranch}.`
                 : 'Nothing uncommitted.'}
           </p>
         ) : (

@@ -86,8 +86,8 @@ export const COMMAND_SHORTCUTS = {
   'fork-chat': command('Chat', 'Fork chat to a new tab', 'Alt+Cmd+Return'),
   'next-attention': command('Chat', 'Next chat needing attention', 'Alt+Cmd+L'),
 
-  'toggle-diff': command('Code review', 'Open the changes', 'Shift+Cmd+D'),
-  review: command('Code review', 'Review changes', 'Shift+Cmd+R'),
+  'toggle-diff': command('Code review', 'Open the diff', 'Shift+Cmd+D'),
+  review: command('Code review', 'Review the diff', 'Shift+Cmd+R'),
   'next-comment': command('Code review', 'Next comment', 'Alt+Cmd+J'),
   'previous-comment': command('Code review', 'Previous comment', 'Alt+Cmd+K'),
 
@@ -128,8 +128,8 @@ export const FIXED_SHORTCUTS: readonly CommandShortcut[] = [
   command('Chat', 'Newer match, in find', 'Shift+Return'),
   command('Chat', 'Older match again, in find', 'Cmd+G'),
 
-  command('Code review', 'Next file in the changes', 'Down'),
-  command('Code review', 'Previous file in the changes', 'Up'),
+  command('Code review', 'Next file in the diff', 'Down'),
+  command('Code review', 'Previous file in the diff', 'Up'),
   command('Code review', 'Close the diff, from the file list', 'Escape'),
   command('Code review', 'Mark file as viewed', 'Ctrl+V'),
   command('Code review', 'Save a comment', 'Cmd+Return'),

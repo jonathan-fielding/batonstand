@@ -415,7 +415,7 @@ export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: A
       const kept = `${CHECKPOINT_REFS}${saved}-${Date.now()}`
       await git(root, ['update-ref', kept, `${CHECKPOINT_REFS}${saved}`])
       warn(
-        `Uncommitted changes couldn’t be recovered. They’re saved in ${kept}. ` +
+        `Uncommitted edits couldn’t be recovered. They’re saved in ${kept}. ` +
           (error as Error).message,
       )
     }
