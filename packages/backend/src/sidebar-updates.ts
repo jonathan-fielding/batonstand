@@ -13,6 +13,8 @@ export const SIDEBAR_WRITES = new Set([
   'updateRepo',
   'removeRepo',
   'createRepo',
+  'updateChange',
+  'addChangeRefs',
   'createWorkspace',
   'insertWorkspace',
   'updateWorkspace',

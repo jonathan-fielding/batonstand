@@ -13,6 +13,9 @@ import {
 const workspace = (values: Partial<Workspace>): Workspace => ({
   id: 'w',
   repoId: 'r',
+  changeId: 'w',
+  changePosition: 0,
+  dependsOn: null,
   name: 'oak',
   renamed: false,
   branch: 'oak',

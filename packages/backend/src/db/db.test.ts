@@ -43,6 +43,8 @@ describe('migrations', { timeout: 20_000 }, () => {
       'artifact_templates',
       'artifact_versions',
       'artifacts',
+      'change_refs',
+      'changes',
       'mcp_servers',
       'project_repos',
       'pull_requests',
@@ -102,6 +104,54 @@ describe('migrations', { timeout: 20_000 }, () => {
       run_mode: 'concurrent',
       actions: '[]',
     })
+    after.close()
+  })
+
+  it('put every workspace made before changes into a change of its own, losing nothing', () => {
+    // The migrations as they were before changes (0030 on).
+    const folder = join(dir, 'before-changes')
+    cpSync(migrationsFolder, folder, { recursive: true })
+    const journalPath = join(folder, 'meta/_journal.json')
+    const journal = JSON.parse(readFileSync(journalPath, 'utf8'))
+    journal.entries = journal.entries.filter((entry: { idx: number }) => entry.idx < 30)
+    writeFileSync(journalPath, JSON.stringify(journal))
+    const dbPath = join(dir, 'before-changes.db')
+    runMigrations(dbPath, folder)
+    const before = openConnection(dbPath)
+    before.sqlite.exec(`
+      insert into repos (id, name, root_path, created_at, updated_at)
+        values ('r', 'demo', '/demo', 0, 0);
+      insert into workspaces (id, repo_id, name, branch, directory_path, state, created_at, updated_at, archived_at)
+        values ('a', 'r', 'oak', 'feat/oak', '/oak', 'ready', 1, 2, null),
+               ('b', 'r', 'elm', 'elm', '/elm', 'archived', 3, 4, 5);
+      insert into sessions (id, workspace_id, agent_type, created_at, updated_at)
+        values ('s', 'a', 'claude', 0, 0);
+      insert into session_events (session_id, session_index, event_id, event_type, content, received_at)
+        values ('s', 0, 'e', 'userMessage', '{}', 0);
+      insert into viewed_files (workspace_id, path, version) values ('a', 'x.ts', 'v');
+    `)
+    before.close()
+
+    runMigrations(dbPath, migrationsFolder)
+    const after = openConnection(dbPath, { readonly: true })
+    const all = (query: string) => after.sqlite.prepare(query).all()
+    expect(
+      all('select id, title, branch, created_at, archived_at from changes order by id'),
+    ).toEqual([
+      { id: 'a', title: null, branch: 'feat/oak', created_at: 1, archived_at: null },
+      { id: 'b', title: null, branch: 'elm', created_at: 3, archived_at: 5 },
+    ])
+    expect(all('select id, change_id, change_position, state from workspaces order by id')).toEqual(
+      [
+        { id: 'a', change_id: 'a', change_position: 0, state: 'ready' },
+        { id: 'b', change_id: 'b', change_position: 0, state: 'archived' },
+      ],
+    )
+    // Rebuilding the workspaces table deleted nothing that points at it.
+    expect(all('select id from sessions')).toEqual([{ id: 's' }])
+    expect(all('select event_id from session_events')).toEqual([{ event_id: 'e' }])
+    expect(all('select path from viewed_files')).toEqual([{ path: 'x.ts' }])
+    expect(all('pragma foreign_key_check')).toEqual([])
     after.close()
   })
 
@@ -249,6 +299,35 @@ describe('database', () => {
     const [old, future] = db.reads.listSessionEvents(sessionId)
     expect(old?.receivedAt).toBe(past)
     expect(future?.receivedAt).toBeLessThanOrEqual(Date.now())
+  })
+
+  it('puts a new workspace in a change of its own, or after the others in the one it joins', async () => {
+    const repo = await db.write('createRepo', { name: 'web', rootPath: '/tmp/web' })
+    const alone = await db.write('createWorkspace', {
+      repoId: repo.id,
+      name: 'oak',
+      branch: 'feat/oak',
+      directoryPath: '/tmp/web-oak',
+    })
+    expect(alone).toMatchObject({ changeId: alone.id, changePosition: 0 })
+    const joined = await db.write('insertWorkspace', {
+      repoId: repo.id,
+      candidates: ['elm'],
+      branchPrefix: '',
+      parentDir: '/tmp/web',
+      targetBranch: 'main',
+      changeId: alone.id,
+    })
+    expect(joined).toMatchObject({ changeId: alone.id, changePosition: 1 })
+    await expect(
+      db.write('createWorkspace', {
+        repoId: repo.id,
+        name: 'ash',
+        branch: 'ash',
+        directoryPath: '/tmp/web-ash',
+        changeId: 'missing',
+      }),
+    ).rejects.toThrow('No change missing')
   })
 
   it('bumps a setting’s version on every write', async () => {

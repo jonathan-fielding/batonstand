@@ -6,6 +6,8 @@ import {
   artifactTemplates,
   artifactTemplateVersions,
   artifactVersions,
+  changeRefs,
+  changes,
   mcpServers,
   projectRepos,
   pullRequests,
@@ -124,6 +126,40 @@ export function createReads(db: Db) {
         .where(isNotNull(workspaces.archivedAt))
         .orderBy(desc(workspaces.archivedAt))
         .all()
+    },
+
+    /** Changes that aren't archived, oldest first; or archived ones, the latest first. */
+    listChanges({ archived = false } = {}) {
+      return db
+        .select()
+        .from(changes)
+        .where(archived ? isNotNull(changes.archivedAt) : isNull(changes.archivedAt))
+        .orderBy(archived ? desc(changes.archivedAt) : asc(changes.createdAt))
+        .all()
+    },
+
+    getChange(id: string) {
+      return db.select().from(changes).where(eq(changes.id, id)).get()
+    },
+
+    /** Every change's workspaces in order, archived ones included. */
+    changeMembers() {
+      return db
+        .select({
+          id: workspaces.id,
+          changeId: workspaces.changeId,
+          name: workspaces.name,
+          title: workspaces.title,
+          branch: workspaces.branch,
+        })
+        .from(workspaces)
+        .orderBy(asc(workspaces.changePosition), asc(workspaces.createdAt))
+        .all()
+    },
+
+    /** Every change's tickets, oldest first. */
+    listChangeRefs() {
+      return db.select().from(changeRefs).orderBy(asc(changeRefs.createdAt)).all()
     },
 
     /** Sidebar sections in order. */

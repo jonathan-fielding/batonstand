@@ -6,6 +6,8 @@ import {
   artifactTemplates,
   artifactTemplateVersions,
   artifactVersions,
+  changeRefs,
+  changes,
   mcpServers,
   projectRepos,
   pullRequests,
@@ -23,6 +25,25 @@ import {
   workspaceCheckouts,
   workspaces,
 } from './schema.ts'
+
+/**
+ * Where a new workspace goes: into `changeId`, after its other workspaces, or else into a change
+ * of its own that has the workspace's id and starts on its branch.
+ */
+function changeFor(db: Db, workspaceId: string, branch: string, changeId?: string) {
+  if (!changeId) {
+    db.insert(changes).values({ id: workspaceId, branch }).run()
+    return { changeId: workspaceId, changePosition: 0 }
+  }
+  const found = db.select({ id: changes.id }).from(changes).where(eq(changes.id, changeId)).get()
+  if (!found) throw new Error(`No change ${changeId}`)
+  const [last] = db
+    .select({ position: max(workspaces.changePosition) })
+    .from(workspaces)
+    .where(eq(workspaces.changeId, changeId))
+    .all()
+  return { changeId, changePosition: (last?.position ?? -1) + 1 }
+}
 
 /** Ports are set aside ten at a time, from here. */
 export const FIRST_PORT = 55_000
@@ -239,6 +260,37 @@ export const writeOps = {
       .run()
   },
 
+  /** Names a change, says what it is for, or archives or restores it (`archivedAt`). */
+  updateChange(
+    db: Db,
+    {
+      id,
+      ...values
+    }: { id: string } & Partial<
+      Pick<typeof changes.$inferInsert, 'title' | 'goal' | 'branch' | 'manualStatus' | 'archivedAt'>
+    >,
+  ) {
+    return db.update(changes).set(values).where(eq(changes.id, id)).returning().get()
+  },
+
+  /** Adds tickets to a change; one it already has is left as it is. */
+  addChangeRefs(
+    db: Db,
+    {
+      changeId,
+      refs,
+    }: {
+      changeId: string
+      refs: { kind: string; key: string; url: string; title?: string | null }[]
+    },
+  ) {
+    if (refs.length === 0) return
+    db.insert(changeRefs)
+      .values(refs.map((ref) => ({ ...ref, changeId })))
+      .onConflictDoNothing()
+      .run()
+  },
+
   createWorkspace(
     db: Db,
     values: {
@@ -247,11 +299,15 @@ export const writeOps = {
       branch: string
       directoryPath: string
       targetBranch?: string
+      /** The change to join; a change of its own otherwise. */
+      changeId?: string
     },
   ) {
+    const { changeId, ...rest } = values
+    const id = crypto.randomUUID()
     const [row] = db
       .insert(workspaces)
-      .values({ ...values, port: freePort(db) })
+      .values({ ...rest, id, ...changeFor(db, id, rest.branch, changeId), port: freePort(db) })
       .returning()
       .all()
     return row as typeof workspaces.$inferSelect
@@ -270,7 +326,8 @@ export const writeOps = {
       parentDir,
       targetBranch,
       branch,
-      id,
+      id = crypto.randomUUID(),
+      changeId,
       checkouts = [],
     }: {
       repoId: string
@@ -284,6 +341,8 @@ export const writeOps = {
       branch?: string
       /** Chosen by the caller (an agent's CreateWorkspace); generated otherwise. */
       id?: string
+      /** The change to join; a change of its own otherwise. */
+      changeId?: string
     },
   ) {
     const used = new Set(
@@ -296,13 +355,15 @@ export const writeOps = {
     )
     const name = candidates.find((candidate) => !used.has(candidate))
     if (!name) return undefined
+    const branchName = branch ?? `${branchPrefix}${name}`
     const [row] = db
       .insert(workspaces)
       .values({
-        ...(id && { id }),
+        id,
+        ...changeFor(db, id, branchName, changeId),
         repoId,
         name,
-        branch: branch ?? `${branchPrefix}${name}`,
+        branch: branchName,
         directoryPath: `${parentDir}/${name}`,
         targetBranch,
         port: freePort(db),

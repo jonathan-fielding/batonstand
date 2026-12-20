@@ -7,6 +7,9 @@ import { DEFAULT_FILTERS, type HomeFilters, homeRows, isFiltered } from './home-
 const workspace = (name: string, values: Partial<Workspace> = {}): Workspace => ({
   id: name,
   repoId: 'loom',
+  changeId: name,
+  changePosition: 0,
+  dependsOn: null,
   name,
   renamed: false,
   branch: `me/${name}`,
