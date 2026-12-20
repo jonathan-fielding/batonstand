@@ -1,12 +1,26 @@
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { isAbsolute, join, relative, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk'
 import { EDIT_TOOLS } from '@batonstand/protocol'
 
 /** Where Claude Code keeps the plans it writes in plan mode. */
 export function plansDirectory(env: Record<string, string | undefined> = process.env): string {
   return join(env.CLAUDE_CONFIG_DIR || join(env.HOME || homedir(), '.claude'), 'plans')
+}
+
+/**
+ * Whether `path` is in one of the folders Claude Code keeps its memory in, one per project:
+ * `projects/<project>/memory/` under its config folder. Nothing else there is.
+ */
+export function isMemoryFile(
+  path: string,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const projects = join(env.CLAUDE_CONFIG_DIR || join(env.HOME || homedir(), '.claude'), 'projects')
+  if (!isInside(projects, path)) return false
+  const [project, folder, ...rest] = relative(projects, path).split(sep)
+  return Boolean(project) && folder === 'memory' && rest.length > 0
 }
 
 /** Whether `path` is `dir` or inside it. */
