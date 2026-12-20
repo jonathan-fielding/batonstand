@@ -83,7 +83,7 @@ afterAll(async () => {
   rmSync(fixtures, { recursive: true, force: true })
 })
 
-const changes = () => page.getByRole('region', { name: 'Changes', exact: true })
+const changes = () => page.getByRole('region', { name: 'Diff', exact: true })
 const comments = () => page.getByRole('region', { name: 'Review comments' })
 const diff = () => page.getByTestId('file-diff')
 const thread = (label: string) => page.getByRole('article', { name: `Comment on app.ts, ${label}` })

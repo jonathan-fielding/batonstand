@@ -736,7 +736,7 @@ function GitActions({
           <p className="mt-2 text-sm text-fg-muted">
             {open && shown
               ? `Pull request #${shown.number} stays open against ${shown.baseRef ?? currentTarget} on GitHub; change its base there. Changes and "Pull latest" use the new branch straight away.`
-              : 'Changes, “Pull latest” and the next pull request use the new branch straight away.'}
+              : 'The diff, “Pull latest” and the next pull request use the new branch straight away.'}
           </p>
         </ConfirmDialog>
       )}

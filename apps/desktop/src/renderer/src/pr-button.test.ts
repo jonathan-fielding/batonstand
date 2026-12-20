@@ -85,7 +85,7 @@ describe('the git header’s status button, one state each', () => {
     [
       'uncommitted changes',
       { branch: { ...clean, uncommitted: 2 } },
-      ['uncommitted', 'Uncommitted changes', 'commitAndPush'],
+      ['uncommitted', 'Uncommitted edits', 'commitAndPush'],
     ],
     [
       'diverged',

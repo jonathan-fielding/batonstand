@@ -190,7 +190,7 @@ describe('GitHub sign-in, end to end in the packaged app', () => {
     await expect.poll(() => badge.textContent()).toContain('#12Add widgets')
     // Linked: Create PR gives way to the pull request.
     expect(await page.getByRole('button', { name: 'Create PR' }).count()).toBe(0)
-    await expect.poll(() => status.textContent()).toBe('Uncommitted changes')
+    await expect.poll(() => status.textContent()).toBe('Uncommitted edits')
     expect(await button.textContent()).toBe('Commit and push')
     await badge.getByRole('button', { name: '#12 Add widgets' }).click()
     await expect.poll(() => app.opened()).toContain('https://github.com/acme/widgets/pull/12')
@@ -211,7 +211,7 @@ describe('GitHub sign-in, end to end in the packaged app', () => {
         .evaluateAll((items) => items.map((item) => item.getAttribute('data-check-state'))),
     ).toEqual(['failure'])
 
-    // Review threads from GitHub show in the Changes panel, and follow it.
+    // Review threads from GitHub show in the Diff panel, and follow it.
     const thread = {
       path: 'README.md',
       line: 1,

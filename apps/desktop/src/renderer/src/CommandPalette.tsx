@@ -97,8 +97,16 @@ function useWorkspaceItems(
       () => useOverlay.getState().open('search'),
       shortcut('search-files'),
     ),
-    item('changes', 'Show changes', 'diff git', () => showChanges(false), shortcut('toggle-diff')),
-    item('uncommitted', 'Show uncommitted changes', 'diff git status', () => showChanges(true)),
+    item(
+      'changes',
+      'Show diff',
+      'diff git changes',
+      () => showChanges(false),
+      shortcut('toggle-diff'),
+    ),
+    item('uncommitted', 'Show uncommitted edits', 'diff git status changes', () =>
+      showChanges(true),
+    ),
     item('all-files', 'Show all files', 'tree browse folders', () => {
       useShellLayout.getState().setRightPanel({ collapsed: false })
       useDiffSettings.getState().setPanel(id, 'files')
@@ -112,7 +120,7 @@ function useWorkspaceItems(
     ),
     item(
       'review',
-      'Review changes',
+      'Review the diff',
       'ai code review',
       () => dispatchCommand('review'),
       shortcut('review'),

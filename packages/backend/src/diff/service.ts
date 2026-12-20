@@ -237,7 +237,7 @@ export function createDiffService(db: Database): DiffService {
             stop()
             console.error(`[diff] couldn’t watch ${path}:`, error)
             // Not worth retrying: the folder is gone or isn’t a checkout.
-            throw new ProtocolError('not_found', 'The workspace’s changes can’t be watched.')
+            throw new ProtocolError('not_found', 'The workspace’s diff can’t be watched.')
           }),
         )
       }

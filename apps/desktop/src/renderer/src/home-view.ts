@@ -6,7 +6,7 @@ import { DEFAULT_FILTERS, type HomeFilters } from './home-model.ts'
 export const HOME_FIELDS = {
   repository: 'Repository',
   repositoryIcon: 'Repository icon',
-  lineChanges: 'Line changes',
+  lineChanges: 'Lines added and removed',
   lastActive: 'Last active',
 }
 export type HomeField = keyof typeof HOME_FIELDS

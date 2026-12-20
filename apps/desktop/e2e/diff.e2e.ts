@@ -81,7 +81,7 @@ afterAll(async () => {
   rmSync(fixtures, { recursive: true, force: true })
 })
 
-const panel = () => page.getByRole('region', { name: 'Changes', exact: true })
+const panel = () => page.getByRole('region', { name: 'Diff', exact: true })
 const rows = () => panel().getByRole('list', { name: 'Changed files' }).getByRole('listitem')
 const names = () =>
   rows()
@@ -95,7 +95,7 @@ const selected = () => panel().locator('button[aria-current="true"]').getAttribu
 describe('the diff panel, end to end in the packaged app', () => {
   it('starts empty, then lists changes as they happen', async () => {
     await openWorkspace()
-    await panel().getByText('No changes compared with main.').waitFor({ timeout: 20_000 })
+    await panel().getByText('No edits compared with main.').waitFor({ timeout: 20_000 })
 
     put(
       'big.ts',

@@ -37,7 +37,7 @@ function Chip({
         onUndo && (
           <button
             type="button"
-            aria-label={`Undo changes to ${file.path}`}
+            aria-label={`Undo edits to ${file.path}`}
             title="Undo these changes"
             onClick={() => onUndo(file.path)}
             className="-mr-1 rounded p-0.5 text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-fg/10 hover:text-fg focus-visible:opacity-100"
