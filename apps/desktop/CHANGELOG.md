@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.21.2
+
+### Patch Changes
+
+- [#166](https://github.com/jonathan-fielding/batonstand/pull/166) [`734448d`](https://github.com/jonathan-fielding/batonstand/commit/734448d897762cc5c5e39289835de2a1beff32b2) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Claude can now save to its memory from a workspace. Edits outside the workspace are still refused, but Claude Code's own memory files (`~/.claude/projects/<project>/memory/`) are now allowed, as its plan files already were.
+
 ## 0.21.1
 
 ### Patch Changes
