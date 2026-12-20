@@ -982,7 +982,7 @@ export const streams = {
    * A signal whenever workspaces, their chats' status or the sidebar sections change: list
    * them again. Sent once on subscribing too, so a reconnect catches up.
    */
-  'workspaces.changes': defineStream({
+  'sidebar.updated': defineStream({
     input: z.object({}),
     item: z.object({ at: z.number() }),
   }),

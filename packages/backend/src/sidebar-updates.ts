@@ -1,8 +1,8 @@
 /**
- * Tells windows when the sidebar's data changed (the `workspaces.changes` stream). Bursts are
+ * Tells windows when the sidebar's data changed (the `sidebar.updated` stream). Bursts are
  * coalesced: listeners hear at most once per `delayMs`.
  */
-export interface Changes {
+export interface SidebarUpdates {
   notify(): void
   subscribe(listener: () => void): () => void
 }
@@ -48,7 +48,7 @@ export function touchesSidebar(op: string, args?: unknown): boolean {
   return Object.keys(args).some((key) => key !== 'id' && !hidden.has(key))
 }
 
-export function createChanges(delayMs = 50): Changes {
+export function createSidebarUpdates(delayMs = 50): SidebarUpdates {
   const listeners = new Set<() => void>()
   let timer: NodeJS.Timeout | undefined
   return {

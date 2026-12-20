@@ -1,12 +1,12 @@
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createChanges, SIDEBAR_WRITES } from './changes.ts'
 import { type Database, openDatabase } from './db/index.ts'
 import { fixtureDir } from './git/test-repos.ts'
 import { createCommandHandlers, createStreamHandlers } from './handlers.ts'
+import { createSidebarUpdates, SIDEBAR_WRITES } from './sidebar-updates.ts'
 
 const dir = fixtureDir()
-const changes = createChanges(10)
+const sidebarUpdates = createSidebarUpdates(10)
 let db: Database
 let commands: ReturnType<typeof createCommandHandlers>
 let repoId: string
@@ -16,7 +16,7 @@ beforeAll(async () => {
     path: dir.path('test.db'),
     migrationsFolder: join(import.meta.dirname, '../drizzle'),
     workerPath: new URL('./db/worker.ts', import.meta.url),
-    onWrite: (op) => SIDEBAR_WRITES.has(op) && changes.notify(),
+    onWrite: (op) => SIDEBAR_WRITES.has(op) && sidebarUpdates.notify(),
   })
   const secrets = {
     get: async () => undefined,
@@ -24,7 +24,7 @@ beforeAll(async () => {
     delete: async () => {},
     status: async () => 'unset' as const,
   }
-  commands = createCommandHandlers({ db, secrets, changes })
+  commands = createCommandHandlers({ db, secrets, sidebarUpdates })
   repoId = (await db.write('createRepo', { name: 'demo', rootPath: dir.path('demo') })).id
 })
 afterAll(async () => {
@@ -166,8 +166,8 @@ describe('sidebar data', () => {
     ).rejects.toThrow('no longer exists')
   })
 
-  it('signals changes on the workspaces.changes stream after writes', async () => {
-    const stream = createStreamHandlers({ db, changes })['workspaces.changes']
+  it('signals changes on the sidebar.updated stream after writes', async () => {
+    const stream = createStreamHandlers({ db, sidebarUpdates })['sidebar.updated']
     const items: number[] = []
     const controller = new AbortController()
     const done = stream({}, { next: (item) => items.push(item.at) > 0, signal: controller.signal })
@@ -179,7 +179,7 @@ describe('sidebar data', () => {
   })
 
   it('coalesces a burst of changes into one signal', async () => {
-    const burst = createChanges(10)
+    const burst = createSidebarUpdates(10)
     let heard = 0
     burst.subscribe(() => heard++)
     burst.notify()

@@ -1,7 +1,7 @@
 import { KEEP_AWAKE_SETTING } from '@batonstand/protocol'
-import type { Changes } from './changes.ts'
 import type { Database } from './db/index.ts'
 import type { HostClient } from './host-client.ts'
+import type { SidebarUpdates } from './sidebar-updates.ts'
 
 /**
  * Tells main to keep the Mac awake while the setting is on and a chat is running. One waiting
@@ -10,11 +10,11 @@ import type { HostClient } from './host-client.ts'
 export function createKeepAwake({
   db,
   host,
-  changes,
+  sidebarUpdates,
 }: {
   db: Database
   host: Pick<HostClient, 'call'>
-  changes: Changes
+  sidebarUpdates: SidebarUpdates
 }) {
   let awake = false
   const update = () => {
@@ -27,7 +27,7 @@ export function createKeepAwake({
       .call('power.keepAwake', { on })
       .catch((error) => console.error('[power] couldn’t tell main:', error))
   }
-  const stop = changes.subscribe(update)
+  const stop = sidebarUpdates.subscribe(update)
   update()
   return { stop }
 }

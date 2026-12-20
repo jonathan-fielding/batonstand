@@ -8,13 +8,13 @@ import {
 } from '@batonstand/protocol'
 import { z } from 'zod'
 import type { AttentionEvent } from '../attention.ts'
-import type { Changes } from '../changes.ts'
 import type { Database } from '../db/index.ts'
 import type { DiffService } from '../diff/service.ts'
 import { git } from '../git/git.ts'
 import { findRemote } from '../git/repository.ts'
 import { reviewDocument } from '../reviews/attachment.ts'
 import type { ReviewService } from '../reviews/service.ts'
+import type { SidebarUpdates } from '../sidebar-updates.ts'
 import type { TerminalSource } from '../terminals/service.ts'
 import { checkoutsOf, inWorkspace, requireCheckout } from '../workspaces/checkouts.ts'
 
@@ -39,7 +39,7 @@ export interface SessionToolContext {
   }
   spotlight?: { output(workspaceId: string, maxLines?: number): string }
   notify?: (event: AttentionEvent) => void
-  changes?: Changes
+  sidebarUpdates?: SidebarUpdates
 }
 
 /** Which chat and workspace a call comes from. */
@@ -61,7 +61,7 @@ export function createSessionTools({
   terminals,
   spotlight,
   notify,
-  changes,
+  sidebarUpdates,
 }: SessionToolContext): SessionToolHandlers {
   function workspaceOf(workspaceId: string) {
     const workspace = db.reads.getWorkspace(workspaceId)
@@ -175,7 +175,7 @@ export function createSessionTools({
           results.push(`${path}:${comment.lineNumber}: ${(error as Error).message}`)
         }
       }
-      changes?.notify()
+      sidebarUpdates?.notify()
       const summary = `Posted ${posted} of ${comments.length} ${comments.length === 1 ? 'comment' : 'comments'}.`
       return results.length ? `${summary}\n${results.join('\n')}` : summary
     },
@@ -236,7 +236,7 @@ export function createSessionTools({
       if (checkout.folder === checkouts[0]?.folder) {
         await db.write('updateWorkspace', { id: workspaceId, targetBranch: branch })
       }
-      changes?.notify()
+      sidebarUpdates?.notify()
       return `The workspace now targets ${branch}.`
     },
   }
