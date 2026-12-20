@@ -32,6 +32,7 @@ import {
 } from '@batonstand/protocol'
 import type { ArtifactService } from './artifacts/service.ts'
 import { createAttachmentService } from './attachments/service.ts'
+import { changeMapper } from './changes/mapper.ts'
 import type { Database } from './db/index.ts'
 import { settingWrite } from './db/writes.ts'
 import { createDiffService } from './diff/service.ts'
@@ -316,6 +317,9 @@ function workspaceMapper(db: Database) {
     return {
       id: row.id,
       repoId: row.repoId,
+      changeId: row.changeId,
+      changePosition: row.changePosition,
+      dependsOn: row.dependsOn,
       name: shownName(row),
       renamed: row.title !== null,
       branch: row.branch,
@@ -883,6 +887,14 @@ export function createCommandHandlers({
       // Terminals of actions that are gone go with them.
       await terminals?.prune(repo.id)
       return { repo: repoMapper(db)(repo) }
+    },
+    'changes.list': ({ archived }) => ({
+      changes: db.reads.listChanges({ archived }).map(changeMapper(db)),
+    }),
+    'changes.get': async ({ id }) => {
+      const row = db.reads.getChange(id)
+      if (!row) throw new ProtocolError('not_found', 'That change no longer exists.')
+      return { change: changeMapper(db)(row) }
     },
     'workspaces.list': ({ archived }) => ({
       workspaces: (archived ? db.reads.listArchivedWorkspaces() : db.reads.listWorkspaces()).map(

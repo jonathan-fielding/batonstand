@@ -121,6 +121,8 @@ export {
 } from './control-tools.ts'
 export {
   ArchiveCheck,
+  Change,
+  ChangeRef,
   type CommandDefinition,
   type CommandInput,
   type CommandName,

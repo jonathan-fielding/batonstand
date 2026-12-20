@@ -165,6 +165,12 @@ export type WorkspaceActivity = z.infer<typeof WorkspaceActivity>
 export const Workspace = z.object({
   id: z.string(),
   repoId: z.string(),
+  /** The change it is part of: its own, unless other workspaces share it. */
+  changeId: z.string(),
+  /** Its place among its change's workspaces; lower comes first. */
+  changePosition: z.number(),
+  /** The workspace in its change better released before this one, if any. */
+  dependsOn: z.string().nullable(),
   name: z.string(),
   /** The user gave it that name. */
   renamed: z.boolean(),
@@ -203,6 +209,37 @@ export const Workspace = z.object({
   status: WorkspaceStatus,
 })
 export type Workspace = z.infer<typeof Workspace>
+
+/** A ticket or issue a change is for, from Jira, GitHub or another plugin. */
+export const ChangeRef = z.object({
+  /** Who it is from, such as `jira` or `github`. */
+  kind: z.string(),
+  /** Its key, such as `PAY-142` or `org/web#101`. */
+  key: z.string(),
+  url: z.string(),
+  title: z.string().nullable(),
+})
+export type ChangeRef = z.infer<typeof ChangeRef>
+
+/** One goal carried out in one or more workspaces, each in its own repository. */
+export const Change = z.object({
+  id: z.string(),
+  /** What it's called: the user's name for it, or else its first workspace's. */
+  title: z.string(),
+  /** The user gave it that name. */
+  named: z.boolean(),
+  /** What it is for, as the user put it when starting it. */
+  goal: z.string().nullable(),
+  /** The branch name each new workspace starts on. */
+  branch: z.string().nullable(),
+  /** Its workspaces in order, archived ones included. */
+  workspaceIds: z.array(z.string()),
+  refs: z.array(ChangeRef),
+  createdAt: z.number(),
+  /** When it was archived; null while it isn't. */
+  archivedAt: z.number().nullable(),
+})
+export type Change = z.infer<typeof Change>
 
 /** What archiving a workspace would stop, or can't keep. */
 export const ArchiveCheck = z.object({
@@ -378,6 +415,15 @@ export const commands = {
     output: z.object({ text: z.string() }),
   }),
   /** Workspaces oldest first; or, with `archived`, the archived ones, newest first. */
+  /** Changes, oldest first; archived ones instead, latest first, with `archived`. */
+  'changes.list': defineCommand({
+    input: z.object({ archived: z.boolean().optional() }),
+    output: z.object({ changes: z.array(Change) }),
+  }),
+  'changes.get': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({ change: Change }),
+  }),
   'workspaces.list': defineCommand({
     input: z.object({ archived: z.boolean().optional() }),
     output: z.object({ workspaces: z.array(Workspace) }),

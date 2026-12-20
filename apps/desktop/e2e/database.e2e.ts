@@ -32,6 +32,8 @@ describe('database, end to end in the packaged app', () => {
       'artifact_templates',
       'artifact_versions',
       'artifacts',
+      'change_refs',
+      'changes',
       'mcp_servers',
       'project_repos',
       'pull_requests',

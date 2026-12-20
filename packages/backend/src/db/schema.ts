@@ -183,6 +183,43 @@ export const sidebarSections = sqliteTable('sidebar_sections', {
   updatedAt: updatedAt(),
 })
 
+/**
+ * One goal carried out in one or more workspaces, each in its own repository. Every workspace
+ * belongs to one; a workspace made on its own is the only one in its change.
+ */
+export const changes = sqliteTable('changes', {
+  id: id(),
+  /** What the user called it; null follows its first workspace's name. */
+  title: text('title'),
+  /** What it is for, as the user put it when starting it. */
+  goal: text('goal'),
+  /** The branch name each new workspace starts on; each may rename its own branch after. */
+  branch: text('branch'),
+  /** Where the user says it stands; null follows its workspaces. */
+  manualStatus: text('manual_status', { enum: WORKSPACE_STATUSES }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+  archivedAt: integer('archived_at'),
+})
+
+/** A ticket or issue a change is for, from Jira, GitHub or another plugin. */
+export const changeRefs = sqliteTable(
+  'change_refs',
+  {
+    changeId: text('change_id')
+      .notNull()
+      .references(() => changes.id, { onDelete: 'cascade' }),
+    /** Who it is from, such as `jira` or `github`. */
+    kind: text('kind').notNull(),
+    /** The ticket's key, such as `PAY-142` or `org/web#101`. */
+    key: text('key').notNull(),
+    url: text('url').notNull(),
+    title: text('title'),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.changeId, t.kind, t.key] })],
+)
+
 export const WORKSPACE_STATES = [
   'initializing',
   'setting_up',
@@ -208,6 +245,14 @@ export const workspaces = sqliteTable(
     repoId: text('repo_id')
       .notNull()
       .references(() => repos.id, { onDelete: 'cascade' }),
+    /** The change it is part of. */
+    changeId: text('change_id')
+      .notNull()
+      .references(() => changes.id),
+    /** Its place among its change's workspaces; lower comes first. */
+    changePosition: real('change_position').notNull().default(0),
+    /** The workspace in its change that is better released before this one, if any. */
+    dependsOn: text('depends_on'),
     /** Names its folder; `title`, or else the branch, is what it's called (`shownName`). */
     name: text('name').notNull(),
     /** The name the user gave it; null follows `name` and the branch. */
@@ -248,6 +293,7 @@ export const workspaces = sqliteTable(
   (t) => [
     index('workspaces_repo_id_idx').on(t.repoId),
     index('workspaces_section_id_idx').on(t.sectionId),
+    index('workspaces_change_id_idx').on(t.changeId),
     check(
       'workspaces_state_check',
       sql`${t.state} in ('initializing', 'setting_up', 'ready', 'failed', 'archived')`,
