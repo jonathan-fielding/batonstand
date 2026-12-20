@@ -1,7 +1,7 @@
 import type { HookInput } from '@anthropic-ai/claude-agent-sdk'
 import { describe, expect, it } from 'vitest'
 import { editSandbox } from './claude-runner.ts'
-import { isReadOnlyCommand, planModeGate, plansDirectory } from './plan-mode.ts'
+import { isMemoryFile, isReadOnlyCommand, planModeGate, plansDirectory } from './plan-mode.ts'
 
 const env = { HOME: '/home/me' }
 
@@ -30,6 +30,17 @@ describe('plan mode', () => {
   it('finds Claude Code’s plan folder', () => {
     expect(plansDirectory(env)).toBe('/home/me/.claude/plans')
     expect(plansDirectory({ CLAUDE_CONFIG_DIR: '/cfg' })).toBe('/cfg/plans')
+  })
+
+  it('knows Claude Code’s memory files, under any config folder', () => {
+    expect(isMemoryFile('/home/me/.claude/projects/-repo/memory/MEMORY.md', env)).toBe(true)
+    expect(isMemoryFile('/cfg/projects/-repo/memory/a.md', { CLAUDE_CONFIG_DIR: '/cfg' })).toBe(
+      true,
+    )
+    expect(isMemoryFile('/home/me/.claude/projects/-repo/memory', env)).toBe(false)
+    expect(isMemoryFile('/home/me/.claude/projects/memory/a.md', env)).toBe(false)
+    expect(isMemoryFile('/home/me/.claude/plans/a.md', env)).toBe(false)
+    expect(isMemoryFile('/elsewhere/projects/-repo/memory/a.md', env)).toBe(false)
   })
 
   it('knows a command that only reads', () => {

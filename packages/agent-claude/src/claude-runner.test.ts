@@ -448,6 +448,31 @@ describe('editSandbox', () => {
     expect(await check('MultiEdit', { file_path: '/workspace-other/x' })).toMatchObject(denied)
   })
 
+  it('lets Claude Code’s memory files through, and nothing else in its config folder', async () => {
+    const env = { HOME: '/home/me' }
+    const memory = editSandbox(['/workspace'], env)
+    const run = (file_path: string) =>
+      memory(
+        {
+          hook_event_name: 'PreToolUse',
+          tool_name: 'Write',
+          tool_input: { file_path },
+          tool_use_id: 't',
+          cwd: '/workspace',
+          session_id: 's',
+          transcript_path: '',
+        } as unknown as HookInput,
+        't',
+        { signal: new AbortController().signal },
+      )
+    expect(await run('/home/me/.claude/projects/-repo/memory/MEMORY.md')).toEqual({})
+    expect(await run('/home/me/.claude/projects/-repo/memory/notes/a.md')).toEqual({})
+    expect(await run('/home/me/.claude/settings.json')).toMatchObject(denied)
+    expect(await run('/home/me/.claude/projects/-repo/session.jsonl')).toMatchObject(denied)
+    expect(await run('/home/me/.claude/projects/-repo/memory')).toMatchObject(denied)
+    expect(await run('/home/me/.claude/projects/-repo/memory/../../x/memory')).toMatchObject(denied)
+  })
+
   it('leaves other tools alone', async () => {
     expect(await check('Read', { file_path: '/etc/hosts' })).toEqual({})
     expect(await check('Bash', { command: 'ls /' })).toEqual({})

@@ -29,7 +29,7 @@ import {
 } from '@batonstand/protocol'
 import { AsyncQueue } from './async-queue.ts'
 import { checkpointGate } from './checkpoint-gate.ts'
-import { isInside, planModeGate, plansDirectory, WEB_NOTE } from './plan-mode.ts'
+import { isInside, isMemoryFile, planModeGate, plansDirectory, WEB_NOTE } from './plan-mode.ts'
 
 export interface ClaudeRunnerOptions {
   /** The workspace folder. */
@@ -164,19 +164,26 @@ export function permissionResult(
   }
 }
 
-/** Whether `path` is `dir` or inside it. */
+/** Whether an edit to `path` is allowed: inside one of `roots`, or a memory file. */
+const canEdit = (roots: string[], path: string, env: Record<string, string | undefined>) =>
+  roots.some((root) => isInside(root, path)) || isMemoryFile(path, env)
+
 /**
  * Refuses edits outside the workspace and its additional folders, whatever the permission
- * mode: the agent works in its own worktree, not in the repository's root checkout.
+ * mode: the agent works in its own worktree, not in the repository's root checkout. Claude
+ * Code's own memory files are let through, so it can remember things as it does elsewhere.
  */
-export function editSandbox(roots: string[]): HookCallback {
+export function editSandbox(
+  roots: string[],
+  env: Record<string, string | undefined> = process.env,
+): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== 'PreToolUse' || !EDIT_TOOLS.includes(input.tool_name)) return {}
     const toolInput = (input.tool_input ?? {}) as { file_path?: unknown; notebook_path?: unknown }
     const target = toolInput.file_path ?? toolInput.notebook_path
     if (typeof target !== 'string') return {}
     const path = resolve(input.cwd, target)
-    if (roots.some((root) => isInside(root, path))) return {}
+    if (canEdit(roots, path, env)) return {}
     return {
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
@@ -378,7 +385,10 @@ export class ClaudeRunner implements AgentRunner {
             hooks: [checkpointGate(() => this.pending[0]?.writesAllowed)],
             timeout: CHECKPOINT_HOOK_TIMEOUT,
           },
-          { matcher: EDIT_TOOLS.join('|'), hooks: [editSandbox(this.editRoots())] },
+          {
+            matcher: EDIT_TOOLS.join('|'),
+            hooks: [editSandbox(this.editRoots(), this.options.env)],
+          },
           ...(this.options.alwaysAsk?.length || this.options.askBefore
             ? [{ hooks: [this.askFirst], timeout: APPROVAL_HOOK_TIMEOUT }]
             : []),
@@ -520,7 +530,7 @@ export class ClaudeRunner implements AgentRunner {
       const roots = this.editRoots()
       const target = (input.file_path ?? input.notebook_path) as unknown
       const path = typeof target === 'string' ? resolve(this.options.cwd, target) : undefined
-      if (path && !roots.some((root) => isInside(root, path))) {
+      if (path && !canEdit(roots, path, this.options.env ?? process.env)) {
         return {
           behavior: 'deny',
           message: `Edits are limited to this workspace (${roots[0]}); ${path} is outside it.`,
