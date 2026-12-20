@@ -28,6 +28,30 @@ changes.
   each of several repositories and one agent. A change has one workspace, one agent and one chat in
   each repository. Projects are retired in favour of changes (P9.12).
 
+### Words on screen
+
+"Change" means only this. Where the screen says "changes" today for edits to files, it says
+**diff** for the panel and its commands, and **edits** in sentences. "Changes requested" stays, as
+it is GitHub's name for a review state. A first guess, easy to revisit:
+
+| Today                                                     | Becomes                                                  |
+| --------------------------------------------------------- | -------------------------------------------------------- |
+| The panel tab **Changes** (with its count), menu item **Changes** | **Diff**                                         |
+| Open the changes, Show changes, Show uncommitted changes  | Open the diff, Show diff, Show uncommitted edits         |
+| Review changes (menu, palette, shortcut)                  | Review the diff                                           |
+| Next / Previous file in the changes                       | Next / Previous file in the diff                          |
+| No changes compared with main; This file has no changes in this view | No edits compared with main; This file has no edits in this view |
+| Uncommitted changes (the pull request button)             | Uncommitted edits                                         |
+| Changes from one turn; Changes to `path`                  | Edits from one turn; Edits to `path`                      |
+| Undo changes to this file? / Undo changes                 | Undo edits to this file? / Undo edits                     |
+| Changes made since… / changes other chats made since      | Edits made since… / edits other chats made since          |
+| The model that reviews a workspace's changes              | The model that reviews a workspace's edits                |
+| Changes, "Pull latest" and the next pull request use the new branch | The diff, "Pull latest" and the next pull request use the new branch |
+| Line changes (sidebar field)                              | Lines added and removed                                   |
+
+Words for the user's own settings ("Changes apply to chats started afterwards") and verbs ("change
+it") stay. The renames land in P9.0, with the e2e and tests that look for the old text.
+
 ### Data (SQLite, Drizzle, one migration)
 
 | Table / column                      | Notes                                                                                                         |
@@ -61,7 +85,7 @@ split between people.
 
 | Id    | Task                                                                                                                                                                                               | Check                                                                                                  | State |
 | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ----- |
-| P9.0  | Settle the open decisions in section 6 and write down the wording and flows from the prototype, including the on-screen words that already say "changes" for edits ("No changes compared with main") so a change and a diff never share a word | The decisions are answered and the wording is agreed; later tasks follow it | To do |
+| P9.0  | Write down the wording and flows from the prototype, and rename what the screen calls "changes" for edits as in "Words on screen" (strings, menu, palette, shortcuts list, tests and e2e that look for them) | The decisions are answered and the wording is agreed; later tasks follow it | To do |
 | P9.1  | Data model and migration: rename the existing sidebar update stream (`Changes` in `changes.ts`, `workspaces.changes`) to `SidebarUpdates` / `sidebar.updated` so `change` means only the new thing; `changes`, `change_refs`, `change_messages`, the workspace columns, the backfill; zod schemas and commands for list, get, create, update, archive, restore, add, remove | Migrating a database with N workspaces gives N changes of one; every old flow still passes             | To do |
 | P9.2  | Changes service: create a change across several repositories (one worktree each, on the shared branch, from each repository's default or chosen base), add a workspace, remove one, rename, archive and restore; a `changes` stream like `workspaces.changes` | Two fixture repositories give two worktrees on one branch; one repository failing reports it, leaves the others, and leaves nothing half-made | To do |
 | P9.3  | Every workspace gets a change: `workspaces.create` makes a change of one, or joins `changeId`; create-from (PR, branch, issue) too; removing a repository or archiving a workspace updates its change | A workspace made as today appears in a change of one; the packaged e2e for new workspaces is unchanged | To do |
@@ -235,8 +259,8 @@ against the real screens in P9.31:
       suit its repository (P9.36).
 - [x] **Code names.** Decided: `change` is the new thing; the existing sidebar update stream is
       renamed (P9.1).
-- [ ] **On-screen words.** Use "workspace" (never "worktree") and "change"; find another word where
-      the screen says "changes" for edits to files (P9.0).
+- [x] **On-screen words.** Decided (a first guess, open to change): "workspace" never "worktree";
+      "change" only for this; "diff" and "edits" for edits to files (section 1, P9.0).
 - [ ] **Hand checks (after each block):** make a change across two real repositories; send one
       message to both agents; open and merge the pull requests in order against real GitHub; assign a
       ticket from real Jira; upgrade a copy of a real database.
