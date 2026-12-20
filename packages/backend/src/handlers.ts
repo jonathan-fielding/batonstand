@@ -32,7 +32,6 @@ import {
 } from '@batonstand/protocol'
 import type { ArtifactService } from './artifacts/service.ts'
 import { createAttachmentService } from './attachments/service.ts'
-import type { Changes } from './changes.ts'
 import type { Database } from './db/index.ts'
 import { settingWrite } from './db/writes.ts'
 import { createDiffService } from './diff/service.ts'
@@ -91,6 +90,7 @@ import { createSessionLog } from './sessions/log.ts'
 import { locateClaude } from './sessions/runners.ts'
 import type { SessionService } from './sessions/service.ts'
 import { chatTranscript, HANDOFF_PROMPT, lastReply } from './sessions/transcript.ts'
+import type { SidebarUpdates } from './sidebar-updates.ts'
 import type { SpotlightService } from './spotlight/service.ts'
 import { claudeSignedIn, repoHealth, suggestFolders } from './system-check.ts'
 import type { TerminalService } from './terminals/service.ts'
@@ -113,8 +113,8 @@ export interface HandlerContext {
   paths?: WorkspacePaths
   /** Chat sessions; without it, session commands fail (some tests). */
   sessions?: SessionService
-  /** Sidebar change notifications; without it, `workspaces.changes` only sends its first item. */
-  changes?: Changes
+  /** Sidebar change notifications; without it, `sidebar.updated` only sends its first item. */
+  sidebarUpdates?: SidebarUpdates
   /** Terminals; without it, terminal commands fail (some tests). */
   terminals?: TerminalService
   /** What to type in a terminal to sign in to Claude Code. */
@@ -361,7 +361,7 @@ export function createCommandHandlers({
   secrets,
   paths,
   sessions,
-  changes,
+  sidebarUpdates,
   terminals,
   signInCommand,
   spotlight,
@@ -569,7 +569,7 @@ export function createCommandHandlers({
       }
       const result = await db.write('setSetting', { key, value })
       // Takes effect on a turn already running.
-      if (key === KEEP_AWAKE_SETTING) changes?.notify()
+      if (key === KEEP_AWAKE_SETTING) sidebarUpdates?.notify()
       // Runners pick up the new permission mode before their next turn.
       if (key === CLAUDE_TOOL_APPROVALS_SETTING) sessions?.refreshRunners()
       // Not waited for: one that's slow to stop doesn't hold up the switch.
@@ -803,7 +803,7 @@ export function createCommandHandlers({
       if (checkout.folder === checkouts[0]?.folder) {
         await db.write('updateWorkspace', { id: workspace.id, targetBranch: branch })
       }
-      changes?.notify()
+      sidebarUpdates?.notify()
       return {}
     },
     'pullRequests.refresh': async ({ workspaceId }) => {
@@ -1604,7 +1604,7 @@ function untilAborted(signal: AbortSignal, onStop: () => void): Promise<void> {
 export function createStreamHandlers({
   db,
   sessions,
-  changes,
+  sidebarUpdates,
   terminals,
   spotlight,
   mcp,
@@ -1618,7 +1618,7 @@ export function createStreamHandlers({
   HandlerContext,
   | 'db'
   | 'sessions'
-  | 'changes'
+  | 'sidebarUpdates'
   | 'terminals'
   | 'spotlight'
   | 'mcp'
@@ -1719,10 +1719,10 @@ export function createStreamHandlers({
         unfocus?.()
       })
     },
-    'workspaces.changes': async (_input, sink) => {
+    'sidebar.updated': async (_input, sink) => {
       // One straight away, so a window that (re)subscribes loads the current state.
       if (!sink.next({ at: Date.now() })) return
-      const stop = changes?.subscribe(() => {
+      const stop = sidebarUpdates?.subscribe(() => {
         sink.next({ at: Date.now() })
       })
       await untilAborted(sink.signal, () => stop?.())

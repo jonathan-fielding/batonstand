@@ -5,9 +5,9 @@ import {
   type SessionStatus,
   SOUND_SETTING,
 } from '@batonstand/protocol'
-import type { Changes } from './changes.ts'
 import type { Database } from './db/index.ts'
 import type { HostClient } from './host-client.ts'
+import type { SidebarUpdates } from './sidebar-updates.ts'
 import { shownName } from './workspaces/names.ts'
 import { activityOf, isUnread } from './workspaces/status.ts'
 
@@ -47,11 +47,11 @@ export function countNeedingAttention(db: Database): number {
 export function createAttention({
   db,
   host,
-  changes,
+  sidebarUpdates,
 }: {
   db: Database
   host: Pick<HostClient, 'call'>
-  changes: Changes
+  sidebarUpdates: SidebarUpdates
 }) {
   const failed = (error: unknown) => console.error('[attention] couldn’t tell main:', error)
   let count: number | undefined
@@ -61,7 +61,7 @@ export function createAttention({
     count = next
     void host.call('attention.badge', { count }).catch(failed)
   }
-  const stop = changes.subscribe(badge)
+  const stop = sidebarUpdates.subscribe(badge)
   badge()
 
   return {

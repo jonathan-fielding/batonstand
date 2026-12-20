@@ -17,7 +17,6 @@ import {
 import { createArtifactService } from './artifacts/service.ts'
 import { createArtifactTools } from './artifacts/tools.ts'
 import { createAttention } from './attention.ts'
-import { createChanges, touchesSidebar } from './changes.ts'
 import { pruneCheckpoints } from './checkpoints/prune.ts'
 import { turnCheckpointer } from './checkpoints/turns.ts'
 import { openDatabase } from './db/index.ts'
@@ -50,6 +49,7 @@ import {
 import { createSessionService } from './sessions/service.ts'
 import { createSessionTools, type SessionToolHandlers } from './sessions/session-tools.ts'
 import { logUnhandledRejections, shutDown } from './shutdown.ts'
+import { createSidebarUpdates, touchesSidebar } from './sidebar-updates.ts'
 import { createSpotlightService } from './spotlight/service.ts'
 import { createTerminalService } from './terminals/service.ts'
 import { type MessagePortLike, transportFromPort } from './transport.ts'
@@ -133,13 +133,13 @@ const port = new Promise<MessagePortLike>((resolve, reject) => {
 
 // Migrations run here; a failure crashes the backend and main's restart policy takes over.
 // The sidebar hears about every write that changes what it shows.
-const changes = createChanges()
+const sidebarUpdates = createSidebarUpdates()
 const db = await openDatabase({
   path: join(dataDir, 'batonstand.db'),
   migrationsFolder: join(import.meta.dirname, 'drizzle'),
   workerPath: join(import.meta.dirname, 'db-worker.js'),
   onWrite: (op, args) => {
-    if (touchesSidebar(op, args)) changes.notify()
+    if (touchesSidebar(op, args)) sidebarUpdates.notify()
   },
   onWriterExit: (error) => {
     console.error('[backend] database writer stopped:', error)
@@ -255,7 +255,7 @@ const sessionTools: SessionToolHandlers = createSessionTools({
   terminals,
   spotlight,
   notify: (event) => attention?.notify(event),
-  changes,
+  sidebarUpdates,
 })
 const paths = {
   workspacesDir,
@@ -284,7 +284,7 @@ const backend = startBackend(transportFromPort(connected), {
   agentLog,
   paths,
   sessions,
-  changes,
+  sidebarUpdates,
   terminals,
   signInCommand: claudeSignInCommand(agentOptions),
   spotlight,
@@ -336,8 +336,8 @@ controlTools = createControlTools({
 connected.start()
 // Copilot's models are asked for now, so the pickers have them when first opened.
 sessions.warmCopilotModels()
-attention = createAttention({ db, host: backend.host, changes })
-createKeepAwake({ db, host: backend.host, changes })
+attention = createAttention({ db, host: backend.host, sidebarUpdates })
+createKeepAwake({ db, host: backend.host, sidebarUpdates })
 console.log('[backend] ready')
 // Archives the app was closed in the middle of, then any Spotlight it was closed during.
 void archiver

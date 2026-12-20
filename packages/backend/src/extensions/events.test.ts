@@ -24,7 +24,7 @@ function watched() {
         listPullRequests: () => state.pulls,
       },
     } as unknown as Database,
-    changes: {
+    sidebarUpdates: {
       subscribe: (listener) => {
         changed = listener
         return () => {

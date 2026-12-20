@@ -18,7 +18,7 @@ const sectionsKey = ['sections'] as const
 const groupsKey = ['groups'] as const
 
 /**
- * Keeps the sidebar live: every `workspaces.changes` signal refetches workspaces, repositories,
+ * Keeps the sidebar live: every `sidebar.updated` signal refetches workspaces, repositories,
  * sections, session lists and review comments. After the stream drops (a backend restart) it waits for the
  * backend and subscribes again; the first item then refreshes everything.
  */
@@ -53,7 +53,7 @@ export function useSidebarChanges() {
       if (stopped) return
       if ((await window.api.backend.getStatus()).state !== 'running') return reconnect()
       unsubscribe = window.api.subscribe(
-        'workspaces.changes',
+        'sidebar.updated',
         {},
         {
           onItem: () => {

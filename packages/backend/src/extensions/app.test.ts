@@ -16,7 +16,6 @@ import {
   toolPermission,
 } from '@batonstand/protocol'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { createChanges, SIDEBAR_WRITES } from '../changes.ts'
 import { type Database, openDatabase } from '../db/index.ts'
 import { inspectRepository } from '../git/repository.ts'
 import { fixtureDir, initRepo, runGit } from '../git/test-repos.ts'
@@ -24,6 +23,7 @@ import { createCommandHandlers } from '../handlers.ts'
 import type { Secrets } from '../secrets.ts'
 import { createSessionLog, type SessionLog } from '../sessions/log.ts'
 import { createSessionService, type SessionService } from '../sessions/service.ts'
+import { createSidebarUpdates, SIDEBAR_WRITES } from '../sidebar-updates.ts'
 import type { MessagePortLike } from '../transport.ts'
 import { createExtensionApp, type ExtensionApp } from './app.ts'
 import { offIn, offInWorkspace } from './enabled.ts'
@@ -199,7 +199,7 @@ export function activate(ctx) {
 `
 
 const dir = fixtureDir()
-const changes = createChanges(5)
+const sidebarUpdates = createSidebarUpdates(5)
 let db: Database
 let log: SessionLog
 let sessions: SessionService
@@ -275,7 +275,7 @@ beforeAll(async () => {
     path: dir.path('test.db'),
     migrationsFolder: join(import.meta.dirname, '../../drizzle'),
     workerPath: new URL('../db/worker.ts', import.meta.url),
-    onWrite: (op) => SIDEBAR_WRITES.has(op) && changes.notify(),
+    onWrite: (op) => SIDEBAR_WRITES.has(op) && sidebarUpdates.notify(),
   })
   const paths = {
     workspacesDir: dir.path('workspaces'),
@@ -301,7 +301,7 @@ beforeAll(async () => {
     delete: async () => {},
     status: async () => 'unset',
   }
-  commands = createCommandHandlers({ db, secrets, paths, sessions, changes, shellEnv })
+  commands = createCommandHandlers({ db, secrets, paths, sessions, sidebarUpdates, shellEnv })
   let app: ExtensionApp | undefined
 
   const folder = dir.path('package')
@@ -378,7 +378,7 @@ beforeAll(async () => {
   app = createExtensionApp({ db, commands, sessions, paths, shellEnv })
   events = createAppEvents({
     db,
-    changes,
+    sidebarUpdates,
     workspaces: async () => (await commands['workspaces.list']({})).workspaces,
     wanted: () => manager.wantsEvents(),
     emit: (name, event) => manager.deliver(name, event),

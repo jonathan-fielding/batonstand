@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { touchesSidebar } from './changes.ts'
+import { touchesSidebar } from './sidebar-updates.ts'
 
 describe('touchesSidebar', () => {
   it('ignores writes that are not sidebar writes', () => {

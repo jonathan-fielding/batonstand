@@ -1,7 +1,7 @@
 import type { AppEvents } from '@batonstand/extension-api'
 import type { ExtensionEventName, Workspace } from '@batonstand/protocol'
-import type { Changes } from '../changes.ts'
 import type { Database } from '../db/index.ts'
+import type { SidebarUpdates } from '../sidebar-updates.ts'
 import type { Usage } from '../usage/usage.ts'
 
 /**
@@ -13,7 +13,7 @@ export type Emit = <N extends ExtensionEventName>(name: N, event: AppEvents[N]) 
 
 export interface AppEventsContext {
   db: Database
-  changes: Pick<Changes, 'subscribe'>
+  sidebarUpdates: Pick<SidebarUpdates, 'subscribe'>
   /** Every workspace, archived ones too. */
   workspaces: () => Promise<Workspace[]>
   /** Whether any extension may hear anything. */
@@ -42,7 +42,7 @@ interface Snapshot {
 
 export function createAppEvents({
   db,
-  changes,
+  sidebarUpdates,
   workspaces,
   wanted,
   emit,
@@ -149,7 +149,7 @@ export function createAppEvents({
     })
     return queue
   }
-  const stop = changes.subscribe(() => void refresh())
+  const stop = sidebarUpdates.subscribe(() => void refresh())
 
   return {
     /** Looks now: also how it starts, once there's an extension that may hear. */

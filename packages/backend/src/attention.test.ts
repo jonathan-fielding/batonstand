@@ -2,13 +2,13 @@ import { join } from 'node:path'
 import { NOTIFICATIONS_SETTING, SOUND_SETTING } from '@batonstand/protocol'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createAttention } from './attention.ts'
-import { createChanges } from './changes.ts'
 import { type Database, openDatabase } from './db/index.ts'
 import { fixtureDir } from './git/test-repos.ts'
+import { createSidebarUpdates } from './sidebar-updates.ts'
 
 const dir = fixtureDir()
 let db: Database
-const changes = createChanges(0)
+const sidebarUpdates = createSidebarUpdates(0)
 const calls: [string, unknown][] = []
 
 beforeAll(async () => {
@@ -40,7 +40,7 @@ describe('attention', () => {
     })
     const attention = createAttention({
       db,
-      changes,
+      sidebarUpdates,
       host: {
         call: (async (method: string, input: unknown) => {
           calls.push([method, input])
@@ -79,14 +79,14 @@ describe('attention', () => {
     // Waiting for an answer, then news, then seen: counted once, until looked at.
     calls.length = 0
     await db.write('updateSession', { id: session.id, status: 'waiting_for_user' })
-    changes.notify()
+    sidebarUpdates.notify()
     await tick()
     await db.write('updateSession', { id: session.id, status: 'idle' })
     await db.write('updateWorkspace', { id: workspace.id, lastActivityAt: 100 })
-    changes.notify()
+    sidebarUpdates.notify()
     await tick()
     await db.write('updateWorkspace', { id: workspace.id, lastViewedAt: 200 })
-    changes.notify()
+    sidebarUpdates.notify()
     await tick()
     expect(calls).toEqual([
       ['attention.badge', { count: 1 }],
