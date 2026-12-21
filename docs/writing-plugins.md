@@ -65,6 +65,10 @@ The short version:
    more has to be approved again.
 3. Pages are sandboxed web pages with no network. They ask their extension for data.
 4. Tools you give agents are asked about before each use unless you mark them `readOnly`.
+5. To start work from a ticket, call `ctx.changes.start`: the app shows its own New change dialog
+   filled from your ticket, so the user can spread it over several repositories or add it to a
+   change that exists, and your extension moves the ticket on the change's events. See
+   **Changes** in the reference.
 
 Build it, then **Load from folder** to run it in the app and press **Reload** after each build.
 **Settings → Installed plugins** has a Restart button for one that has stopped. Holding ⌥ while the app opens starts in
