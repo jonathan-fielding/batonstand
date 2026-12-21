@@ -17,6 +17,7 @@ export const SIDEBAR_WRITES = new Set([
   'createChange',
   'deleteEmptyChange',
   'detachWorkspace',
+  'reorderChange',
   'addChangeRefs',
   'createWorkspace',
   'insertWorkspace',

@@ -498,6 +498,19 @@ export const commands = {
       failed: z.array(z.object({ workspaceId: z.string(), message: z.string() })),
     }),
   }),
+  /** Puts a change's workspaces in this order (all of them, each once). */
+  'changes.reorder': defineCommand({
+    input: z.object({ id: z.string(), workspaceIds: z.array(z.string()).min(1).max(50) }),
+    output: z.object({ change: Change }),
+  }),
+  /**
+   * Says which workspace of the same change is better released before this one, or none. It's
+   * advice for shipping: no agent waits for it.
+   */
+  'changes.setDependsOn': defineCommand({
+    input: z.object({ workspaceId: z.string(), dependsOn: z.string().nullable() }),
+    output: z.object({ workspace: Workspace }),
+  }),
   /** A change's shared notes: Markdown its workspaces' agents read and write. */
   'changes.notes': defineCommand({
     input: z.object({ id: z.string() }),
