@@ -1090,6 +1090,46 @@ export function createCommandHandlers({
       }
       return { change: requireChange(id), failed }
     },
+    'changes.reorder': async ({ id, workspaceIds }) => {
+      requireChange(id)
+      const members = db.reads.listChangeWorkspaces(id).map((w) => w.id)
+      const given = new Set(workspaceIds)
+      if (given.size !== workspaceIds.length || members.some((m) => !given.has(m))) {
+        throw new ProtocolError('invalid_input', 'Give each of the change’s workspaces once.')
+      }
+      if (members.length !== workspaceIds.length) {
+        throw new ProtocolError('invalid_input', 'Those aren’t all in this change.')
+      }
+      await db.write('reorderChange', { workspaceIds })
+      return { change: requireChange(id) }
+    },
+    'changes.setDependsOn': async ({ workspaceId, dependsOn }) => {
+      const workspace = db.reads.getWorkspace(workspaceId)
+      if (!workspace) throw new ProtocolError('not_found', 'That workspace no longer exists.')
+      if (dependsOn !== null) {
+        const members = new Map(
+          db.reads.listChangeWorkspaces(workspace.changeId).map((w) => [w.id, w]),
+        )
+        if (dependsOn === workspaceId || !members.has(dependsOn)) {
+          throw new ProtocolError('invalid_input', 'Pick another workspace of the same change.')
+        }
+        // Following what each waits on must never lead back here.
+        const seen = new Set<string>()
+        for (let at = members.get(dependsOn); at && !seen.has(at.id); ) {
+          seen.add(at.id)
+          if (at.dependsOn === workspaceId) {
+            throw new ProtocolError(
+              'invalid_input',
+              'That would make them wait on each other. Change the other one first.',
+            )
+          }
+          at = members.get(at.dependsOn ?? '')
+        }
+      }
+      const updated = await db.write('updateWorkspace', { id: workspaceId, dependsOn })
+      if (!updated) throw new ProtocolError('not_found', 'That workspace no longer exists.')
+      return { workspace: workspaceMapper(db)(updated) }
+    },
     'changes.notes': async ({ id }) => {
       requireChange(id)
       return { text: changeFolder ? readNotes(changeFolder(id)) : '' }

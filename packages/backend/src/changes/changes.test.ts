@@ -129,4 +129,34 @@ describe('changes', () => {
     await commands['changes.setNotes']({ id: yew.id, text: 'Amounts are in cents.' })
     expect((await commands['changes.notes']({ id: yew.id })).text).toBe('Amounts are in cents.')
   })
+
+  it('orders a change’s workspaces, and says which is better released first, never in a loop', async () => {
+    const a = await workspace('rowan')
+    const b = await workspace('larch', a.id)
+    const c = await workspace('cedar', a.id)
+    expect(
+      (await commands['changes.reorder']({ id: a.id, workspaceIds: [c.id, a.id, b.id] })).change
+        .workspaceIds,
+    ).toEqual([c.id, a.id, b.id])
+    await expect(
+      commands['changes.reorder']({ id: a.id, workspaceIds: [a.id, b.id] }),
+    ).rejects.toThrow('Give each of the change’s workspaces once.')
+
+    expect(
+      (await commands['changes.setDependsOn']({ workspaceId: b.id, dependsOn: a.id })).workspace,
+    ).toMatchObject({ dependsOn: a.id })
+    await commands['changes.setDependsOn']({ workspaceId: c.id, dependsOn: b.id })
+    await expect(
+      commands['changes.setDependsOn']({ workspaceId: a.id, dependsOn: c.id }),
+    ).rejects.toThrow('That would make them wait on each other.')
+    await expect(
+      commands['changes.setDependsOn']({ workspaceId: a.id, dependsOn: a.id }),
+    ).rejects.toThrow('Pick another workspace of the same change.')
+    const elsewhere = await workspace('poplar')
+    await expect(
+      commands['changes.setDependsOn']({ workspaceId: a.id, dependsOn: elsewhere.id }),
+    ).rejects.toThrow('Pick another workspace of the same change.')
+    await commands['changes.setDependsOn']({ workspaceId: b.id, dependsOn: null })
+    expect(db.reads.getWorkspace(b.id)?.dependsOn).toBeNull()
+  })
 })

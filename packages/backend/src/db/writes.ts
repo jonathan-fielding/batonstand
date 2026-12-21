@@ -300,6 +300,13 @@ export const writeOps = {
     return true
   },
 
+  /** Puts a change's workspaces in the order given. */
+  reorderChange(db: Db, { workspaceIds }: { workspaceIds: string[] }) {
+    workspaceIds.forEach((id, position) => {
+      db.update(workspaces).set({ changePosition: position }).where(eq(workspaces.id, id)).run()
+    })
+  },
+
   /** Moves a workspace out of its change into a change of its own, on its branch. */
   detachWorkspace(db: Db, { workspaceId }: { workspaceId: string }) {
     const workspace = db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).get()
@@ -475,6 +482,7 @@ export const writeOps = {
         | 'lastViewedAt'
         | 'archivedAt'
         | 'archive'
+        | 'dependsOn'
       >
     >,
   ) {
