@@ -224,6 +224,7 @@ const sessions = createSessionService({
   probeDefaultModel: claudeDefaultModel(agentOptions),
   probeCopilotModels: copilotModelLister(agentOptions),
   probeCommands: claudeCommandLister(agentOptions),
+  changeFolder: (changeId) => join(dataDir, 'changes', changeId),
   artifactTemplate: (id) => artifacts.mentioned(id),
   extensionMention: async (workspaceId, mention, typed) => {
     if (!extensions) throw new Error('Extensions aren’t available.')

@@ -32,6 +32,21 @@ export interface WorkspaceContext {
   checkouts?: readonly CheckoutContext[]
 }
 
+/** A chat about a whole change: its own folder, and the change's workspaces. */
+export interface ChangeChatContext {
+  /** The change's own folder, which the chat works in. */
+  directory: string
+  githubRepo?: undefined
+  change: {
+    title: string
+    goal: string | null
+    workspaces: readonly { repo: string; directory: string; branch: string; targetBranch: string }[]
+  }
+}
+
+/** What a chat's first message is told about where it works. */
+export type ChatContext = WorkspaceContext | ChangeChatContext
+
 export interface CheckoutContext {
   name: string
   /** Its folder inside the workspace's. */
@@ -52,7 +67,7 @@ export interface EnrichInput {
   message: string
   /** The session's first message: add the workspace block. */
   first: boolean
-  workspace: WorkspaceContext
+  workspace: ChatContext
   /** Files attached in the composer. */
   attachments?: readonly Attachment[]
   /** The user's general instructions for agents (settings), added to the first message. */
@@ -144,7 +159,7 @@ const templateBlock = (
  */
 async function rewriteMentions(
   message: string,
-  workspace: WorkspaceContext,
+  workspace: ChatContext,
   io: EnrichIo,
   {
     template,
@@ -271,8 +286,25 @@ function projectBlock(workspace: WorkspaceContext, checkouts: readonly CheckoutC
   ])
 }
 
+/** The block before the first message of a chat about a whole change. */
+function changeBlock({ directory, change }: ChangeChatContext): string {
+  return instruction([
+    'You are working in Batonstand, a Mac app that runs coding agents side by side, each in its own git worktree.',
+    `This chat is about a change, "${change.title}", carried out in several workspaces, each with an agent of its own.`,
+    ...(change.goal ? [`What it is for: ${change.goal}`] : []),
+    'Its workspaces:',
+    ...change.workspaces.map(
+      (w) =>
+        `- ${w.repo}: ${w.directory}, on the branch ${w.branch}, to merge into ${w.targetBranch}.`,
+    ),
+    `Your own folder is ${directory}: use it for notes and files. Don't change files in the workspaces: their agents do that.`,
+    ...CLOSING,
+  ])
+}
+
 /** The block before a session's first message. */
-export function workspaceBlock(workspace: WorkspaceContext): string {
+export function workspaceBlock(workspace: ChatContext): string {
+  if ('change' in workspace) return changeBlock(workspace)
   if (workspace.checkouts) return projectBlock(workspace, workspace.checkouts)
   const target = workspace.remote
     ? `${workspace.remote}/${workspace.targetBranch}`

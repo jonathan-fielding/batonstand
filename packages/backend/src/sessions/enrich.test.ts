@@ -182,6 +182,55 @@ Use British spelling.
   })
 })
 
+describe('a chat about a whole change', () => {
+  it('gives the agent this exact text before its first message', async () => {
+    const text = await enrichMessage(
+      {
+        message: 'What is left?',
+        first: true,
+        workspace: {
+          directory: '/data/changes/c1',
+          change: {
+            title: 'Team billing',
+            goal: 'Teams can subscribe and see their invoices.',
+            workspaces: [
+              {
+                repo: 'api',
+                directory: '/work/api/oak',
+                branch: 'feat/billing',
+                targetBranch: 'main',
+              },
+              {
+                repo: 'web',
+                directory: '/work/web/elm',
+                branch: 'feat/billing-page',
+                targetBranch: 'develop',
+              },
+            ],
+          },
+        },
+      },
+      fakeIo().io,
+    )
+    expect(text).toBe(`<system_instruction>
+You are working in Batonstand, a Mac app that runs coding agents side by side, each in its own git worktree.
+This chat is about a change, "Team billing", carried out in several workspaces, each with an agent of its own.
+What it is for: Teams can subscribe and see their invoices.
+Its workspaces:
+- api: /work/api/oak, on the branch feat/billing, to merge into main.
+- web: /work/web/elm, on the branch feat/billing-page, to merge into develop.
+Your own folder is /data/changes/c1: use it for notes and files. Don't change files in the workspaces: their agents do that.
+
+The user usually reads only your last message, so make it complete on its own.
+Save screenshots under .context and show them with Markdown image syntax.
+If the user asks for something unrelated to this task, suggest doing it in a new workspace.
+If a message looks like it was meant for a different chat, ask before acting on it.
+</system_instruction>
+
+What is left?`)
+  })
+})
+
 describe('a message that runs a command', () => {
   it('starts with the command, with what it’s told kept apart', async () => {
     const { io } = fakeIo()

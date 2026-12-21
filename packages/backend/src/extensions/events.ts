@@ -67,7 +67,9 @@ export function createAppEvents({
       sessions: new Map(
         db.reads
           .sessionStatuses()
-          .map(({ id, workspaceId, status }) => [id, { workspaceId, state: status }]),
+          .flatMap(({ id, workspaceId, status }) =>
+            workspaceId ? [[id, { workspaceId, state: status }] as const] : [],
+          ),
       ),
       pulls: new Map(
         all.flatMap(({ id }) => db.reads.listPullRequests(id).map((pull) => [pull.id, pull])),

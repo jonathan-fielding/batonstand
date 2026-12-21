@@ -157,6 +157,26 @@ export function createReads(db: Db) {
         .all()
     },
 
+    /** A change's workspaces in order, archived ones included. */
+    listChangeWorkspaces(changeId: string) {
+      return db
+        .select()
+        .from(workspaces)
+        .where(eq(workspaces.changeId, changeId))
+        .orderBy(asc(workspaces.changePosition), asc(workspaces.createdAt))
+        .all()
+    },
+
+    /** A change's own chats (not its workspaces'), oldest first. */
+    listChangeSessions(changeId: string) {
+      return db
+        .select()
+        .from(sessions)
+        .where(eq(sessions.changeId, changeId))
+        .orderBy(asc(sessions.createdAt), sql`rowid`)
+        .all()
+    },
+
     /** Every change's tickets, oldest first. */
     listChangeRefs() {
       return db.select().from(changeRefs).orderBy(asc(changeRefs.createdAt)).all()

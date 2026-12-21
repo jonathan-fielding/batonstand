@@ -539,8 +539,10 @@ export const writeOps = {
 
   createSession(
     db: Db,
-    values: {
-      workspaceId: string
+    values: (
+      | { workspaceId: string; changeId?: never }
+      | { changeId: string; workspaceId?: never }
+    ) & {
       agentType: string
       model?: string
       title?: string
