@@ -8,6 +8,7 @@ import {
   REQUIRE_PROVENANCE_SETTING,
 } from '@batonstand/protocol'
 import type { ArtifactService } from './artifacts/service.ts'
+import { createChangeLinker } from './changes/linker.ts'
 import { createSiblingNotifier } from './changes/siblings.ts'
 import type { Database } from './db/index.ts'
 import { settingWrite } from './db/writes.ts'
@@ -183,14 +184,22 @@ export function startBackend(transport: Transport, options: StartBackendOptions)
   const siblings = options.sessions && createSiblingNotifier({ db, sessions: options.sessions })
   const archiveOnMerge =
     options.archiver && createArchiveOnMerge({ db, archiver: options.archiver, notices })
+  const linker = createChangeLinker({ db, api: githubApi })
+  const link = () => {
+    if (github.status().state === 'connected') void linker.syncAll()
+  }
   const pullRequests = createPullRequestService({
     db,
     api: githubApi,
     onMerged: (pullRequest) => {
       void archiveOnMerge?.(pullRequest)
       void siblings?.(pullRequest)
+      link()
     },
-    onLinksChanged: () => options.sidebarUpdates?.notify(),
+    onLinksChanged: () => {
+      options.sidebarUpdates?.notify()
+      link()
+    },
   })
   options.onPullRequests?.(pullRequests)
   const pullRequestPoller = createPullRequestPoller({
