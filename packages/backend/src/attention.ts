@@ -32,6 +32,7 @@ function describe(event: AttentionEvent): string {
 export function countNeedingAttention(db: Database): number {
   const statuses = new Map<string, SessionStatus[]>()
   for (const { workspaceId, status } of db.reads.sessionStatuses()) {
+    if (!workspaceId) continue
     statuses.set(workspaceId, [...(statuses.get(workspaceId) ?? []), status])
   }
   return db.reads.listWorkspaces().filter((workspace) => {
@@ -67,7 +68,8 @@ export function createAttention({
   return {
     notify(event: AttentionEvent) {
       const session = db.reads.getSession(event.sessionId)
-      const workspace = session && db.reads.getWorkspace(session.workspaceId)
+      // A change's chats are told of on the change, once it has a page of its own.
+      const workspace = session?.workspaceId && db.reads.getWorkspace(session.workspaceId)
       const repo = workspace && db.reads.getRepo(workspace.repoId)
       if (!workspace || !repo) return
       const sound = db.reads.getSetting(SOUND_SETTING)

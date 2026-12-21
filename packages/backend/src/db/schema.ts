@@ -330,9 +330,10 @@ export const sessions = sqliteTable(
   'sessions',
   {
     id: id(),
-    workspaceId: text('workspace_id')
-      .notNull()
-      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    /** The workspace it works in; null for a chat about a whole change (`changeId`). */
+    workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
+    /** The change it is about, for a chat that isn't in one workspace. */
+    changeId: text('change_id').references(() => changes.id, { onDelete: 'cascade' }),
     agentType: text('agent_type').notNull(),
     model: text('model'),
     title: text('title'),
@@ -352,6 +353,8 @@ export const sessions = sqliteTable(
   },
   (t) => [
     index('sessions_workspace_id_idx').on(t.workspaceId),
+    index('sessions_change_id_idx').on(t.changeId),
+    check('sessions_owner_check', sql`(${t.workspaceId} is null) <> (${t.changeId} is null)`),
     check(
       'sessions_status_check',
       sql`${t.status} in ('idle', 'running', 'waiting_for_user', 'error')`,

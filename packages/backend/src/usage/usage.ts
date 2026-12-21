@@ -44,7 +44,8 @@ export interface UsageOptions {
 
 export interface ChatRef {
   sessionId: string
-  workspaceId: string
+  /** None for a chat about a whole change. */
+  workspaceId?: string
 }
 
 interface Turn {

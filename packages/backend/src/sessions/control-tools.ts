@@ -286,7 +286,7 @@ export function createControlTools({
     return found
   }
 
-  function sessionItem(session: Session): SessionItem {
+  function sessionItem(session: Session & { workspaceId: string }): SessionItem {
     return {
       id: session.id,
       workspaceId: session.workspaceId,
@@ -300,12 +300,13 @@ export function createControlTools({
     }
   }
 
-  function sessionOf(id: string): Session {
+  /** A workspace's chat; a change's own chats aren't reached by these tools. */
+  function sessionOf(id: string): Session & { workspaceId: string } {
     const row = db.reads.getSession(id)
-    if (!row) throw notFound('session', id)
+    if (!row?.workspaceId) throw notFound('session', id)
     const session = sessions.list(row.workspaceId).find((s) => s.id === id)
-    if (!session) throw notFound('session', id)
-    return session
+    if (!session?.workspaceId) throw notFound('session', id)
+    return { ...session, workspaceId: session.workspaceId }
   }
 
   const repositoryItem = (repo: Repo): RepositoryItem => ({
@@ -489,8 +490,7 @@ export function createControlTools({
           (!filter.repositoryIds || filter.repositoryIds.includes(w.repoId)),
       )
       let items = workspaces
-        .flatMap((w) => sessions.list(w.id))
-        .map(sessionItem)
+        .flatMap((w) => sessions.list(w.id).map((s) => sessionItem({ ...s, workspaceId: w.id })))
         .filter((s) => s.archived === (filter.archived ?? false))
       if (filter.states) items = items.filter((s) => filter.states?.includes(s.state))
       const field = sort?.field ?? 'lastMessageAt'

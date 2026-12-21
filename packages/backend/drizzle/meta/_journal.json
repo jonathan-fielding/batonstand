@@ -218,6 +218,13 @@
       "when": 1797809737221,
       "tag": "0030_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1797840939602,
+      "tag": "0031_change_chats",
+      "breakpoints": true
     }
   ]
 }

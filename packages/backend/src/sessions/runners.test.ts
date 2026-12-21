@@ -23,6 +23,7 @@ const turns: RecordedTurn[] = JSON.parse(
 
 const rows = {
   session: { id: 'session-1', harnessSessionId: null },
+  cwd: '/work/oak',
   workspace: {
     id: 'w1',
     name: 'oak',

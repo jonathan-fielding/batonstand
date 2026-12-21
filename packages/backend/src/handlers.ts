@@ -297,10 +297,20 @@ const statusOf = (row: WorkspaceRow, links: readonly { state: string | null }[])
     active: row.lastActivityAt !== null,
   })
 
+/**
+ * The workspace a chat is in, for what needs one (attached files go in its `.context`). A chat
+ * about a whole change has none: `what` is refused for it.
+ */
+function inWorkspace(session: { workspaceId: string | null }, what: string): string {
+  if (session.workspaceId) return session.workspaceId
+  throw new ProtocolError('invalid_input', `${what} works only in a workspace’s chat.`)
+}
+
 /** Workspaces as the window sees them, with their chats' status. */
 function workspaceMapper(db: Database) {
   const byWorkspace = new Map<string, { ids: string[]; statuses: SessionStatus[] }>()
   for (const { id, workspaceId, status, closedAt } of db.reads.sessionStatuses()) {
+    if (!workspaceId) continue
     const entry = byWorkspace.get(workspaceId) ?? { ids: [], statuses: [] }
     if (closedAt === null) entry.ids.push(id)
     entry.statuses.push(status)
@@ -896,6 +906,9 @@ export function createCommandHandlers({
       if (!row) throw new ProtocolError('not_found', 'That change no longer exists.')
       return { change: changeMapper(db)(row) }
     },
+    'changes.createChat': async ({ changeId, agent }) => ({
+      session: await requireSessions(sessions).createChat(changeId, { agent }),
+    }),
     'workspaces.list': ({ archived }) => ({
       workspaces: (archived ? db.reads.listArchivedWorkspaces() : db.reads.listWorkspaces()).map(
         workspaceMapper(db),
@@ -1143,9 +1156,10 @@ export function createCommandHandlers({
       if (!files?.length && !reviewThreadIds?.length) return service.send(sessionId, message)
       const session = db.reads.getSession(sessionId)
       if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
-      const attached = await attachments.find(session.workspaceId, files ?? [])
+      const workspaceId = inWorkspace(session, 'Files and review comments')
+      const attached = await attachments.find(workspaceId, files ?? [])
       const review = reviewThreadIds?.length
-        ? await reviews.attach(session.workspaceId, reviewThreadIds)
+        ? await reviews.attach(workspaceId, reviewThreadIds)
         : undefined
       const result = await service.send(sessionId, {
         ...message,
@@ -1495,12 +1509,13 @@ export function createCommandHandlers({
         document = document.subarray(document.length - MAX_ATTACHMENT_DATA_BYTES)
       }
       // Saved first: a chat that couldn't take its transcript isn't left behind.
+      const workspaceId = inWorkspace(source, 'Forking')
       const file = await attachments.add({
-        workspaceId: source.workspaceId,
+        workspaceId,
         name: `Transcript of ${title.slice(0, 80)}.md`,
         data: document.toString('base64'),
       })
-      const session = await service.create(source.workspaceId, {
+      const session = await service.create(workspaceId, {
         title: `Fork of ${title}`.slice(0, 200),
         model: source.model ?? undefined,
       })
@@ -1565,12 +1580,13 @@ export function createCommandHandlers({
         document = document.subarray(document.length - MAX_ATTACHMENT_DATA_BYTES)
       }
       // Saved first: a chat that couldn't take its document isn't left behind.
+      const workspaceId = inWorkspace(source, 'Handing off')
       const file = await attachments.add({
-        workspaceId: source.workspaceId,
+        workspaceId,
         name,
         data: document.toString('base64'),
       })
-      const session = await service.create(source.workspaceId, {
+      const session = await service.create(workspaceId, {
         title: `${kind === 'summary' ? 'Handoff' : 'Continuing'}: ${title}`.slice(0, 200),
         agent,
         ...(model && { model }),

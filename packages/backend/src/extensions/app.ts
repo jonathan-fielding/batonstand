@@ -210,6 +210,9 @@ export function createExtensionApp({
     async send(sender: string, sessionId: string, message: string, mode?: 'queue' | 'steer') {
       const session = db.reads.getSession(sessionId)
       if (!session) throw new ProtocolError('not_found', `There is no chat ${sessionId}.`)
+      // Extensions reach workspaces' chats; a change's own are the user's.
+      if (!session.workspaceId)
+        throw new ProtocolError('not_found', `There is no chat ${sessionId}.`)
       mayTouch(sender, session.workspaceId)
       const planMode = planning()
       await sessions.send(sessionId, {

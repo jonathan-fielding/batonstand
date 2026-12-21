@@ -626,6 +626,11 @@ export const commands = {
    * Changes the agent of a chat nothing has been said in (picking the other agent's model in
    * the composer). A chat keeps its agent once it has a message.
    */
+  /** A chat about a whole change, not in any one workspace. */
+  'changes.createChat': defineCommand({
+    input: z.object({ changeId: z.string(), agent: z.enum(AGENT_TYPES).optional() }),
+    output: z.object({ session: Session }),
+  }),
   'sessions.setAgent': defineCommand({
     input: z.object({ sessionId: z.string(), agent: z.enum(AGENT_TYPES) }),
     output: z.object({ session: Session }),

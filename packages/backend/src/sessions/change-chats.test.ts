@@ -1,0 +1,142 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { ClaudeRunner, type RecordedTurn, recordedQuery } from '@batonstand/agent-claude'
+import type { SessionStreamItem } from '@batonstand/protocol'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { type Database, openDatabase } from '../db/index.ts'
+import { fixtureDir } from '../git/test-repos.ts'
+import { createSessionLog, type SessionLog } from './log.ts'
+import { createSessionService, type RunnerFactory } from './service.ts'
+
+const turns: RecordedTurn[] = JSON.parse(
+  readFileSync(
+    join(import.meta.dirname, '../../../agent-claude/src/fixtures/claude-session.json'),
+    'utf8',
+  ),
+).turns
+
+const dir = fixtureDir()
+let db: Database
+let log: SessionLog
+let changeId: string
+let workspaceId: string
+
+beforeAll(async () => {
+  db = await openDatabase({
+    path: dir.path('test.db'),
+    migrationsFolder: join(import.meta.dirname, '../../drizzle'),
+    workerPath: new URL('../db/worker.ts', import.meta.url),
+  })
+  log = createSessionLog(db)
+  const api = await db.write('createRepo', { name: 'api', rootPath: dir.path('api') })
+  const web = await db.write('createRepo', { name: 'web', rootPath: dir.path('web') })
+  const first = await db.write('createWorkspace', {
+    repoId: api.id,
+    name: 'oak',
+    branch: 'feat/billing',
+    directoryPath: dir.path('api-oak'),
+  })
+  await db.write('createWorkspace', {
+    repoId: web.id,
+    name: 'elm',
+    branch: 'feat/billing',
+    directoryPath: dir.path('web-elm'),
+    changeId: first.id,
+  })
+  await db.write('updateChange', { id: first.id, title: 'Team billing', goal: 'Teams pay' })
+  changeId = first.id
+  workspaceId = first.id
+})
+afterAll(async () => {
+  await db.close()
+  dir.cleanup()
+})
+
+/** The context each runner was made with, and every prompt it was sent. */
+function service() {
+  const made: Parameters<RunnerFactory>[0][] = []
+  const prompts: string[] = []
+  const sessions = createSessionService({
+    db,
+    log,
+    changeFolder: (id) => dir.path(`changes/${id}`),
+    createRunner: async (context, listeners) => {
+      made.push(context)
+      const runner = new ClaudeRunner(
+        { cwd: context.cwd, query: recordedQuery(turns, { loop: true }).fake },
+        listeners,
+      )
+      const send = runner.send.bind(runner)
+      runner.send = (input) => {
+        prompts.push(input.prompt)
+        return send(input)
+      }
+      return runner
+    },
+  })
+  return { sessions, made, prompts }
+}
+
+function untilIdle(sessions: ReturnType<typeof service>['sessions'], sessionId: string) {
+  return new Promise<void>((resolve) => {
+    let ran = false
+    const stop = sessions.subscribe(sessionId, -1, (item: SessionStreamItem) => {
+      if (item.kind === 'status' && item.status === 'running') ran = true
+      if (item.kind === 'status' && item.status === 'idle' && ran) {
+        stop()
+        resolve()
+      }
+    })
+  })
+}
+
+describe('a chat about a whole change', () => {
+  it('works in the change’s own folder, told of its workspaces, with no repository’s', async () => {
+    const { sessions, made, prompts } = service()
+    const chat = await sessions.createChat(changeId)
+    expect(chat).toMatchObject({ workspaceId: null, changeId })
+    const idle = untilIdle(sessions, chat.id)
+    await sessions.send(chat.id, { message: 'What is left?' })
+    await idle
+
+    const folder = dir.path(`changes/${changeId}`)
+    expect(existsSync(folder)).toBe(true)
+    expect(made[0]).toMatchObject({ cwd: folder })
+    expect(made[0]?.workspace).toBeUndefined()
+    expect(made[0]?.repo).toBeUndefined()
+    expect(prompts[0]).toContain('This chat is about a change, "Team billing"')
+    expect(prompts[0]).toContain('What it is for: Teams pay')
+    expect(prompts[0]).toContain(`- api: ${dir.path('api-oak')}, on the branch feat/billing`)
+    expect(prompts[0]).toContain(`- web: ${dir.path('web-elm')}, on the branch feat/billing`)
+    await expect.poll(() => db.reads.getSession(chat.id)?.unread).toBe(true)
+    // It isn't one of a workspace's chats.
+    expect(sessions.list(workspaceId).map((s) => s.id)).not.toContain(chat.id)
+    expect(db.reads.listChangeSessions(changeId).map((s) => s.id)).toEqual([chat.id])
+  })
+
+  it('refuses what changes a workspace’s files', async () => {
+    const { sessions } = service()
+    const chat = await sessions.createChat(changeId)
+    const idle = untilIdle(sessions, chat.id)
+    const { userMessageId, turnId } = await sessions.send(chat.id, { message: 'Hello' })
+    await idle
+    await expect(sessions.rewind(chat.id, userMessageId, { resetFiles: true })).rejects.toThrow(
+      'This chat is about a whole change, so it has no files of its own to put back.',
+    )
+    await expect(sessions.undoFileChanges(chat.id, turnId ?? '', 'a.ts')).rejects.toThrow()
+  })
+
+  it('waits while its change is archived', async () => {
+    const { sessions } = service()
+    const chat = await sessions.createChat(changeId)
+    await db.write('updateChange', { id: changeId, archivedAt: Date.now() })
+    try {
+      await expect(sessions.send(chat.id, { message: 'Hi' })).rejects.toThrow(
+        'Restore the change first.',
+      )
+      await expect(sessions.createChat(changeId)).rejects.toThrow('Restore the change first.')
+    } finally {
+      await db.write('updateChange', { id: changeId, archivedAt: null })
+    }
+  })
+})

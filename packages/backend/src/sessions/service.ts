@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
 import { extname, resolve } from 'node:path'
 import {
   type AgentRunner,
@@ -61,7 +62,13 @@ import { requireGitIdle } from '../git/busy.ts'
 import { findRemote, githubRepo } from '../git/repository.ts'
 import type { ApprovalAnswer, Usage } from '../usage/usage.ts'
 import { about, type Checkout, checkoutsOf, requireCheckout } from '../workspaces/checkouts.ts'
-import { enrichMessage, type WorkspaceContext } from './enrich.ts'
+import { shownName } from '../workspaces/names.ts'
+import {
+  type ChangeChatContext,
+  type ChatContext,
+  enrichMessage,
+  type WorkspaceContext,
+} from './enrich.ts'
 import type { SessionLog } from './log.ts'
 import { isPlaceholderBranch } from './naming.ts'
 import { type ResumePoint, revertedSinceLastMessage, rewoundResume } from './rewind.ts'
@@ -69,13 +76,25 @@ import { type ResumePoint, revertedSinceLastMessage, rewoundResume } from './rew
 type SessionRow = NonNullable<ReturnType<Database['reads']['getSession']>>
 type WorkspaceRow = NonNullable<ReturnType<Database['reads']['getWorkspace']>>
 type RepoRow = NonNullable<ReturnType<Database['reads']['getRepo']>>
+type ChangeRow = NonNullable<ReturnType<Database['reads']['getChange']>>
+
+/**
+ * Where a chat works: a workspace's worktree, in its repository; or, for a chat about a whole
+ * change, the change's own folder.
+ */
+type Home =
+  | { workspace: WorkspaceRow; repo: RepoRow; change?: undefined; cwd: string }
+  | { workspace?: undefined; repo?: undefined; change: ChangeRow; cwd: string }
 
 /** Builds the runner for a session; throws `agent_unavailable` when the agent can't start. */
 export type RunnerFactory = (
   context: {
     session: SessionRow
-    workspace: WorkspaceRow
-    repo: RepoRow
+    /** The folder it works in. */
+    cwd: string
+    /** Its workspace and repository; neither for a chat about a whole change. */
+    workspace?: WorkspaceRow
+    repo?: RepoRow
     /** Set after a rewind: where the agent's conversation carries on from. */
     resume?: ResumePoint
     /** Whether the agent asks before fetching a web page while planning, as things stand. */
@@ -131,6 +150,25 @@ async function workspaceContext(
     targetBranch: workspace.targetBranch,
     remote: remote?.remote,
     githubRepo: githubRepo(remote?.url),
+  }
+}
+
+/** What the first-message block says about a change, for a chat about all of it. */
+function changeChatContext(db: Database, change: ChangeRow, directory: string): ChangeChatContext {
+  const members = db.reads.listChangeWorkspaces(change.id).filter((w) => w.archivedAt === null)
+  const first = members[0]
+  return {
+    directory,
+    change: {
+      title: change.title ?? (first ? shownName(first) : (change.branch ?? 'Untitled change')),
+      goal: change.goal,
+      workspaces: members.map((workspace) => ({
+        repo: db.reads.getRepo(workspace.repoId)?.name ?? 'unknown',
+        directory: workspace.directoryPath,
+        branch: workspace.branch,
+        targetBranch: workspace.targetBranch,
+      })),
+    },
   }
 }
 
@@ -196,9 +234,9 @@ const sender = ({
   senderExtension?: string
 }) => (senderExtension ? 'extension' : senderSessionId ? 'agent' : 'user')
 
-const chatRef = ({ id, workspaceId }: { id: string; workspaceId: string }) => ({
+const chatRef = ({ id, workspaceId }: { id: string; workspaceId: string | null }) => ({
   sessionId: id,
-  workspaceId,
+  ...(workspaceId && { workspaceId }),
 })
 
 /** How the user answered a request to use a tool, or a plan. */
@@ -210,8 +248,19 @@ function approvalAnswer(response: ApprovalResponse): ApprovalAnswer {
 }
 
 export function toSession(row: SessionRow): Session {
-  const { id, workspaceId, agentType, model, title, status, createdAt, closedAt, unread } = row
-  return { id, workspaceId, agentType, model, title, status, createdAt, closedAt, unread }
+  const { id, workspaceId, changeId, agentType, model, title, status, createdAt, closedAt } = row
+  return {
+    id,
+    workspaceId,
+    changeId,
+    agentType,
+    model,
+    title,
+    status,
+    createdAt,
+    closedAt,
+    unread: row.unread,
+  }
 }
 
 /** The most stored events one message of a subscription's replay holds. */
@@ -236,8 +285,11 @@ export function createSessionService({
   probeCopilotModels,
   probeCommands,
   usage,
+  changeFolder,
 }: {
   db: Database
+  /** The folder a change's chats work in, made when one starts. */
+  changeFolder?: (changeId: string) => string
   /** Told of chats, messages, turns, tools and approvals, for whoever counts usage. */
   usage?: Usage
   log: SessionLog
@@ -458,7 +510,7 @@ export function createSessionService({
    */
   async function endTurn(session: SessionRow, turnId: string | undefined, stoppedByUser = false) {
     await writes.get(session.id)
-    const workspace = db.reads.getWorkspace(session.workspaceId)
+    const workspace = session.workspaceId ? db.reads.getWorkspace(session.workspaceId) : undefined
     const started = turnId === undefined ? undefined : startCheckpoints.get(turnId)
     if (turnId !== undefined && started && workspace) {
       startCheckpoints.delete(turnId)
@@ -485,8 +537,10 @@ export function createSessionService({
     }
     // A finished turn is news: unread until the user looks (the chat's tab, and the sidebar).
     await db.write('updateSession', { id: session.id, unread: true })
-    await db.write('updateWorkspace', { id: session.workspaceId, lastActivityAt: Date.now() })
-    if (onTurnEnd && turn) {
+    if (session.workspaceId) {
+      await db.write('updateWorkspace', { id: session.workspaceId, lastActivityAt: Date.now() })
+    }
+    if (onTurnEnd && turn && session.workspaceId) {
       const { startIndex, endIndex } = turn
       onTurnEnd({
         workspaceId: session.workspaceId,
@@ -520,11 +574,8 @@ export function createSessionService({
     } else if (existing) {
       return existing
     }
-    const workspace = db.reads.getWorkspace(session.workspaceId)
-    const repo = workspace && db.reads.getRepo(workspace.repoId)
-    if (!workspace || !repo)
-      throw new ProtocolError('not_found', 'That workspace no longer exists.')
-    requireUnarchived(workspace.id)
+    const home = homeOf(session)
+    requireChatUnarchived(session)
     const resume = rewoundResume(log.read(session.id, { includeReverted: true }))
     // Once an extension has put words here, by a message or a tool of its, they stay. Only what
     // was stored since the last look is read; a rewind, which takes events back, starts a new
@@ -539,7 +590,13 @@ export function createSessionService({
       return extensionSpoke
     }
     const created: Promise<AgentRunner> = createRunner(
-      { session, workspace, repo, askBeforeWeb, ...(resume && { resume }) },
+      {
+        session,
+        cwd: home.cwd,
+        ...(home.workspace && { workspace: home.workspace, repo: home.repo }),
+        askBeforeWeb,
+        ...(resume && { resume }),
+      },
       {
         onOutput: ({ rawPayload, turnId, userMessageId }) => {
           if (dropped.has(created)) return
@@ -594,7 +651,9 @@ export function createSessionService({
           void setStatus(session.id, 'running').catch(() => {})
           // As when a message starts a turn: the limit no longer holds the chat.
           if (current?.usageLimit) void setUsageLimit(session.id, null).catch(() => {})
-          const workspace = db.reads.getWorkspace(session.workspaceId)
+          const workspace = session.workspaceId
+            ? db.reads.getWorkspace(session.workspaceId)
+            : undefined
           if (!checkpoint || !workspace) return undefined
           const writesAllowed = takeCheckpoint(session.id, workspace, turnId, 'start')
           startCheckpoints.set(turnId, writesAllowed)
@@ -665,6 +724,53 @@ export function createSessionService({
     if (db.reads.getWorkspace(workspaceId)?.state === 'archived') {
       throw new ProtocolError('invalid_input', 'Unarchive the workspace first.')
     }
+  }
+
+  /** Throws for a chat whose workspace or change is archived. */
+  function requireChatUnarchived(session: SessionRow) {
+    if (session.workspaceId) return requireUnarchived(session.workspaceId)
+    const change = session.changeId ? db.reads.getChange(session.changeId) : undefined
+    if (change?.archivedAt != null) {
+      throw new ProtocolError('invalid_input', 'Restore the change first.')
+    }
+  }
+
+  /**
+   * The workspace whose files a chat can change. A chat about a whole change has none: what
+   * changes files (rewinding them, undoing a file) is refused for it.
+   */
+  function filesOf(session: SessionRow): string {
+    if (session.workspaceId) return session.workspaceId
+    throw new ProtocolError(
+      'invalid_input',
+      'This chat is about a whole change, so it has no files of its own to put back.',
+    )
+  }
+
+  /** Where a chat works, and what with; throws when that's gone. */
+  function homeOf(session: SessionRow): Home {
+    if (session.workspaceId) {
+      const workspace = db.reads.getWorkspace(session.workspaceId)
+      const repo = workspace && db.reads.getRepo(workspace.repoId)
+      if (!workspace || !repo) {
+        throw new ProtocolError('not_found', 'That workspace no longer exists.')
+      }
+      return { workspace, repo, cwd: workspace.directoryPath }
+    }
+    const change = session.changeId ? db.reads.getChange(session.changeId) : undefined
+    if (!change || !changeFolder) {
+      throw new ProtocolError('not_found', 'That change no longer exists.')
+    }
+    const cwd = changeFolder(change.id)
+    mkdirSync(cwd, { recursive: true })
+    return { change, cwd }
+  }
+
+  /** What the first-message block and mentions are worked out from. */
+  async function chatContext(home: Home): Promise<ChatContext> {
+    return home.workspace
+      ? workspaceContext(db, home.workspace, home.repo)
+      : changeChatContext(db, home.change, home.cwd)
   }
 
   /** Throws while git is mid-operation in the workspace's files. */
@@ -811,17 +917,20 @@ export function createSessionService({
     typed: ExtensionMention[] | undefined,
   ): Promise<string> {
     const session = db.reads.getSession(sessionId)
-    const workspace = session && db.reads.getWorkspace(session.workspaceId)
-    const repo = workspace && db.reads.getRepo(workspace.repoId)
-    if (!workspace || !repo) return message
-    const context = await workspaceContext(db, workspace, repo)
+    let home: Home
+    try {
+      if (!session) return message
+      home = homeOf(session)
+    } catch {
+      return message
+    }
     const { prompt } = await enrichMessage({
       message,
       first: false,
-      workspace: context,
+      workspace: await chatContext(home),
       attachments,
       template: artifactTemplate,
-      ...(fromUser && mentionsIn(workspace.id)),
+      ...(fromUser && home.workspace && mentionsIn(home.workspace.id)),
       // Not looked for a second time.
       ...(typed && { typedMentions: async () => typed }),
     })
@@ -898,7 +1007,9 @@ export function createSessionService({
     }
     // A closed chat's queue waits for it to be opened again.
     if (session.closedAt !== null) return false
-    if (db.reads.getWorkspace(session.workspaceId)?.state !== 'ready') return false
+    if (session.workspaceId && db.reads.getWorkspace(session.workspaceId)?.state !== 'ready') {
+      return false
+    }
     const events = log.read(sessionId)
     // What's queued would only fail too: it waits for a turn that gets through.
     if (endedTurnId !== undefined && signInFailureOf(events)) return false
@@ -947,7 +1058,7 @@ export function createSessionService({
     async close(sessionId: string, { discard = false }: { discard?: boolean } = {}) {
       const session = db.reads.getSession(sessionId)
       if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
-      requireUnarchived(session.workspaceId)
+      requireChatUnarchived(session)
       if (rewinding.has(sessionId)) {
         throw new ProtocolError('invalid_input', 'The chat is being rewound. Try again shortly.')
       }
@@ -967,7 +1078,7 @@ export function createSessionService({
     async reopen(sessionId: string) {
       const session = db.reads.getSession(sessionId)
       if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
-      requireUnarchived(session.workspaceId)
+      requireChatUnarchived(session)
       await reopenIfClosed(session)
     },
 
@@ -994,6 +1105,26 @@ export function createSessionService({
         workspaceId,
         agentType: agent ?? newChatAgent(),
         ...(id && { id }),
+        ...(title && { title }),
+        ...(model && { model }),
+      })
+      usage?.chatStarted(chatRef(made), made.model)
+      return toSession(made)
+    },
+
+    /** A chat about a whole change, working in the change's own folder. */
+    async createChat(
+      changeId: string,
+      { title, model, agent }: { title?: string; model?: string; agent?: AgentType } = {},
+    ): Promise<Session> {
+      const change = db.reads.getChange(changeId)
+      if (!change) throw new ProtocolError('not_found', 'That change no longer exists.')
+      if (change.archivedAt !== null) {
+        throw new ProtocolError('invalid_input', 'Restore the change first.')
+      }
+      const made = await db.write('createSession', {
+        changeId,
+        agentType: agent ?? newChatAgent(),
         ...(title && { title }),
         ...(model && { model }),
       })
@@ -1077,17 +1208,22 @@ export function createSessionService({
         if (queuedId) await ending.get(sessionId)
         const session = db.reads.getSession(sessionId)
         if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
-        if (rewinding.has(sessionId) || restoring.has(session.workspaceId)) {
+        if (
+          rewinding.has(sessionId) ||
+          (session.workspaceId !== null && restoring.has(session.workspaceId))
+        ) {
           throw new ProtocolError(
             'invalid_input',
             'Files are being put back. Try again in a moment.',
           )
         }
-        requireUnarchived(session.workspaceId)
+        requireChatUnarchived(session)
         await reopenIfClosed(session)
         // Still being set up: it waits for setup, like the workspace's first message. A usage
         // limit holds it too, until the chat carries on.
-        const setup = db.reads.getWorkspace(session.workspaceId)?.state
+        const setup = session.workspaceId
+          ? db.reads.getWorkspace(session.workspaceId)?.state
+          : 'ready'
         const waitsForSetup = setup === 'initializing' || setup === 'setting_up'
         const limited = !resume && !isBusy(session.status) && heldByLimit(session)
         if (!queuedId && (waitsForSetup || limited)) {
@@ -1136,12 +1272,11 @@ export function createSessionService({
           return { ...queued, state: 'queued' }
         }
         if (isBusy(session.status)) return whileBusy()
-        const workspace = db.reads.getWorkspace(session.workspaceId)
-        if (workspace?.state !== 'ready') {
+        const home = homeOf(session)
+        const { workspace, repo } = home
+        if (workspace && workspace.state !== 'ready') {
           throw new ProtocolError('invalid_input', 'The workspace isn’t ready yet.')
         }
-        const repo = db.reads.getRepo(workspace.repoId)
-        if (!repo) throw new ProtocolError('not_found', 'That repository no longer exists.')
         // The agent sees the message with its context; the log keeps it as typed.
         const events = log.read(sessionId)
         const lastSent = events.findLast(
@@ -1151,20 +1286,18 @@ export function createSessionService({
         // The agent knows nothing of the workspace at the start, or once it has cleared.
         const unaware =
           first || (lastSent?.type === 'userMessage' && clearsConversation(lastSent.message))
-        const preferences = repoPrompt(
-          repo.prompts,
-          'general',
-          db.reads.getSetting(GENERAL_PROMPT_SETTING),
-        )
+        // A change's chat has no one repository: the user's general prompt alone.
+        const general = db.reads.getSetting(GENERAL_PROMPT_SETTING)
+        const preferences = repo ? repoPrompt(repo.prompts, 'general', general) : general
         const enriched = await enrichMessage({
           message,
           first: unaware,
-          workspace: await workspaceContext(db, workspace, repo),
+          workspace: await chatContext(home),
           preferences,
           attachments,
           revertedFiles: revertedSinceLastMessage(events),
           template: artifactTemplate,
-          ...(!senderSessionId && !senderExtension && mentionsIn(workspace.id)),
+          ...(!senderSessionId && !senderExtension && workspace && mentionsIn(workspace.id)),
         })
         // A turn that just ended finishes first (a queued message can be promoted meanwhile).
         await ending.get(sessionId)
@@ -1218,11 +1351,9 @@ export function createSessionService({
         const running = setStatus(sessionId, 'running')
         // The user is here, so this activity is seen.
         const now = Date.now()
-        const seen = db.write('updateWorkspace', {
-          id: workspace.id,
-          lastActivityAt: now,
-          lastViewedAt: now,
-        })
+        const seen =
+          workspace &&
+          db.write('updateWorkspace', { id: workspace.id, lastActivityAt: now, lastViewedAt: now })
         // The session shows the model its latest turn asked for.
         const shown =
           model && model !== session.model
@@ -1230,14 +1361,12 @@ export function createSessionService({
             : undefined
         // The turn starts now; its tools wait for the checkpoint before changing anything.
         let writesAllowed: Promise<void> | undefined
-        if (checkpoint) {
+        if (checkpoint && workspace) {
           writesAllowed = takeCheckpoint(sessionId, workspace, turnId, 'start')
           startCheckpoints.set(turnId, writesAllowed)
         }
         const images =
-          session.agentType === 'copilot'
-            ? imageAttachments(attachments, workspace.directoryPath)
-            : []
+          session.agentType === 'copilot' ? imageAttachments(attachments, home.cwd) : []
         runner.send({
           turnId,
           userMessageId,
@@ -1249,7 +1378,8 @@ export function createSessionService({
           writesAllowed,
         })
         await Promise.all([unlimited, stored, running, seen, shown])
-        if (first) {
+        // Names the workspace's branch and chat; a change's chat keeps its name.
+        if (first && workspace) {
           onFirstMessage?.({ session, workspace, repo, message: displayMessage(message) })
         }
         return { userMessageId, turnId, state: 'sent' }
@@ -1286,10 +1416,11 @@ export function createSessionService({
       const runner = await runners.get(sessionId)?.catch(() => undefined)
       const fromUser = !senderSessionId && !senderExtension
       // Files and mentions need naming; anything else goes in as typed.
-      const workspaceId = db.reads.getSession(sessionId)?.workspaceId ?? ''
+      const workspaceId = db.reads.getSession(sessionId)?.workspaceId
       const named = message.includes('⟦')
       // With mentions in it, enriching looks for typed ones itself, outside them.
-      const typed = fromUser && !named ? await typedMentions?.(workspaceId, message) : undefined
+      const typed =
+        fromUser && !named && workspaceId ? await typedMentions?.(workspaceId, message) : undefined
       const prompt =
         attachments || named || typed?.length
           ? await steeredPrompt(sessionId, message, attachments, fromUser, typed)
@@ -1363,7 +1494,7 @@ export function createSessionService({
     ): Promise<{ message: string; attachments?: MessageAttachment[] }> {
       const session = db.reads.getSession(sessionId)
       if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
-      requireUnarchived(session.workspaceId)
+      requireChatUnarchived(session)
       // Copilot has no way to continue a conversation from an earlier point.
       if (session.agentType !== 'claude') {
         throw new ProtocolError(
@@ -1372,7 +1503,8 @@ export function createSessionService({
         )
       }
       // Checked before anything is stopped.
-      if (resetFiles) await requireWorkspaceGitIdle(session.workspaceId, 'resetting its files')
+      const files = resetFiles ? filesOf(session) : undefined
+      if (files) await requireWorkspaceGitIdle(files, 'resetting its files')
       const events = log.read(sessionId, { types: ['userMessage', 'checkpointCreated'] })
       const target = events.find(
         (e) => e.type === 'userMessage' && e.state === 'sent' && e.id === userMessageId,
@@ -1396,13 +1528,13 @@ export function createSessionService({
           'The files from before that message weren’t saved. Rewind without resetting files.',
         )
       }
-      if (resetFiles) requireQuietWorkspace(session.workspaceId, sessionId)
+      if (files) requireQuietWorkspace(files, sessionId)
       rewinding.add(sessionId)
-      if (resetFiles) restoring.add(session.workspaceId)
+      if (files) restoring.add(files)
       try {
         await dropRunner(sessionId)
-        if (resetFiles && checkpointId) {
-          const checkouts = checkoutsIn(session.workspaceId)
+        if (files && checkpointId) {
+          const checkouts = checkoutsIn(files)
           // All are there before any is changed.
           for (const checkout of checkouts) {
             await checkpointTree(checkout.path, checkpointId).catch((error) => {
@@ -1446,7 +1578,7 @@ export function createSessionService({
         }
       } finally {
         rewinding.delete(sessionId)
-        restoring.delete(session.workspaceId)
+        if (files) restoring.delete(files)
       }
     },
 
@@ -1467,11 +1599,12 @@ export function createSessionService({
       if (!start || !change) {
         throw new ProtocolError('invalid_input', 'That turn’s change to the file wasn’t saved.')
       }
-      await requireWorkspaceGitIdle(session.workspaceId, 'undoing changes')
-      requireQuietWorkspace(session.workspaceId)
-      restoring.add(session.workspaceId)
+      const files = filesOf(session)
+      await requireWorkspaceGitIdle(files, 'undoing changes')
+      requireQuietWorkspace(files)
+      restoring.add(files)
       try {
-        const checkouts = checkoutsIn(session.workspaceId)
+        const checkouts = checkoutsIn(files)
         const found = requireCheckout(checkouts, path)
         const old = change.oldPath && requireCheckout(checkouts, change.oldPath).path
         const paths = old ? [found.path, old] : [found.path]
@@ -1488,7 +1621,7 @@ export function createSessionService({
           { type: 'agent', eventId: randomUUID(), rawPayload: { ...reverted } },
         ])
       } finally {
-        restoring.delete(session.workspaceId)
+        restoring.delete(files)
       }
     },
 
@@ -1524,7 +1657,7 @@ export function createSessionService({
     async pauseQueue(sessionId: string, paused: boolean) {
       const session = db.reads.getSession(sessionId)
       if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
-      requireUnarchived(session.workspaceId)
+      requireChatUnarchived(session)
       if (paused && pendingMessages(log.read(sessionId)).length === 0) return
       await setQueuePaused(sessionId, paused)
       if (!paused) await drain(sessionId)
@@ -1537,7 +1670,7 @@ export function createSessionService({
     async resumeAfterLimit(sessionId: string, { model }: { model?: string } = {}) {
       const session = db.reads.getSession(sessionId)
       if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
-      requireUnarchived(session.workspaceId)
+      requireChatUnarchived(session)
       const limit = session.usageLimit
       if (!limit || resuming.has(sessionId)) return
       if (isBusy(session.status)) {
@@ -1575,7 +1708,7 @@ export function createSessionService({
     async retryAfterSignIn(sessionId: string, { model }: { model?: string } = {}) {
       const session = db.reads.getSession(sessionId)
       if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
-      requireUnarchived(session.workspaceId)
+      requireChatUnarchived(session)
       if (isBusy(session.status) || resuming.has(sessionId)) {
         throw new ProtocolError('invalid_input', 'The chat is already working.')
       }
@@ -1608,7 +1741,7 @@ export function createSessionService({
     async scheduleLimitResume(sessionId: string, scheduled: boolean) {
       const session = db.reads.getSession(sessionId)
       if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
-      requireUnarchived(session.workspaceId)
+      requireChatUnarchived(session)
       const limit = session.usageLimit
       if (!limit) throw new ProtocolError('invalid_input', 'The chat isn’t held by a usage limit.')
       if (scheduled && limit.resetsAt === undefined) {
@@ -1620,7 +1753,7 @@ export function createSessionService({
     async dismissLimit(sessionId: string) {
       const session = db.reads.getSession(sessionId)
       if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
-      requireUnarchived(session.workspaceId)
+      requireChatUnarchived(session)
       if (!session.usageLimit) return
       // What was held doesn't send by surprise: the user resumes the queue.
       if (pendingMessages(log.read(sessionId)).length > 0) await setQueuePaused(sessionId, true)
@@ -1694,7 +1827,7 @@ export function createSessionService({
     ): Promise<{ userMessageId: string }> {
       const session = db.reads.getSession(sessionId)
       if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
-      requireUnarchived(session.workspaceId)
+      requireChatUnarchived(session)
       await reopenIfClosed(session)
       const userMessageId = id ?? randomUUID()
       await append(sessionId, [
