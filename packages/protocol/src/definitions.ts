@@ -462,6 +462,8 @@ export const commands = {
   'workspaces.create': defineCommand({
     input: z.object({
       repoId: z.string(),
+      /** The change to join; it starts a change of its own otherwise. */
+      changeId: z.string().optional(),
       targetBranch: z.string().min(1).max(255).optional(),
       /** Start from a branch, a pull request (whose base it then targets) or an issue. */
       from: WorkspaceSource.optional(),

@@ -77,6 +77,7 @@ export async function createWorkspace(
     targetBranch,
     start,
     id,
+    changeId,
   }: {
     repoId: string
     /** The name asked for; taken ones get a number. A made-up one if not given. */
@@ -85,6 +86,8 @@ export async function createWorkspace(
     start?: StartFrom
     /** Chosen by the caller (an agent's CreateWorkspace). */
     id?: string
+    /** The change to join; it starts a change of its own otherwise. */
+    changeId?: string
   },
   {
     random = Math.random,
@@ -103,6 +106,11 @@ export async function createWorkspace(
   const members = project ? db.reads.listProjectRepos(repo.id) : [repo]
   const first = members[0]
   if (!first) throw new ProtocolError('invalid_input', `${repo.name} has no repositories.`)
+  const change = changeId ? db.reads.getChange(changeId) : undefined
+  if (changeId && !change) throw new ProtocolError('not_found', 'That change no longer exists.')
+  if (change?.archivedAt != null) {
+    throw new ProtocolError('invalid_input', 'Restore the change first.')
+  }
   if (project && (start || targetBranch)) {
     throw new ProtocolError(
       'invalid_input',
@@ -144,6 +152,9 @@ export async function createWorkspace(
     parentDir,
     targetBranch: targetBranch ?? first.defaultBranch,
     ...(id && { id }),
+    ...(changeId && { changeId }),
+    // Joining a change: its branch, or the next free name like it where this repository has it.
+    ...(!start && change?.branch && { branch: uniqueBranch(change.branch, branches) }),
     ...(start && {
       branch: start.reuse ? start.branch : uniqueBranch(start.branch, branches),
     }),
