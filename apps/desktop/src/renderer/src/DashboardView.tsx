@@ -8,11 +8,15 @@ import {
   type WorkspaceStatus,
 } from '@batonstand/protocol'
 import * as ContextMenu from '@radix-ui/react-context-menu'
+import { useState } from 'react'
 import { useArchiveRequests } from './archive-requests.ts'
-import { ChangeNote, GroupSuggestion } from './ChangeIntro.tsx'
-import { useChangeAttention, useChangeCommand, useChanges } from './changes.ts'
+import { ChangeNote } from './ChangeIntro.tsx'
+import { ChangeRefs, Pill, StateIcon } from './change-bits.tsx'
+import { memberState, readyCount } from './change-state.ts'
+import { useArchivedChanges, useChangeAttention, useChangeCommand, useChanges } from './changes.ts'
 import { useHomeView } from './home-view.ts'
 import { draggableCard, KanbanColumn } from './Kanban.tsx'
+import { useNewChangeDialog } from './NewChangeDialog.tsx'
 import { useNewWorkspaceDialog } from './NewWorkspaceDialog.tsx'
 import { byLastActive } from './palette-model.ts'
 import { useSelection } from './selection.ts'
@@ -25,7 +29,7 @@ import { useSetStatus } from './workspaces.ts'
 
 /** What a column holds: a change of several workspaces, or a workspace by itself. */
 type Card =
-  | { kind: 'change'; change: Change; members: Workspace[] }
+  | { kind: 'change'; change: Change; members: Workspace[]; archived?: boolean }
   | { kind: 'workspace'; w: Workspace }
 
 function Card({ workspace, repo }: { workspace: Workspace; repo: Repo | undefined }) {
@@ -95,10 +99,23 @@ const REASONS: Record<AttentionReason, string> = {
   readyToMerge: 'is ready to merge',
 }
 
-/** A change of several workspaces: one card, with how many are ready. */
-function ChangeCard({ change, members }: { change: Change; members: Workspace[] }) {
+function ChangeCard({
+  change,
+  members,
+  repoName,
+  archived = false,
+}: {
+  change: Change
+  members: Workspace[]
+  repoName: (w: Workspace) => string
+  archived?: boolean
+}) {
   const select = useSelection((state) => state.select)
-  const working = members.filter((w) => w.activity === 'working').length
+  const attention = useChangeAttention()
+  const ready = readyCount(members)
+  const total = members.length
+  const prs = members.reduce((n, w) => n + w.pullRequestNumbers.length, 0)
+  const failing = attention.some((a) => a.changeId === change.id && a.reason === 'checksFailing')
   return (
     <li
       data-card={change.title}
@@ -108,60 +125,126 @@ function ChangeCard({ change, members }: { change: Change; members: Workspace[] 
       <button
         type="button"
         onClick={() => select({ kind: 'change', id: change.id })}
-        className="flex w-full flex-col gap-1 rounded-md border border-border bg-bg-elevated p-2 text-left text-sm hover:border-fg/30"
+        className={`flex w-full flex-col gap-2 rounded-md border border-accent/50 bg-accent/5 p-2 text-left text-sm hover:border-accent ${archived ? 'opacity-60' : ''}`}
       >
         <span className="flex w-full items-center gap-2">
+          <span className="shrink-0 text-accent">◆</span>
           <span className="min-w-0 flex-1 truncate font-medium">{change.title}</span>
-          <span className="shrink-0 text-xs text-fg-muted">{members.length} workspaces</span>
+          {archived && <Pill>Archived</Pill>}
         </span>
-        <span className="flex flex-wrap gap-x-2 text-xs text-fg-muted">
-          {members.map((w) => (
-            <span key={w.id} className="flex items-center gap-1">
-              <StatusIcon status={rowStatus(w)} />
-            </span>
-          ))}
-          {working > 0 && <span>{working} working</span>}
-          {setupLabel(members) && <span>{setupLabel(members)}</span>}
+        <ChangeRefs refs={change.refs} />
+        <span className="flex items-center gap-2 text-xs text-fg-muted">
+          <span
+            role="progressbar"
+            aria-label="Workspaces ready"
+            aria-valuemin={0}
+            aria-valuemax={total}
+            aria-valuenow={ready}
+            tabIndex={-1}
+            className="h-1 flex-1 rounded-full bg-fg/10"
+          >
+            <span
+              className="block h-1 rounded-full bg-accent"
+              style={{ width: `${(ready / Math.max(total, 1)) * 100}%` }}
+            />
+          </span>
+          {ready}/{total} ready
         </span>
-        {change.breaking.length > 0 && (
-          <span className="text-xs text-warning">Can’t be released in any order</span>
+        <span className="flex flex-col gap-0.5">
+          {members.map((w) => {
+            const state = memberState(w, members)
+            const waitsFor = members.find((m) => m.id === w.dependsOn)
+            return (
+              <span key={w.id} className="flex items-center gap-2 py-0.5">
+                <StateIcon state={state} />
+                <span className="min-w-0 flex-1 truncate">
+                  <span className="text-fg-muted">{repoName(w)}: </span>
+                  {w.name}
+                </span>
+                {state === 'blocked' && waitsFor && (
+                  <span className="shrink-0 text-xs text-danger">
+                    waits for {repoName(waitsFor)}
+                  </span>
+                )}
+                {w.pullRequestNumbers.length > 0 && (
+                  <span className="shrink-0 text-xs text-fg-muted">
+                    {w.pullRequestNumbers.map((n) => `#${n}`).join(' ')}
+                  </span>
+                )}
+              </span>
+            )
+          })}
+        </span>
+        {(setupLabel(members) || change.breaking.length > 0 || prs > 0 || failing) && (
+          <span className="flex flex-wrap items-center gap-2 border-t border-border pt-1.5 text-xs">
+            {setupLabel(members) && <span className="text-fg-muted">{setupLabel(members)}</span>}
+            {prs > 0 && <span className="text-fg-muted">{prs} PRs</span>}
+            {failing && <Pill tone="bad">CI failing</Pill>}
+            {change.breaking.length > 0 && <Pill tone="warn">Can’t be released in any order</Pill>}
+          </span>
         )}
       </button>
     </li>
   )
 }
 
-/** What in the changes needs the user, each a way in. */
+/** How pressing each reason is: failures first, then what waits, then what is ready. */
+const TONE: Record<AttentionReason, 'bad' | 'warn' | 'ok'> = {
+  waiting: 'warn',
+  failed: 'bad',
+  setupFailed: 'bad',
+  checksFailing: 'bad',
+  changesRequested: 'warn',
+  conflicts: 'bad',
+  readyToMerge: 'ok',
+}
+const TONE_DOT = { ok: 'bg-success', warn: 'bg-warning', bad: 'bg-danger' }
+const TONE_ORDER = { bad: 0, warn: 1, ok: 2 }
+
+/** Across the changes: what needs the user, most pressing first. */
 function NeedsYou({ changes }: { changes: Change[] }) {
   const items = useChangeAttention()
   const select = useSelection((state) => state.select)
-  const shown = items.filter((item) => changes.some((c) => c.id === item.changeId))
-  if (shown.length === 0) return null
+  const shown = items
+    .filter((item) => changes.some((c) => c.id === item.changeId))
+    .sort((a, b) => TONE_ORDER[TONE[a.reason]] - TONE_ORDER[TONE[b.reason]])
   return (
-    <section aria-label="Needs you" className="flex flex-col gap-1 px-6 pt-3 text-sm">
-      <h2 className="text-xs font-medium text-fg-muted">Needs you</h2>
-      <ul className="flex flex-wrap gap-2">
-        {shown.map((item) => {
-          const change = changes.find((c) => c.id === item.changeId)
-          return (
-            <li key={`${item.changeId}:${item.workspaceId}:${item.reason}`}>
-              <button
-                type="button"
-                onClick={() =>
-                  select(
-                    item.workspaceId
-                      ? { kind: 'workspace', id: item.workspaceId }
-                      : { kind: 'change', id: item.changeId },
-                  )
-                }
-                className="rounded-md border border-warning/50 bg-warning/10 px-2 py-1 hover:bg-warning/20"
-              >
-                <b>{change?.title}</b> {REASONS[item.reason]}
-              </button>
-            </li>
-          )
-        })}
-      </ul>
+    <section aria-label="Needs you" className="flex flex-col gap-2 px-6 pt-3">
+      <h2 className="text-xs font-medium text-fg-muted">
+        {shown.length === 0 ? 'Nothing needs you' : `Needs you · ${shown.length}`}
+      </h2>
+      {shown.length > 0 && (
+        <ul className="flex gap-2 overflow-x-auto pb-1">
+          {shown.map((item) => {
+            const change = changes.find((c) => c.id === item.changeId)
+            return (
+              <li key={`${item.changeId}:${item.workspaceId}:${item.reason}`} className="shrink-0">
+                <button
+                  type="button"
+                  onClick={() =>
+                    select(
+                      item.workspaceId
+                        ? { kind: 'workspace', id: item.workspaceId }
+                        : { kind: 'change', id: item.changeId },
+                    )
+                  }
+                  className="flex max-w-72 items-start gap-2 rounded-md border border-border bg-bg-elevated px-2.5 py-1.5 text-left text-sm hover:border-fg/30"
+                >
+                  <span
+                    className={`mt-1.5 size-2 shrink-0 rounded-full ${TONE_DOT[TONE[item.reason]]}`}
+                  />
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium">{change?.title}</span>
+                    <span className="block truncate text-xs text-fg-muted">
+                      {REASONS[item.reason]}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
     </section>
   )
 }
@@ -180,25 +263,39 @@ export function DashboardView({
   const setStatus = useSetStatus()
   const changeStatus = useChangeCommand('changes.setStatus')
   const changes = useChanges().data ?? []
+  const archivedChanges = useArchivedChanges().data ?? []
+  const [filter, setFilter] = useState('')
+  const [showArchived, setShowArchived] = useState(false)
   const openDialog = useNewWorkspaceDialog((state) => state.openIn)
   // A repository since removed has no tab.
   const project = repos.some((r) => r.id === board) ? board : null
   const everything = [...workspaces, ...archived]
   const listed = everything.filter((w) => !project || w.repoId === project).sort(byLastActive)
+  const words = filter.trim().toLowerCase()
+  const matches = (...texts: string[]) =>
+    words === '' || texts.some((text) => text.toLowerCase().includes(words))
+  const repoOf = (w: Workspace) => repos.find((r) => r.id === w.repoId)?.name ?? 'repository'
   // A change of several workspaces is one card; a workspace alone, or archived, is its own.
-  const grouped = changes
-    .map((change) => ({
+  const grouped = [
+    ...changes.map((change) => ({ change, gone: false })),
+    ...(showArchived ? archivedChanges.map((change) => ({ change, gone: true })) : []),
+  ]
+    .map(({ change, gone }) => ({
       change,
+      archived: gone,
       members: change.workspaceIds
-        .map((id) => workspaces.find((w) => w.id === id))
+        .map((id) => (gone ? archived : workspaces).find((w) => w.id === id))
         .filter((w): w is Workspace => w !== undefined)
         .filter((w) => !project || w.repoId === project),
     }))
     .filter((g) => g.members.length > 1)
+    .filter((g) => matches(g.change.title, ...g.members.flatMap((w) => [repoOf(w), w.name])))
   const inChange = new Set(grouped.flatMap((g) => g.members.map((w) => w.id)))
   const cards: Card[] = [
     ...grouped.map((g) => ({ kind: 'change' as const, ...g })),
-    ...listed.filter((w) => !inChange.has(w.id)).map((w) => ({ kind: 'workspace' as const, w })),
+    ...listed
+      .filter((w) => !inChange.has(w.id) && matches(w.name, w.branch, repoOf(w)))
+      .map((w) => ({ kind: 'workspace' as const, w })),
   ]
   const statusOf = (card: Card) => (card.kind === 'change' ? card.change.status : card.w.status)
   const move = (id: string, status: WorkspaceStatus) => {
@@ -227,6 +324,31 @@ export function DashboardView({
             </button>
           ))}
         </div>
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <input
+            type="search"
+            aria-label="Filter the board"
+            placeholder="Filter"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+            className="w-48 rounded-md border border-border bg-bg px-2 py-1"
+          />
+          <label className="flex items-center gap-1.5 text-fg-muted">
+            <input
+              type="checkbox"
+              checked={showArchived}
+              onChange={(event) => setShowArchived(event.target.checked)}
+            />
+            Show archived changes
+          </label>
+          <button
+            type="button"
+            onClick={() => useNewChangeDialog.getState().show()}
+            className="ml-auto rounded-md border border-border px-3 py-1 hover:bg-fg/5"
+          >
+            New change
+          </button>
+        </div>
         {(setStatus.error ?? changeStatus.error) && (
           <p role="alert" className="text-sm text-danger">
             Couldn’t move it: {(setStatus.error ?? changeStatus.error)?.message}
@@ -234,7 +356,6 @@ export function DashboardView({
         )}
       </header>
       <ChangeNote />
-      <GroupSuggestion workspaces={workspaces} />
       <NeedsYou changes={changes} />
       {cards.length === 0 ? (
         <div className="grid flex-1 place-content-center justify-items-center gap-3 text-sm text-fg-muted">
@@ -259,7 +380,13 @@ export function DashboardView({
             >
               {(card) =>
                 card.kind === 'change' ? (
-                  <ChangeCard key={card.change.id} change={card.change} members={card.members} />
+                  <ChangeCard
+                    key={card.change.id}
+                    change={card.change}
+                    members={card.members}
+                    repoName={repoOf}
+                    archived={card.archived}
+                  />
                 ) : (
                   <Card
                     key={card.w.id}

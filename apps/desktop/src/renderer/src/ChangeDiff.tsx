@@ -1,9 +1,26 @@
 import { unwrap, type Workspace } from '@batonstand/protocol'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
+import { BOX, BOX_TITLE } from './change-bits.tsx'
 import { useSelection } from './selection.ts'
 
 /** What each workspace of a change edits, a tab to a repository. */
+/** What one workspace has edited against its target branch. */
+export function useDiffTotals(workspace: Workspace | undefined) {
+  return useQuery({
+    queryKey: ['change-diff', workspace?.id],
+    enabled: workspace !== undefined && workspace.state === 'ready',
+    queryFn: async () =>
+      unwrap(
+        await window.api.invoke('diff.list', {
+          workspaceId: workspace?.id ?? '',
+          scope: 'all',
+        }),
+      ),
+    staleTime: 10_000,
+  })
+}
+
 export function ChangeDiff({
   members,
   repoName,
@@ -14,36 +31,30 @@ export function ChangeDiff({
   const [picked, setPicked] = useState<string>()
   const select = useSelection((state) => state.select)
   const current = members.find((w) => w.id === picked) ?? members[0]
-  const diff = useQuery({
-    queryKey: ['change-diff', current?.id],
-    enabled: current !== undefined && current.state === 'ready',
-    queryFn: async () =>
-      unwrap(
-        await window.api.invoke('diff.list', { workspaceId: current?.id ?? '', scope: 'all' }),
-      ),
-    staleTime: 10_000,
-  })
+  const diff = useDiffTotals(current)
   if (!current) return null
   return (
-    <section aria-label="Diff" className="flex flex-col gap-1">
-      <h2 className="text-sm font-medium">Diff</h2>
-      <div
-        role="tablist"
-        aria-label="Repositories in the diff"
-        className="flex flex-wrap gap-1 text-sm"
-      >
-        {members.map((w) => (
-          <button
-            key={w.id}
-            type="button"
-            role="tab"
-            aria-selected={w.id === current.id}
-            onClick={() => setPicked(w.id)}
-            className="rounded-md px-2 py-1 text-fg-muted hover:bg-fg/5 aria-selected:bg-fg/10 aria-selected:text-fg"
-          >
-            {repoName(w)}
-          </button>
-        ))}
+    <section aria-label="Diff" className={`${BOX} flex flex-col gap-2`}>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className={BOX_TITLE}>Combined diff</h2>
+        <div
+          role="tablist"
+          aria-label="Repositories in the diff"
+          className="flex flex-wrap gap-1 text-xs"
+        >
+          {members.map((w) => (
+            <button
+              key={w.id}
+              type="button"
+              role="tab"
+              aria-selected={w.id === current.id}
+              onClick={() => setPicked(w.id)}
+              className="rounded-md px-2 py-0.5 text-fg-muted hover:bg-fg/5 aria-selected:bg-fg/10 aria-selected:text-fg"
+            >
+              {repoName(w)}
+            </button>
+          ))}
+        </div>
       </div>
       {diff.data && (
         <>
@@ -87,17 +98,20 @@ export function ChangeActivity({
   const recent = [...members]
     .filter((w) => w.lastActivityAt !== null)
     .sort((a, b) => (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0))
-  if (recent.length === 0) return null
   return (
-    <section aria-label="Activity" className="flex flex-col gap-1">
-      <h2 className="text-sm font-medium">Activity</h2>
-      <ul className="text-xs text-fg-muted">
-        {recent.map((w) => (
-          <li key={w.id}>
-            {repoName(w)}: {w.activity} · {timeAgo(w.lastActivityAt ?? 0)}
-          </li>
-        ))}
-      </ul>
+    <section aria-label="Activity" className={`${BOX} flex flex-col gap-2`}>
+      <h2 className={BOX_TITLE}>Activity</h2>
+      {recent.length === 0 ? (
+        <p className="text-sm text-fg-muted">Nothing yet.</p>
+      ) : (
+        <ul className="flex flex-col gap-1 text-xs text-fg-muted">
+          {recent.map((w) => (
+            <li key={w.id}>
+              {repoName(w)}: {w.activity} · {timeAgo(w.lastActivityAt ?? 0)}
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   )
 }

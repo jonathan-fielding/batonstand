@@ -3,6 +3,7 @@ import { tabListKeys } from '@batonstand/ui'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { ScrollText, TriangleAlert, X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { useAddWorkspace } from './AddWorkspaceDialog.tsx'
 import { ArtifactTab } from './ArtifactViews.tsx'
 import { WorkspaceImages } from './AttachmentChips.tsx'
 import { useArchiveRequests } from './archive-requests.ts'
@@ -10,6 +11,7 @@ import { useArtifact, useArtifactsEnabled } from './artifacts.ts'
 import { ChatTabs } from './ChatTabs.tsx'
 import { ChatView } from './ChatView.tsx'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
+import { useChanges } from './changes.ts'
 import { useChatActions, useChats } from './chats.ts'
 import { useCommands } from './commands.ts'
 import { useComposerRequests } from './composer-state.ts'
@@ -20,6 +22,7 @@ import { WorkspaceGitActions } from './GitActions.tsx'
 import { OpenInButton } from './OpenInButton.tsx'
 import { PreviewView } from './PreviewView.tsx'
 import { openDefaultPreview, previewLabel, usePreviews, usePreviewTabs } from './preview.ts'
+import { useSelection } from './selection.ts'
 import { useInterrupt } from './sessions.ts'
 import { useShortcuts } from './shortcuts.ts'
 import { TerminalPanel } from './TerminalPanel.tsx'
@@ -264,7 +267,34 @@ export function WorkspaceView({ workspace, repos }: { workspace: Workspace; repo
   const log = useWorkspaceLog(workspace, shownLog)
   const { run } = useSetupActions()
 
-  const heading = <h1 className={`truncate ${PAGE_TITLE}`}>{workspace.name}</h1>
+  const change = useChanges().data?.find((c) => c.id === workspace.changeId)
+  const shared = change !== undefined && change.workspaceIds.length > 1
+  const heading = (
+    <>
+      <h1 className={`truncate ${PAGE_TITLE}`}>{workspace.name}</h1>
+      {change &&
+        !archived &&
+        (shared ? (
+          <button
+            type="button"
+            title="Open the change this workspace is part of"
+            onClick={() => useSelection.getState().select({ kind: 'change', id: change.id })}
+            className="max-w-full truncate text-left text-sm text-accent hover:underline"
+          >
+            ◆ {change.title}
+          </button>
+        ) : (
+          <button
+            type="button"
+            title="Adds a workspace in another repository, and this becomes a change of several"
+            onClick={() => useAddWorkspace.getState().ask(change.id)}
+            className="max-w-full truncate text-left text-sm text-fg-muted hover:text-fg hover:underline"
+          >
+            + Add another workspace
+          </button>
+        ))}
+    </>
+  )
   const project = workspace.checkouts.some((checkout) => checkout.folder)
   const subtitleClass = 'truncate text-sm text-fg-muted'
   const subtitle = project ? (

@@ -157,7 +157,7 @@ describe('a chat about a whole change', () => {
     const folder = dir.path(`changes/${changeId}`)
     const link = join(dir.path('api-oak'), '.context/change-notes.md')
     expect(realpathSync(link)).toBe(realpathSync(join(folder, 'NOTES.md')))
-    expect(readNotes(folder)).toBe('# Team billing\n\nTeams pay\n\n')
+    expect(readNotes(folder)).toBe('# Shared notes\n\nTeams pay\n\n')
     writeFileSync(link, 'Amounts are in cents.')
     expect(readNotes(folder)).toBe('Amounts are in cents.')
   })

@@ -97,7 +97,8 @@ describe('merging the pull requests of a change, in the packaged app', () => {
     await expect
       .poll(() => page.getByTestId('github-account').textContent(), { timeout: 10_000 })
       .toBe('Signed in as @mona.')
-    await page.getByRole('button', { name: 'New change' }).click()
+    await page.getByRole('button', { name: 'More ways to start' }).click()
+    await page.getByRole('menuitem', { name: 'Change…' }).click()
     const dialog = page.getByRole('dialog', { name: 'New change' })
     await dialog.getByRole('textbox').fill('Add billing')
     await dialog.getByRole('checkbox', { name: 'widgets' }).check()

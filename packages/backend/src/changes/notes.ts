@@ -11,13 +11,16 @@ export const NOTES_LINK = '.context/change-notes.md'
 
 export const notesFile = (changeFolder: string) => join(changeFolder, 'NOTES.md')
 
-/** The notes, made with a heading the first time they're asked for. */
-export function ensureNotes(changeFolder: string, title: string, goal: string | null): string {
+/**
+ * The notes, made the first time they're asked for. Their heading doesn't name the change: a
+ * change is named after its first workspace until the user names it, and that name moves on.
+ */
+export function ensureNotes(changeFolder: string, _title: string, goal: string | null): string {
   const file = notesFile(changeFolder)
   if (!existsSync(file)) {
     mkdirSync(changeFolder, { recursive: true })
     const intro = goal ? `${goal}\n\n` : ''
-    writeFileSync(file, `# ${title}\n\n${intro}`, { flag: 'wx' })
+    writeFileSync(file, `# Shared notes\n\n${intro}`, { flag: 'wx' })
   }
   return file
 }

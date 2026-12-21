@@ -2,7 +2,7 @@ import { type AgentType, chatChoice, isAgentType, type Session, unwrap } from '@
 import { Composer, type ModelChoice } from '@batonstand/ui/composer'
 import { ApprovalCard, Transcript } from '@batonstand/ui/transcript'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { type ReactNode, useRef, useState } from 'react'
 import { useCommands } from './commands.ts'
 import { useComposerState } from './composer-state.ts'
 import { useFollowNewest } from './follow-newest.ts'
@@ -14,9 +14,12 @@ import { useNewChatChoice } from './settings.ts'
 export function ChangeChats({
   changeId,
   targets,
+  overview,
 }: {
   changeId: string
   targets: { id: string; name: string }[]
+  /** The change's overview: the first tab, before its chats. */
+  overview: ReactNode
 }) {
   const queryClient = useQueryClient()
   const key = ['changes', 'chats', changeId]
@@ -32,7 +35,8 @@ export function ChangeChats({
     queryFn: async () =>
       unwrap(await window.api.invoke('changes.chats', { id: changeId })).sessions,
   })
-  const [picked, setPicked] = useState<string>()
+  // The Overview tab is first and showing; the coordinator is the chat with no id.
+  const [picked, setPicked] = useState<string>(OVERVIEW)
   const add = useMutation<Session, Error>({
     mutationFn: async () =>
       unwrap(await window.api.invoke('changes.createChat', { changeId })).session,
@@ -46,7 +50,7 @@ export function ChangeChats({
       unwrap(await window.api.invoke('sessions.close', { sessionId }))
     },
     onSuccess: () => {
-      setPicked(undefined)
+      setPicked('')
       void queryClient.invalidateQueries({ queryKey: key })
     },
   })
@@ -55,71 +59,92 @@ export function ChangeChats({
   useCommands((command) => {
     if (command !== 'next-tab' && command !== 'previous-tab') return
     if (document.querySelector('dialog[open]')) return
-    const ids = ['', ...list.map((c) => c.id)]
-    const at = Math.max(0, ids.indexOf(picked ?? ''))
-    const to = ids[(at + (command === 'next-tab' ? 1 : -1) + ids.length) % ids.length]
-    setPicked(to || undefined)
+    const ids = [OVERVIEW, '', ...list.map((c) => c.id)]
+    const at = Math.max(0, ids.indexOf(picked))
+    setPicked(ids[(at + (command === 'next-tab' ? 1 : -1) + ids.length) % ids.length] ?? OVERVIEW)
   })
   const current = list.find((c) => c.id === picked)
+  const onOverview = picked === OVERVIEW
   const tab =
     'rounded-md px-2 py-1 text-fg-muted hover:bg-fg/5 aria-selected:bg-fg/10 aria-selected:text-fg'
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2">
+    <>
       <div
         role="tablist"
         aria-label="Chats of this change"
-        className="flex flex-wrap items-center gap-1 text-sm"
+        className="flex flex-wrap items-center gap-1 border-b border-border px-6 pb-2 text-sm"
       >
         <button
           type="button"
           role="tab"
-          aria-selected={!current}
+          aria-selected={onOverview}
           className={tab}
-          onClick={() => setPicked(undefined)}
+          onClick={() => setPicked(OVERVIEW)}
+        >
+          Overview
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={!onOverview && !current}
+          className={tab}
+          onClick={() => setPicked('')}
         >
           Coordinator
         </button>
         {list.map((c, n) => (
-          <button
+          <span
             key={c.id}
-            type="button"
-            role="tab"
-            aria-selected={c.id === current?.id}
-            className={tab}
-            onClick={() => setPicked(c.id)}
+            className={`flex items-center rounded-md ${c.id === current?.id ? 'bg-fg/10' : ''}`}
           >
-            {c.title ?? `Chat ${n + 1}`}
-          </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={c.id === current?.id}
+              className="rounded-md px-2 py-1 text-fg-muted hover:bg-fg/5 aria-selected:text-fg"
+              onClick={() => setPicked(c.id)}
+            >
+              {c.title ?? `Chat ${n + 1}`}
+            </button>
+            <button
+              type="button"
+              aria-label="Close chat"
+              onClick={() => close.mutate(c.id)}
+              className="rounded px-1 text-fg-muted hover:bg-fg/10 hover:text-fg"
+            >
+              ×
+            </button>
+          </span>
         ))}
         <button
           type="button"
           aria-label="New chat in this change"
-          title="New chat about the whole change"
+          title="New chat with this change’s context"
           className={tab}
           disabled={add.isPending}
           onClick={() => add.mutate()}
         >
           +
         </button>
-        {current && (
-          <button
-            type="button"
-            className={`${tab} ml-auto`}
-            onClick={() => close.mutate(current.id)}
-          >
-            Close chat
-          </button>
-        )}
       </div>
-      <ChangeChat
-        key={current?.id ?? 'coordinator'}
-        changeId={changeId}
-        targets={targets}
-        chat={current}
-      />
-    </div>
+      {onOverview ? (
+        <div className="min-h-0 flex-1 overflow-y-auto">{overview}</div>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col px-6 pb-4">
+          <ChangeChat
+            key={current?.id ?? 'coordinator'}
+            changeId={changeId}
+            targets={targets}
+            chat={current}
+          />
+        </div>
+      )}
+    </>
   )
 }
+
+/** The tab for the overview, which is no chat. */
+const OVERVIEW = 'overview'
 
 /**
  * A chat about a whole change: its coordinator, which reads every workspace and messages their
@@ -265,19 +290,20 @@ function Chat({
         </div>
       </section>
       {coordinator && feed.events.length === 0 && (
-        <div className="flex flex-wrap gap-1.5" aria-label="Suggestions">
+        <ul className="flex flex-wrap gap-1.5" aria-label="Suggestions">
           {SUGGESTIONS.map((text) => (
-            <button
-              key={text}
-              type="button"
-              disabled={send.isPending}
-              onClick={() => send.mutate(text)}
-              className="rounded-md border border-border px-2 py-1 text-left text-xs hover:bg-fg/5"
-            >
-              {text}
-            </button>
+            <li key={text}>
+              <button
+                type="button"
+                disabled={send.isPending}
+                onClick={() => send.mutate(text)}
+                className="rounded-md border border-border px-2 py-1 text-left text-xs hover:bg-fg/5"
+              >
+                {text}
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
       {coordinator && <Replies changeId={changeId} />}
       {feed.approvals.map((request) => (

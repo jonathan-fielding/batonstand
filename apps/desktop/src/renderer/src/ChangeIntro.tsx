@@ -90,23 +90,36 @@ export function GroupSuggestion({ workspaces }: { workspaces: Workspace[] }) {
   return (
     <aside
       aria-label="Group into a change"
-      className="mx-6 mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-border px-3 py-2 text-sm"
+      className="mx-1 mb-2 flex flex-col gap-1.5 rounded-lg border border-accent/40 bg-accent/5 p-2 text-xs"
     >
-      <p className="min-w-0 flex-1">
-        {first.workspaces.map((w) => w.name).join(' and ')} are both on <b>{first.branch}</b>. Group
-        them into one change?
+      <p>
+        <b>{first.workspaces.map((w) => w.name).join(' and ')}</b> are on{' '}
+        <code>{first.branch}</code>. Group them into a change?
       </p>
-      <button
-        type="button"
-        className={PRIMARY}
-        disabled={group.isPending}
-        onClick={() => group.mutate({ workspaceIds: first.workspaces.map((w) => w.id) })}
-      >
-        Group them
-      </button>
-      <button type="button" className={BUTTON} onClick={() => turnDown(first.branch)}>
-        Not now
-      </button>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          disabled={group.isPending}
+          onClick={() => group.mutate({ workspaceIds: first.workspaces.map((w) => w.id) })}
+          className="rounded-md border border-accent bg-accent px-2 py-0.5 text-on-accent hover:opacity-90 disabled:opacity-50"
+        >
+          Group them
+        </button>
+        <button
+          type="button"
+          onClick={() => useChangeIntro.getState().setOpen(true)}
+          className="rounded-md border border-border px-2 py-0.5 hover:bg-fg/5"
+        >
+          What’s a change?
+        </button>
+        <button
+          type="button"
+          onClick={() => turnDown(first.branch)}
+          className="ml-auto text-fg-muted hover:text-fg"
+        >
+          Not now
+        </button>
+      </div>
     </aside>
   )
 }
