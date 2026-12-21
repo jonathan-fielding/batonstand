@@ -45,6 +45,26 @@ function changeFor(db: Db, workspaceId: string, branch: string, changeId?: strin
   return { changeId, changePosition: (last?.position ?? -1) + 1 }
 }
 
+/**
+ * The branch a workspace joining `changeId` starts on: the change's, unless another workspace
+ * of the same repository already has it (a branch is checked out in one worktree at a time).
+ */
+function changeBranch(db: Db, repoId: string, changeId: string | undefined) {
+  if (!changeId) return undefined
+  const proposed = db
+    .select({ branch: changes.branch })
+    .from(changes)
+    .where(eq(changes.id, changeId))
+    .get()?.branch
+  if (!proposed) return undefined
+  const taken = db
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .where(and(eq(workspaces.repoId, repoId), eq(workspaces.branch, proposed)))
+    .get()
+  return taken ? undefined : proposed
+}
+
 /** Ports are set aside ten at a time, from here. */
 export const FIRST_PORT = 55_000
 export const PORTS_EACH = 10
@@ -355,7 +375,7 @@ export const writeOps = {
     )
     const name = candidates.find((candidate) => !used.has(candidate))
     if (!name) return undefined
-    const branchName = branch ?? `${branchPrefix}${name}`
+    const branchName = branch ?? changeBranch(db, repoId, changeId) ?? `${branchPrefix}${name}`
     const [row] = db
       .insert(workspaces)
       .values({
@@ -415,7 +435,22 @@ export const writeOps = {
     >,
   ) {
     const [row] = db.update(workspaces).set(values).where(eq(workspaces.id, id)).returning().all()
-    return row as typeof workspaces.$inferSelect | undefined
+    const updated = row as typeof workspaces.$inferSelect | undefined
+    // A change of one proposes its workspace's branch, so the next to join starts on it too.
+    if (updated && values.branch) {
+      const members = db
+        .select({ id: workspaces.id })
+        .from(workspaces)
+        .where(eq(workspaces.changeId, updated.changeId))
+        .all()
+      if (members.length === 1) {
+        db.update(changes)
+          .set({ branch: values.branch })
+          .where(eq(changes.id, updated.changeId))
+          .run()
+      }
+    }
+    return updated
   },
 
   /** Brings an archived workspace back to `initializing`, with ports no other now has. */

@@ -92,4 +92,30 @@ describe('changes', () => {
       dependsOn: null,
     })
   })
+
+  it('starts a joining workspace on the change’s branch, unless its repository has it', async () => {
+    const api = (await db.write('createRepo', { name: 'api', rootPath: dir.path('api') })).id
+    const join = (name: string, repo: string, changeId: string) =>
+      db.write('insertWorkspace', {
+        repoId: repo,
+        candidates: [name],
+        branchPrefix: 'alex/',
+        parentDir: dir.path(name),
+        targetBranch: 'main',
+        changeId,
+      })
+    const first = await workspace('pine')
+    expect((await join('pine-api', api, first.id))?.branch).toBe('feat/pine')
+    // Another of the same repository can't have the branch checked out as well.
+    expect((await join('pine-two', repoId, first.id))?.branch).toBe('alex/pine-two')
+  })
+
+  it('proposes the branch a change of one is renamed to, and keeps it once others join', async () => {
+    const ash = await workspace('birch')
+    await db.write('updateWorkspace', { id: ash.id, branch: 'fix/login-redirect' })
+    expect(db.reads.getChange(ash.id)?.branch).toBe('fix/login-redirect')
+    await workspace('hazel', ash.id)
+    await db.write('updateWorkspace', { id: ash.id, branch: 'fix/login' })
+    expect(db.reads.getChange(ash.id)?.branch).toBe('fix/login-redirect')
+  })
 })
