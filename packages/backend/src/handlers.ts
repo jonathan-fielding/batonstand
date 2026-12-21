@@ -35,6 +35,7 @@ import type { ArtifactService } from './artifacts/service.ts'
 import { createAttachmentService } from './attachments/service.ts'
 import { changeMapper } from './changes/mapper.ts'
 import { readNotes, writeNotes } from './changes/notes.ts'
+import { changePullRequestNote } from './changes/pull-requests.ts'
 import type { Database } from './db/index.ts'
 import { settingWrite } from './db/writes.ts'
 import { createDiffService } from './diff/service.ts'
@@ -432,6 +433,25 @@ export function createCommandHandlers({
     throw new ProtocolError('invalid_input', `None of the workspace’s repositories is ${name}.`)
   }
   /** The message a git header button sends the workspace's agent. */
+  /** What a pull request says about its change, when the change has several workspaces. */
+  const changeNoteFor = (workspace: { id: string; changeId: string; dependsOn: string | null }) => {
+    const change = db.reads.getChange(workspace.changeId)
+    if (!change) return undefined
+    const live = db.reads.listChangeWorkspaces(change.id).filter((w) => w.archivedAt === null)
+    if (live.length < 2) return undefined
+    const repoName = (w: { repoId: string }) =>
+      db.reads.getRepo(w.repoId)?.name ?? 'another repository'
+    const view = changeViews(db)(change)
+    const after = live.find((w) => w.id === workspace.dependsOn)
+    return changePullRequestNote({
+      title: view.title,
+      goal: change.goal,
+      refs: db.reads.listChangeRefs().filter((r) => r.changeId === change.id),
+      others: live.filter((w) => w.id !== workspace.id).map(repoName),
+      releaseAfter: after ? repoName(after) : null,
+      breaking: change.breaking.find((b) => b.workspaceId === workspace.id) ?? null,
+    })
+  }
   const actionMessage = async (
     workspaceId: string,
     action: AgentAction,
@@ -469,6 +489,7 @@ export function createCommandHandlers({
         })),
       )
     }
+    if (action === 'createPullRequest') context.change = changeNoteFor(workspace)
     if (aboutPull) {
       const github = githubRepo(remote?.url)?.toLowerCase()
       const mine = many
@@ -1242,6 +1263,27 @@ export function createCommandHandlers({
         }
       }
       return { workspaces: found }
+    },
+    'changes.openPullRequests': async ({ id }) => {
+      requireChange(id)
+      const asked: { workspaceId: string; error?: string }[] = []
+      const live = db.reads
+        .listChangeWorkspaces(id)
+        .filter((w) => w.archivedAt === null && w.state === 'ready')
+      for (const workspace of live) {
+        // One that already has an open pull request is left as it is.
+        if (db.reads.listPullRequests(workspace.id).some((pr) => pr.state === 'open')) continue
+        try {
+          await runAgentAction({ workspaceId: workspace.id, action: 'createPullRequest' })
+          asked.push({ workspaceId: workspace.id })
+        } catch (error) {
+          asked.push({
+            workspaceId: workspace.id,
+            error: error instanceof Error ? error.message : 'Couldn’t ask its agent.',
+          })
+        }
+      }
+      return { asked }
     },
     'changes.pullLatest': async ({ id }) => {
       requireChange(id)

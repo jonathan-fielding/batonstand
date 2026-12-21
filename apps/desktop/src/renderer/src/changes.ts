@@ -60,6 +60,7 @@ type ChangeCommand =
   | 'changes.run'
   | 'changes.stopRun'
   | 'changes.pullLatest'
+  | 'changes.openPullRequests'
   | 'changes.archive'
   | 'changes.restore'
   | 'changes.clearBreaking'

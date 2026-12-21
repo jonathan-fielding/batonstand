@@ -124,6 +124,7 @@ export function ChangeView({
   const run = useChangeCommand('changes.run')
   const stop = useChangeCommand('changes.stopRun')
   const pull = useChangeCommand('changes.pullLatest')
+  const openPulls = useChangeCommand('changes.openPullRequests')
   const clear = useChangeCommand('changes.clearBreaking')
   const order = useChangeCommand('changes.setDependsOn')
   const behind = useBranchStatus(change.id)
@@ -200,6 +201,27 @@ export function ChangeView({
             }
           >
             Pull latest in all
+          </button>
+          <button
+            type="button"
+            className={BUTTON}
+            disabled={openPulls.isPending}
+            title="Asks each workspace’s agent to open its pull request. Nothing is merged."
+            onClick={() =>
+              openPulls.mutate(
+                { id: change.id },
+                {
+                  onSuccess: ({ asked }) =>
+                    setMessage(
+                      asked.length === 0
+                        ? 'Every workspace already has a pull request.'
+                        : `Asked ${asked.filter((a) => !a.error).length} agents to open a pull request.`,
+                    ),
+                },
+              )
+            }
+          >
+            Open pull requests
           </button>
           <button
             type="button"
