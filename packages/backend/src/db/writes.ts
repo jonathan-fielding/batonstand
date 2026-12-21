@@ -367,6 +367,44 @@ export const writeOps = {
       .get()
   },
 
+  /**
+   * Puts existing workspaces together into one new change, in the order given. The changes
+   * they leave empty go, unless chats of their own are kept there.
+   */
+  groupWorkspaces(db: Db, { workspaceIds, title }: { workspaceIds: string[]; title?: string }) {
+    const rows = workspaceIds
+      .map((id) => db.select().from(workspaces).where(eq(workspaces.id, id)).get())
+      .filter((row): row is NonNullable<typeof row> => row !== undefined)
+    const first = rows[0]
+    if (!first) return undefined
+    const made = db
+      .insert(changes)
+      .values({ branch: first.branch, ...(title && { title }) })
+      .returning()
+      .get()
+    const left = new Set(rows.map((row) => row.changeId))
+    rows.forEach((row, position) => {
+      db.update(workspaces)
+        .set({ changeId: made.id, changePosition: position, dependsOn: null })
+        .where(eq(workspaces.id, row.id))
+        .run()
+    })
+    for (const id of left) {
+      const member = db
+        .select({ id: workspaces.id })
+        .from(workspaces)
+        .where(eq(workspaces.changeId, id))
+        .get()
+      const chat = db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(eq(sessions.changeId, id))
+        .get()
+      if (!member && !chat) db.delete(changes).where(eq(changes.id, id)).run()
+    }
+    return made
+  },
+
   /** Names a change, says what it is for, or archives or restores it (`archivedAt`). */
   updateChange(
     db: Db,

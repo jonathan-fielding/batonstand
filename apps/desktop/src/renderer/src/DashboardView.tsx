@@ -9,13 +9,14 @@ import {
 } from '@batonstand/protocol'
 import * as ContextMenu from '@radix-ui/react-context-menu'
 import { useArchiveRequests } from './archive-requests.ts'
-import { ChangeNote } from './ChangeIntro.tsx'
+import { ChangeNote, GroupSuggestion } from './ChangeIntro.tsx'
 import { useChangeAttention, useChangeCommand, useChanges } from './changes.ts'
 import { useHomeView } from './home-view.ts'
 import { draggableCard, KanbanColumn } from './Kanban.tsx'
 import { useNewWorkspaceDialog } from './NewWorkspaceDialog.tsx'
 import { byLastActive } from './palette-model.ts'
 import { useSelection } from './selection.ts'
+import { setupLabel } from './setup-label.ts'
 import { rowStatus } from './sidebar-model.ts'
 import { PAGE_TITLE } from './ui.tsx'
 import { CONTEXT_ITEM, CONTEXT_MENU, WorkspaceStatusMenu } from './WorkspaceStatusMenu.tsx'
@@ -120,6 +121,7 @@ function ChangeCard({ change, members }: { change: Change; members: Workspace[] 
             </span>
           ))}
           {working > 0 && <span>{working} working</span>}
+          {setupLabel(members) && <span>{setupLabel(members)}</span>}
         </span>
         {change.breaking.length > 0 && (
           <span className="text-xs text-warning">Can’t be released in any order</span>
@@ -232,6 +234,7 @@ export function DashboardView({
         )}
       </header>
       <ChangeNote />
+      <GroupSuggestion workspaces={workspaces} />
       <NeedsYou changes={changes} />
       {cards.length === 0 ? (
         <div className="grid flex-1 place-content-center justify-items-center gap-3 text-sm text-fg-muted">

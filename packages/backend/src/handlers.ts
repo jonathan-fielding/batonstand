@@ -639,6 +639,15 @@ export function createCommandHandlers({
     return { sessionId: session.id }
   }
 
+  /** A short note to the change's coordinator, queued behind what it is doing. */
+  const tellCoordinator = (changeId: string, message: string) => {
+    const coordinator = db.reads.getChange(changeId)?.coordinatorSessionId
+    if (!coordinator || !sessions) return
+    void sessions
+      .send(coordinator, { ...sessions.openingChoice(coordinator), message, mode: 'queue' })
+      .catch(() => {})
+  }
+
   /** Says so to the change's coordinator, if it has one, when a workspace couldn't be set up. */
   const tellCoordinatorOfFailure = async (workspace: {
     changeId: string
@@ -1108,6 +1117,26 @@ export function createCommandHandlers({
       })
       return { change: requireChange(id) }
     },
+    'changes.group': async ({ workspaceIds, title }) => {
+      const rows = workspaceIds.map((id) => db.reads.getWorkspace(id))
+      if (rows.some((row) => !row)) {
+        throw new ProtocolError('not_found', 'One of those workspaces no longer exists.')
+      }
+      if (new Set(rows.map((row) => row?.changeId)).size < rows.length) {
+        throw new ProtocolError('invalid_input', 'Two of them are already in the same change.')
+      }
+      for (const row of rows) {
+        if (row && db.reads.listChangeWorkspaces(row.changeId).length > 1) {
+          throw new ProtocolError(
+            'invalid_input',
+            'Only workspaces in a change of their own can be grouped.',
+          )
+        }
+      }
+      const made = await db.write('groupWorkspaces', { workspaceIds, title })
+      if (!made) throw new ProtocolError('not_found', 'Those workspaces no longer exist.')
+      return { change: requireChange(made.id) }
+    },
     'changes.removeWorkspace': async ({ workspaceId }) => {
       const workspace = db.reads.getWorkspace(workspaceId)
       if (!workspace) throw new ProtocolError('not_found', 'That workspace no longer exists.')
@@ -1116,11 +1145,12 @@ export function createCommandHandlers({
       if (!moved) throw new ProtocolError('not_found', 'That workspace no longer exists.')
       return { workspace: workspaceMapper(db)(moved) }
     },
-    'changes.archive': async ({ id }) => {
+    'changes.archive': async ({ id, workspaceIds }) => {
       requireChange(id)
       const failed: { workspaceId: string; message: string }[] = []
       for (const workspace of db.reads.listChangeWorkspaces(id)) {
         if (workspace.state === 'archived') continue
+        if (workspaceIds && !workspaceIds.includes(workspace.id)) continue
         try {
           await requireArchiver(archiver).archive(workspace.id)
         } catch (error) {
@@ -1128,7 +1158,9 @@ export function createCommandHandlers({
         }
       }
       // Archived once all its workspaces are; until then the rest stay where they are.
-      if (failed.length === 0) await db.write('updateChange', { id, archivedAt: Date.now() })
+      const left = db.reads.listChangeWorkspaces(id).some((w) => w.state !== 'archived')
+      if (failed.length === 0 && !left)
+        await db.write('updateChange', { id, archivedAt: Date.now() })
       return { change: requireChange(id), failed }
     },
     'changes.restore': async ({ id }) => {
@@ -1393,6 +1425,15 @@ export function createCommandHandlers({
     'workspaces.archiveCheck': ({ id }) => requireArchiver(archiver).check(id),
     'workspaces.archive': async ({ id, ...discard }) => {
       const { workspace } = await requireArchiver(archiver).archive(id, discard)
+      // The rest of its change carries on; the coordinator is told.
+      const others = db.reads
+        .listChangeWorkspaces(workspace.changeId)
+        .filter((w) => w.id !== workspace.id && w.state !== 'archived')
+      if (others.length > 0)
+        tellCoordinator(
+          workspace.changeId,
+          `${db.reads.getRepo(workspace.repoId)?.name ?? 'A workspace'}’s workspace was archived by the user. The other workspaces carry on.`,
+        )
       return { workspace: workspaceMapper(db)(workspace) }
     },
     'workspaces.restore': async ({ id, newBranch }) => {

@@ -1,6 +1,9 @@
+import type { Workspace } from '@batonstand/protocol'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
+import { useChangeCommand } from './changes.ts'
+import { groupSuggestions } from './group-suggestion.ts'
 import { useNewChangeDialog } from './NewChangeDialog.tsx'
 import { BUTTON, PRIMARY } from './ui.tsx'
 
@@ -64,6 +67,47 @@ export function ChangeIntroDialog() {
         workspace; it grows into a change of several when you add another.
       </p>
     </ConfirmDialog>
+  )
+}
+
+/** Branches the user said not to suggest a change for, remembered across restarts. */
+export const useTurnedDown = create<{ branches: string[]; turnDown(branch: string): void }>()(
+  persist(
+    (set) => ({
+      branches: [],
+      turnDown: (branch) => set((s) => ({ branches: [...s.branches, branch] })),
+    }),
+    { name: 'batonstand.change-suggestions', version: 1 },
+  ),
+)
+
+/** Offers to group workspaces in different repositories that share a branch name. */
+export function GroupSuggestion({ workspaces }: { workspaces: Workspace[] }) {
+  const { branches, turnDown } = useTurnedDown()
+  const group = useChangeCommand('changes.group')
+  const [first] = groupSuggestions(workspaces, branches)
+  if (!first) return null
+  return (
+    <aside
+      aria-label="Group into a change"
+      className="mx-6 mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-border px-3 py-2 text-sm"
+    >
+      <p className="min-w-0 flex-1">
+        {first.workspaces.map((w) => w.name).join(' and ')} are both on <b>{first.branch}</b>. Group
+        them into one change?
+      </p>
+      <button
+        type="button"
+        className={PRIMARY}
+        disabled={group.isPending}
+        onClick={() => group.mutate({ workspaceIds: first.workspaces.map((w) => w.id) })}
+      >
+        Group them
+      </button>
+      <button type="button" className={BUTTON} onClick={() => turnDown(first.branch)}>
+        Not now
+      </button>
+    </aside>
   )
 }
 
