@@ -29,6 +29,11 @@ export const activate: Extension['activate'] = (ctx: ExtensionContext) => {
   registerTools(ctx.agentTools, connection)
   ctx.events.on('pullRequest.opened', (event) => work.pullRequest('opened', event))
   ctx.events.on('pullRequest.merged', (event) => work.pullRequest('merged', event))
+  // Where the app has changes, an item moves with its change, not one workspace.
+  if (ctx.changes) {
+    ctx.events.on('change.pullRequests', (event) => work.changePullRequests(event))
+    ctx.events.on('change.workspace.added', (event) => work.workspaceAdded(event))
+  }
 
   ctx.commands.register('github.connect', () => connection.connect())
   ctx.commands.register('github.chooseProject', () => connection.chooseProject())

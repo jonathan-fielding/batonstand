@@ -27,6 +27,8 @@ let toasts: string[]
 let created: NewWorkspace[]
 let opened: string[]
 let reread: number
+/** The app's changes, where it has them; the extension falls back to workspaces where not. */
+let changesApi: Record<string, unknown> | undefined
 let board: BoardProvider
 let mentions: MentionProvider
 let commands: Map<string, () => unknown>
@@ -107,6 +109,7 @@ function context(): ExtensionContext {
         }
       },
     },
+    ...(changesApi && { changes: changesApi }),
     workspaceContext: { directory: '.context/ext/github' },
     claude: {
       ask: async (request: { prompt: string; instructions: string }) => {
@@ -157,6 +160,7 @@ beforeEach(() => {
   created = []
   opened = []
   reread = 0
+  changesApi = undefined
   commands = new Map()
   events = new Map()
   tools = new Map()
@@ -886,6 +890,11 @@ describe('the GitHub Projects extension', () => {
   })
 
   it('declares what it uses', () => {
+    // With changes, it hears of them too.
+    deactivate?.()
+    events = new Map()
+    changesApi = {}
+    activate(context())
     const { contributes, permissions } = packageJson.batonstand
     expect(contributes.agentTools.map((tool) => tool.name).sort()).toEqual([...tools.keys()].sort())
     expect(contributes.commands.map((command) => command.id).sort()).toEqual(
@@ -916,5 +925,109 @@ describe('references', () => {
     expect(remoteName('https://github.com/acme/atlas')).toBe('acme/atlas')
     expect(remoteName('https://gitlab.com/acme/atlas.git')).toBeUndefined()
     expect(remoteName(null)).toBeUndefined()
+  })
+})
+
+describe('items as changes', () => {
+  type Ticket = {
+    title?: string
+    changeId?: string
+    refs?: { key: string; url: string }[]
+    repositoryIds?: string[]
+    files?: { path: string; contents: string }[]
+    firstMessage?: { message: string }
+  }
+  let tickets: Ticket[]
+  let made: { id: string; title: string; archived: boolean }[]
+  let choose: (ticket: Ticket) => { id: string; title: string; archived: boolean } | null
+
+  beforeEach(() => {
+    deactivate?.()
+    tickets = []
+    made = []
+    let count = 0
+    choose = () => {
+      count += 1
+      const change = { id: `c${count}`, title: `Change ${count}`, archived: false }
+      made.push(change)
+      return change
+    }
+    changesApi = {
+      get: async (ids: string[]) => made.filter((c) => ids.includes(c.id)),
+      start: async (ticket: Ticket) => {
+        tickets.push(ticket)
+        const change = choose(ticket)
+        if (!change) return undefined
+        return {
+          change,
+          workspaces: [{ id: `w-${change.id}`, name: 'atlas', repositoryId: 'r1' }],
+          failed: [],
+        }
+      },
+    }
+    activate(context())
+  })
+  const heard = (name: string, event: Record<string, unknown>) => events.get(name)?.(event as never)
+  const assign = async () => {
+    // The first time in a project, where items move is asked.
+    if (!kv.has('statuses:PVT_roadmap') && ![...kv.keys()].some((k) => k.includes('PVT_roadmap'))) {
+      answers.push({})
+    }
+    await board.runAction?.('assign', 'PVTI_1')
+  }
+
+  it('hands the issue to the app’s dialog, each repository told how to refer to it', async () => {
+    await connect()
+    await board.getColumns()
+    await assign()
+    expect(created).toEqual([])
+    expect(tickets[0]).toMatchObject({
+      title: 'acme/atlas#1: Fix the sign-in form',
+      refs: [
+        { kind: 'github', key: 'acme/atlas#1', url: 'https://github.com/acme/atlas/issues/1' },
+      ],
+      repositoryIds: ['r1'],
+      files: [{ path: 'atlas-1.md' }],
+    })
+    const message = tickets[0]?.firstMessage?.message ?? ''
+    expect(message).toContain('If your repository is acme/atlas, write “Closes acme/atlas#1”')
+    expect(message).toContain('in any other, write “Part of acme/atlas#1”')
+    expect(github.statusOf('PVTI_1')).toBe('In Progress')
+    expect((await board.getCards()).find((c) => c.id === 'PVTI_1')?.linkedWorkspaceId).toBe('w-c1')
+  })
+
+  it('starts nothing when the dialog is cancelled', async () => {
+    await connect()
+    await board.getColumns()
+    choose = () => null
+    await assign()
+    expect(github.comments).toEqual([])
+    expect(github.statusOf('PVTI_1')).not.toBe('In Progress')
+  })
+
+  it('moves the item with its change, and back when a workspace joins', async () => {
+    await connect()
+    await board.getColumns()
+    await assign()
+    await heard('change.pullRequests', { changeId: 'c1', state: 'open' })
+    expect(github.statusOf('PVTI_1')).toBe('In Review')
+    await heard('change.workspace.added', { changeId: 'c1', workspaceId: 'w2' })
+    expect(github.statusOf('PVTI_1')).toBe('In Progress')
+    await heard('change.pullRequests', { changeId: 'c1', state: 'open' })
+    await heard('change.pullRequests', { changeId: 'c1', state: 'merged' })
+    expect(github.statusOf('PVTI_1')).toBe('Done')
+    await heard('change.pullRequests', { changeId: 'c9', state: 'open' })
+    expect(toasts).toEqual([])
+  })
+
+  it('offers the issue’s change again, unless it has been archived', async () => {
+    await connect()
+    await board.getColumns()
+    await assign()
+    await assign()
+    expect(tickets.map((t) => t.changeId)).toEqual([undefined, 'c1'])
+    for (const change of made) change.archived = true
+    await assign()
+    expect(tickets[2]?.changeId).toBeUndefined()
   })
 })
