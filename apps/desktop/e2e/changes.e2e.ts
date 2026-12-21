@@ -1,0 +1,74 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Page } from 'playwright-core'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { launchApp, type RunningApp } from './app.ts'
+
+/**
+ * In the packaged debug build: a change across two repositories makes a workspace in each, on
+ * one branch, and the sidebar groups them under the change.
+ */
+const RECORDING = join(
+  import.meta.dirname,
+  '../../../packages/agent-claude/src/fixtures/claude-session.json',
+)
+
+let app: RunningApp
+let page: Page
+const fixtures = realpathSync(mkdtempSync(join(tmpdir(), 'baton-changes-')))
+
+function makeRepo(name: string) {
+  const repo = join(fixtures, name)
+  mkdirSync(repo)
+  const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args])
+  git('init', '--quiet', '--initial-branch', 'main')
+  git(
+    '-c',
+    'user.name=Test',
+    '-c',
+    'user.email=test@example.invalid',
+    'commit',
+    '--quiet',
+    '--allow-empty',
+    '-m',
+    'Initial commit',
+  )
+  return repo
+}
+
+beforeAll(async () => {
+  app = await launchApp({ env: { BATON_TEST_AGENT_RECORDING: RECORDING } })
+  page = app.page
+  await page.waitForSelector('nav[aria-label="Repositories"]')
+  for (const name of ['shop', 'api']) {
+    await app.setPickedFolder(makeRepo(name))
+    await app.clickMenuItem('add-repository')
+    await page.waitForSelector(`[data-repo="${name}"]`)
+  }
+}, 40_000)
+
+afterAll(async () => {
+  await app?.close()
+  rmSync(fixtures, { recursive: true, force: true })
+})
+
+describe('changes', () => {
+  it('starts a change in two repositories and groups them in the sidebar', async () => {
+    await page.getByRole('button', { name: 'New change' }).click()
+    const dialog = page.getByRole('dialog', { name: 'New change' })
+    await dialog.getByRole('textbox').fill('Add team billing')
+    await dialog.getByRole('checkbox', { name: 'shop' }).check()
+    await dialog.getByRole('checkbox', { name: 'api' }).check()
+    await dialog.getByRole('button', { name: 'Create 2 workspaces' }).click()
+    await dialog.waitFor({ state: 'detached' })
+
+    await page.getByRole('button', { name: 'View options' }).click()
+    await page.getByRole('menuitemradio', { name: 'Change' }).click()
+    const change = page.locator('[data-change]')
+    await change.waitFor()
+    expect(await change.count()).toBe(1)
+    await expect.poll(() => change.locator('[data-workspace]').count()).toBe(2)
+  }, 60_000)
+})

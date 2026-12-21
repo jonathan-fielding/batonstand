@@ -10,6 +10,7 @@ import { dispatchCommand } from './commands.ts'
 import { useCenterTabs, useDiffSettings, useDiffTurn } from './diffs.ts'
 import { runExtensionCommand, showExtensionPage, useExtensions } from './extensions.ts'
 import { Highlight } from './Highlight.tsx'
+import { useNewChangeDialog } from './NewChangeDialog.tsx'
 import { useOpenIn } from './open-in.ts'
 import {
   byLastActive,
@@ -258,6 +259,12 @@ function usePaletteSections(
       'create worktree branch',
       () => dispatchCommand('new-workspace'),
       shortcut('new-workspace'),
+    ),
+    command(
+      'new-change',
+      'New change across repositories…',
+      'create goal several repositories workspaces',
+      () => useNewChangeDialog.getState().show(),
     ),
     command(
       'new-workspace-from',

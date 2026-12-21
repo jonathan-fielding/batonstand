@@ -17,6 +17,7 @@ import { GitPanel } from './GitPanel.tsx'
 import { HomeView } from './HomeView.tsx'
 import { Introduction } from './Introduction.tsx'
 import { useIntroduction } from './intro-state.ts'
+import { NewChangeDialog } from './NewChangeDialog.tsx'
 import { NewWorkspaceDialog, useNewWorkspaceDialog } from './NewWorkspaceDialog.tsx'
 import { Overlays } from './Overlays.tsx'
 import { PreviewHost } from './PreviewHost.tsx'
@@ -430,6 +431,7 @@ export function App() {
           <>
             {main}
             <NewWorkspaceDialog repos={repos.data ?? []} />
+            <NewChangeDialog repos={repos.data ?? []} />
             <NewProjectDialog repos={repos.data ?? []} />
             <Overlays
               workspace={selectedWorkspace}

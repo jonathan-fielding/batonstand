@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Ellipsis,
   FolderPlus,
+  GitBranchPlus,
   House,
   Layers,
   ListFilter,
@@ -29,6 +30,7 @@ import { dispatchCommand } from './commands.ts'
 import { useComposerState } from './composer-state.ts'
 import { extensionPageId, showExtensionPage, useExtensions } from './extensions.ts'
 import { gitHubName } from './GitActions.tsx'
+import { useNewChangeDialog } from './NewChangeDialog.tsx'
 import { useInstalledPlugins } from './plugins.ts'
 import { projectMembers, useNewProject } from './projects.ts'
 import { removeLabel, useRemoveRequest } from './RemoveRepository.tsx'
@@ -1338,6 +1340,14 @@ export function Sidebar({
         >
           <Search className={NAV_ICON} aria-hidden />
           <NavLabel shortcut={shortcut('command-palette')}>Search</NavLabel>
+        </button>
+        <button
+          type="button"
+          onClick={() => useNewChangeDialog.getState().show()}
+          className={`${NAV_ITEM} hover:bg-fg/5`}
+        >
+          <GitBranchPlus className={NAV_ICON} aria-hidden />
+          <NavLabel shortcut="">New change</NavLabel>
         </button>
         <button
           type="button"
