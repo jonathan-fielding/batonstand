@@ -1,13 +1,6 @@
-import {
-  ANSI_COLORS,
-  SIDEBAR_LAYOUT_SETTING,
-  type SidebarLayout,
-  type Theme,
-} from '@batonstand/protocol'
+import { ANSI_COLORS, type Theme } from '@batonstand/protocol'
 import { CodeBlock } from '@batonstand/ui/transcript'
 import { Check, TriangleAlert } from 'lucide-react'
-import { useSetSetting } from './settings.ts'
-import { useSidebarLayout } from './sidebar-data.ts'
 import { themeFor, useThemeChoice, useThemes } from './themes.ts'
 
 const SAMPLE = `// Counts the files a workspace changed.
@@ -78,46 +71,6 @@ export function ThemeCard({
   )
 }
 
-const LAYOUTS: [SidebarLayout, string][] = [
-  ['workspaces', 'Workspaces'],
-  ['groups', 'Groups'],
-]
-
-/** How the sidebar is organised. */
-function SidebarLayoutChoice() {
-  const layout = useSidebarLayout()
-  const setLayout = useSetSetting(SIDEBAR_LAYOUT_SETTING)
-  return (
-    <div className="flex flex-wrap items-center gap-6 border-b border-border py-4">
-      <div className="min-w-48 flex-1">
-        <h2 className="text-sm font-medium">Sidebar layout</h2>
-        <p className="mt-1 text-sm text-fg-muted">
-          Workspaces: pinned workspaces and sections, then workspaces by repository. Groups: your
-          own groups of repositories, each with its workspaces.
-        </p>
-      </div>
-      <fieldset className="flex rounded-md border border-border p-0.5">
-        <legend className="sr-only">Sidebar layout</legend>
-        {LAYOUTS.map(([value, name]) => (
-          <label
-            key={value}
-            className="cursor-pointer rounded px-3 py-0.5 text-sm text-fg-muted has-checked:bg-accent/15 has-checked:text-fg has-focus-visible:outline-2 has-focus-visible:outline-accent"
-          >
-            <input
-              type="radio"
-              name="sidebar-layout"
-              checked={layout === value}
-              onChange={() => setLayout.mutate(value)}
-              className="sr-only"
-            />
-            {name}
-          </label>
-        ))}
-      </fieldset>
-    </div>
-  )
-}
-
 /** Personal → Appearance. */
 export function AppearancePage() {
   const choice = useThemeChoice()
@@ -131,7 +84,6 @@ export function AppearancePage() {
   ]
   return (
     <>
-      <SidebarLayoutChoice />
       <div className="border-b border-border py-4">
         <fieldset>
           <legend className="text-sm font-medium">Theme</legend>

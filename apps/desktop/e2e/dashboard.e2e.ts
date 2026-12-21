@@ -6,22 +6,16 @@ import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { launchApp, type RunningApp } from './app.ts'
 
-/** In the packaged debug build: Home and the Dashboard list what the sidebar does. */
+/** In the packaged debug build: the Dashboard lists what the sidebar does. */
 let app: RunningApp
 let page: Page
-const fixtures = realpathSync(mkdtempSync(join(tmpdir(), 'baton-home-')))
+const fixtures = realpathSync(mkdtempSync(join(tmpdir(), 'baton-dashboard-')))
 const userData = join(fixtures, 'user-data')
 
-const home = () => page.getByRole('region', { name: 'Home' })
 const dashboard = () => page.getByRole('region', { name: 'Dashboard' })
 // Workspaces are told apart by id: two repositories can each have one of the same name.
 const ids = (rows: Locator) =>
   rows.evaluateAll((all) => all.map((row) => row.getAttribute('data-id') ?? ''))
-const homeRows = () => ids(home().locator('li[data-home-row]'))
-const homeNames = () =>
-  home()
-    .locator('li[data-home-row]')
-    .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-home-row') ?? ''))
 const sidebarIds = () => ids(page.locator('button[data-row][data-id]'))
 const column = (status: string) =>
   ids(dashboard().locator(`[data-column="${status}"] li[data-card]`))
@@ -100,68 +94,6 @@ afterAll(async () => {
   rmSync(fixtures, { recursive: true, force: true })
 })
 
-describe('Home', () => {
-  it('lists the workspaces the sidebar does, with their changes', async () => {
-    const [first] = await workspaces()
-    writeFileSync(join(first?.directoryPath ?? '', 'README.md'), 'one\nthree\nfour\n')
-    await app.clickMenuItem('open-home')
-    await home().waitFor()
-    await expect.poll(() => sorted(homeRows())).toEqual(await sorted(sidebarIds()))
-    expect(await homeRows()).toHaveLength(3)
-    const row = home().locator(`li[data-id="${first?.id}"]`)
-    await expect
-      .poll(() => row.locator('[data-field="lineChanges"]').textContent(), { timeout: 15_000 })
-      .toMatch(/\+2.*1/)
-    expect(await row.locator('[data-field="repository"]').textContent()).toBe('harbour')
-    await shot('home')
-  })
-
-  it('searches, filters and says when nothing matches', async () => {
-    const search = home().getByRole('searchbox', { name: 'Search workspaces' })
-    await search.fill('quarry')
-    await expect.poll(homeRows).toHaveLength(1)
-    await expect
-      .poll(() => home().locator('[data-field="repository"] mark').allTextContents())
-      .toEqual(['quarry'])
-    await search.fill('nothing like this')
-    await home().getByText('No matching workspaces').waitFor()
-    await home().getByRole('button', { name: 'Clear filters' }).click()
-    await expect.poll(homeRows).toHaveLength(3)
-    expect(await search.inputValue()).toBe('')
-
-    await home().getByLabel('Filter by repository').selectOption({ label: 'harbour' })
-    await expect.poll(homeRows).toHaveLength(2)
-    await home().getByLabel('Show').selectOption('archived')
-    await home().getByText('No matching workspaces').waitFor()
-    await home().getByRole('button', { name: 'Clear filters' }).click()
-
-    await home().getByLabel('Sort by').selectOption('name')
-    await expect
-      .poll(async () => String(await homeNames()))
-      .toBe(String((await homeNames()).sort()))
-  })
-
-  it('shows the fields chosen', async () => {
-    await home().getByRole('button', { name: 'Display' }).click()
-    await page.getByRole('menuitemcheckbox', { name: 'Repository', exact: true }).click()
-    await page.keyboard.press('Escape')
-    await expect.poll(() => home().locator('[data-field="repository"]').count()).toBe(0)
-    await home().getByRole('button', { name: 'Display' }).click()
-    await page.getByRole('menuitemcheckbox', { name: 'Repository', exact: true }).click()
-    await page.keyboard.press('Escape')
-  })
-
-  it('opens a workspace, and Back returns', async () => {
-    const [id] = await homeRows()
-    const row = home().locator(`li[data-id="${id}"]`)
-    const name = await row.getAttribute('data-home-row')
-    await row.getByRole('button').first().click()
-    await page.getByRole('region', { name: `Workspace ${name}` }).waitFor()
-    await app.clickMenuItem('navigate-back')
-    await home().waitFor()
-  })
-})
-
 describe('the Dashboard', () => {
   const open = () => page.getByRole('button', { name: 'Dashboard', exact: true }).click()
   const card = (id: string) => dashboard().locator(`li[data-id="${id}"]`)
@@ -202,28 +134,10 @@ describe('the Dashboard', () => {
     await expect.poll(() => column('backlog')).toHaveLength(3)
   })
 
-  it('shows an archived workspace as canceled, and Home offers to unarchive it', async () => {
+  it('shows an archived workspace as canceled', async () => {
     const [id = ''] = await sorted(sidebarIds())
     const row = page.locator('li[data-workspace]', { has: page.locator(`button[data-id="${id}"]`) })
     await row.getByRole('button', { name: /^Archive / }).click({ force: true })
     await expect.poll(() => column('canceled'), { timeout: 20_000 }).toEqual([id])
-    await app.clickMenuItem('open-home')
-    await home().getByLabel('Show').selectOption('archived')
-    await expect.poll(homeRows).toEqual([id])
-    await home()
-      .getByRole('button', { name: /^Unarchive / })
-      .click()
-    // The archive may still be finishing, which unarchiving says; then it's tried again.
-    const again = page.getByRole('button', { name: 'Try again' })
-    await expect
-      .poll(
-        async () => {
-          if (await again.isVisible()) await again.click()
-          return home().getByText('No matching workspaces').count()
-        },
-        { timeout: 20_000, interval: 500 },
-      )
-      .toBe(1)
-    await expect.poll(sidebarIds).toContain(id)
   })
 })

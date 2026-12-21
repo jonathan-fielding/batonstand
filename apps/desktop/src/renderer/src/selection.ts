@@ -2,7 +2,7 @@ import { create } from 'zustand'
 
 export type Selection =
   /** An overview of every workspace: the list, the board, or what they published. */
-  | { kind: 'home' | 'dashboard' | 'artifacts'; id?: undefined }
+  | { kind: 'dashboard' | 'artifacts'; id?: undefined }
   | { kind: 'repo' | 'workspace'; id: string }
   /** An extension's page: `<package>/<page>`. */
   | { kind: 'extension'; id: string }
@@ -38,7 +38,7 @@ const REMEMBERED = 50
 const same = (a: Selection, b: Selection) => a?.kind === b?.kind && a?.id === b?.id
 
 /**
- * What the main area shows: Home (where the app starts), the Dashboard, the Artifacts page, a
+ * What the main area shows: the Dashboard (where the app starts), the Artifacts page, a
  * repository's settings, a workspace, or Settings; and where it has been, for Back and
  * Forward.
  */
@@ -50,7 +50,7 @@ export const useSelection = create<{
   /** Back (-1) or forward (1), passing over pages that no longer exist. */
   go(direction: 1 | -1, exists: (page: Page) => boolean): void
 }>()((set) => ({
-  selection: { kind: 'home' },
+  selection: { kind: 'dashboard' },
   back: [],
   forward: [],
   select: (selection) =>

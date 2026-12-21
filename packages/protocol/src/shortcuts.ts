@@ -40,7 +40,7 @@ export const COMMAND_SHORTCUTS = {
   'search-files': command('Navigation', 'Search in files', 'Shift+Cmd+F'),
   'navigate-back': command('Navigation', 'Go back', 'Cmd+['),
   'navigate-forward': command('Navigation', 'Go forward', 'Cmd+]'),
-  'open-home': command('Navigation', 'Go to Home', 'Shift+Cmd+H'),
+  'open-dashboard': command('Navigation', 'Go to Dashboard', 'Shift+Cmd+H'),
   'new-chat': command('Navigation', 'New chat tab', 'Cmd+T'),
   'close-tab': command('Navigation', 'Close tab', 'Cmd+W'),
   'reopen-tab': command('Navigation', 'Reopen closed tab', 'Shift+Cmd+T'),

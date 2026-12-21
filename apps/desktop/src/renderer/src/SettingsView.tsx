@@ -1336,9 +1336,7 @@ function RepositoriesPage() {
             <FolderGit2 className="size-4 shrink-0 text-fg-muted" aria-hidden />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-medium">{repo.name}</span>
-              <span className="block truncate text-xs text-fg-muted">
-                {repo.kind === 'project' ? 'Project' : repo.rootPath}
-              </span>
+              <span className="block truncate text-xs text-fg-muted">{repo.rootPath}</span>
             </span>
             <span className="text-xs text-fg-muted">Open settings</span>
           </button>

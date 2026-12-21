@@ -158,7 +158,7 @@ function menus(
       submenu: [
         item('navigate-back', 'Back'),
         item('navigate-forward', 'Forward'),
-        item('open-home', 'Home'),
+        item('open-dashboard', 'Dashboard'),
         separator,
         item('next-tab', 'Next Tab'),
         item('previous-tab', 'Previous Tab'),

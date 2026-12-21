@@ -1,21 +1,8 @@
-import {
-  type CommandInput,
-  type ProtocolError,
-  SIDEBAR_LAYOUT_SETTING,
-  type SidebarGroup,
-  type SidebarLayout,
-  type SidebarSection,
-  unwrap,
-  type Workspace,
-} from '@batonstand/protocol'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { Workspace } from '@batonstand/protocol'
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useSyncExternalStore } from 'react'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { useSetting } from './settings.ts'
-
-const sectionsKey = ['sections'] as const
-const groupsKey = ['groups'] as const
 
 /**
  * Keeps the sidebar live: every `sidebar.updated` signal refetches workspaces, repositories,
@@ -35,8 +22,6 @@ export function useSidebarChanges() {
         ['workspaces'],
         ['changes'],
         ['repos'],
-        sectionsKey,
-        groupsKey,
         ['sessions'],
         ['reviews'],
         // The Artifacts page.
@@ -76,88 +61,6 @@ export function useSidebarChanges() {
   }, [queryClient])
 }
 
-export function useSections() {
-  return useQuery({
-    queryKey: sectionsKey,
-    queryFn: async () => unwrap(await window.api.invoke('sections.list', {})).sections,
-  })
-}
-
-export function useGroups() {
-  return useQuery({
-    queryKey: groupsKey,
-    queryFn: async () => unwrap(await window.api.invoke('groups.list', {})).groups,
-  })
-}
-
-/** Sidebar edits. The change stream refreshes the lists; these also refetch at once. */
-export function useSidebarActions() {
-  const queryClient = useQueryClient()
-  const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: ['workspaces'] })
-    void queryClient.invalidateQueries({ queryKey: sectionsKey })
-    void queryClient.invalidateQueries({ queryKey: groupsKey })
-    void queryClient.invalidateQueries({ queryKey: ['repos'] })
-  }
-  const place = useMutation<void, ProtocolError, CommandInput<'workspaces.place'>>({
-    mutationFn: async (input) => {
-      unwrap(await window.api.invoke('workspaces.place', input))
-    },
-    onSuccess: refresh,
-  })
-  const createSection = useMutation<SidebarSection, ProtocolError, { name: string; icon?: string }>(
-    {
-      mutationFn: async (input) =>
-        unwrap(await window.api.invoke('sections.create', input)).section,
-      onSuccess: refresh,
-    },
-  )
-  const updateSection = useMutation<void, ProtocolError, CommandInput<'sections.update'>>({
-    mutationFn: async (input) => {
-      unwrap(await window.api.invoke('sections.update', input))
-    },
-    onSuccess: refresh,
-  })
-  const deleteSection = useMutation<void, ProtocolError, string>({
-    mutationFn: async (id) => {
-      unwrap(await window.api.invoke('sections.delete', { id }))
-    },
-    onSuccess: refresh,
-  })
-  const placeRepo = useMutation<void, ProtocolError, CommandInput<'repos.place'>>({
-    mutationFn: async (input) => {
-      unwrap(await window.api.invoke('repos.place', input))
-    },
-    onSuccess: refresh,
-  })
-  const createGroup = useMutation<SidebarGroup, ProtocolError, { name: string; icon?: string }>({
-    mutationFn: async (input) => unwrap(await window.api.invoke('groups.create', input)).group,
-    onSuccess: refresh,
-  })
-  const updateGroup = useMutation<void, ProtocolError, CommandInput<'groups.update'>>({
-    mutationFn: async (input) => {
-      unwrap(await window.api.invoke('groups.update', input))
-    },
-    onSuccess: refresh,
-  })
-  const deleteGroup = useMutation<void, ProtocolError, string>({
-    mutationFn: async (id) => {
-      unwrap(await window.api.invoke('groups.delete', { id }))
-    },
-    onSuccess: refresh,
-  })
-  return {
-    place,
-    createSection,
-    updateSection,
-    deleteSection,
-    placeRepo,
-    createGroup,
-    updateGroup,
-    deleteGroup,
-  }
-}
-
 const subscribeFocus = (onChange: () => void) => {
   window.addEventListener('focus', onChange)
   window.addEventListener('blur', onChange)
@@ -181,25 +84,6 @@ export function useMarkViewed(workspace: Workspace | undefined) {
   }, [id, unread, focused, queryClient])
 }
 
-/** What of the sidebar's passing state others can ask for: naming a new section or group. */
-export const useSidebarUi = create<{
-  creatingSection: boolean
-  setCreatingSection(creatingSection: boolean): void
-  creatingGroup: boolean
-  setCreatingGroup(creatingGroup: boolean): void
-}>()((set) => ({
-  creatingSection: false,
-  setCreatingSection: (creatingSection) => set({ creatingSection }),
-  creatingGroup: false,
-  setCreatingGroup: (creatingGroup) => set({ creatingGroup }),
-}))
-
-/**
- * How the sidebar is laid out: `workspaces` (Pinned, sections, then workspaces by repository) or
- * `groups` (user-made groups of repositories, each with its workspaces).
- */
-export const useSidebarLayout = (): SidebarLayout => useSetting(SIDEBAR_LAYOUT_SETTING).value
-
 export type GroupBy = 'project' | 'change' | 'status' | 'none'
 export type SortBy = 'updated' | 'created'
 export type ShowWorkspaces = 'active' | 'archived' | 'all'
@@ -211,8 +95,6 @@ export const useSidebarView = create<{
   show: ShowWorkspaces
   /** A repository id, or null for all projects. */
   project: string | null
-  /** The Groups layout's Other projects (the ungrouped ones) is closed. */
-  otherCollapsed: boolean
   /** The ids of the items under Home, as the user ordered them. */
   navOrder: string[]
   set: (
@@ -221,7 +103,6 @@ export const useSidebarView = create<{
       sortBy: SortBy
       show: ShowWorkspaces
       project: string | null
-      otherCollapsed: boolean
       navOrder: string[]
     }>,
   ) => void
@@ -232,7 +113,6 @@ export const useSidebarView = create<{
       sortBy: 'updated',
       show: 'active',
       project: null,
-      otherCollapsed: false,
       navOrder: [],
       set: (view) => set(view),
     }),

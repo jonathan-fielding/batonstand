@@ -149,7 +149,7 @@ describe.skipIf(!ASKED)('quick open on 100,000 files', () => {
         window.api.invoke('files.search', { workspaceId, query: `sessioncache${n}` }),
       )
       const start = performance.now()
-      await window.api.invoke('sections.list', {})
+      await window.api.invoke('repos.list', {})
       const waited = performance.now() - start
       await Promise.all(ranking)
       return { waited, all: performance.now() - start }

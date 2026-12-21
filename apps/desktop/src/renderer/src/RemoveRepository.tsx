@@ -16,8 +16,7 @@ export const useRemoveRequest = create<{
   done: () => set({ id: null }),
 }))
 
-export const removeLabel = (repo: Repo) =>
-  repo.kind === 'project' ? 'Remove project' : 'Remove repository'
+export const removeLabel = (_repo: Repo) => 'Remove repository'
 
 const count = (n: number) => (n === 1 ? '1 workspace' : `${n} workspaces`)
 
@@ -27,7 +26,6 @@ function Confirm({ repo, workspaces }: { repo: Repo; workspaces: Workspace[] }) 
   const own = workspaces.filter((w) => w.repoId === repo.id)
   const open = own.filter((w) => w.state !== 'archived').length
   const working = own.some((w) => w.activity === 'working' || w.activity === 'waiting')
-  const project = repo.kind === 'project'
   const remove = useMutation<void, ProtocolError>({
     mutationFn: async () => {
       unwrap(await window.api.invoke('repos.remove', { id: repo.id }))
@@ -35,7 +33,7 @@ function Confirm({ repo, workspaces }: { repo: Repo; workspaces: Workspace[] }) 
     onSuccess: () => {
       const { selection, select } = useSelection.getState()
       if (selection?.id === repo.id || own.some((w) => w.id === selection?.id)) {
-        select({ kind: 'home' })
+        select({ kind: 'dashboard' })
       }
       // Or the sidebar would go on showing only what's gone.
       if (useSidebarView.getState().project === repo.id) {
@@ -75,14 +73,8 @@ function Confirm({ repo, workspaces }: { repo: Repo; workspaces: Workspace[] }) 
         </p>
       )}
       <p className="text-fg-muted">
-        {project ? (
-          'Its repositories stay in Batonstand.'
-        ) : (
-          <>
-            The folder <span className="break-all">{repo.rootPath}</span> and the files in it are
-            left alone.
-          </>
-        )}
+        The folder <span className="break-all">{repo.rootPath}</span> and the files in it are left
+        alone.
       </p>
     </ConfirmDialog>
   )

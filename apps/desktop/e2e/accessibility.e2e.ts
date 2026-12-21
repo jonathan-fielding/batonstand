@@ -110,7 +110,7 @@ async function everyScreen(appearance: string) {
   await page.getByRole('menu').waitFor()
   await at('workspace menu')
   await page.keyboard.press('Escape')
-  for (const name of ['Home', 'Dashboard', 'Artifacts']) {
+  for (const name of ['Dashboard', 'Artifacts']) {
     await page
       .getByTestId('sidebar')
       .getByRole('button', { name: new RegExp(`^${name}`) })

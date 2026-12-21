@@ -7,10 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { launchApp, type RunningApp } from './app.ts'
 
 /**
- * In the packaged debug build, in each sidebar layout: renaming a workspace, and removing a
- * repository and a project.
+ * In the packaged debug build: renaming a workspace, and removing a repository.
  */
-const LAYOUTS = ['Workspaces', 'Groups'] as const
 
 /** For the app's own commits: CI machines have no git identity. */
 const gitIdentity = {
@@ -20,7 +18,7 @@ const gitIdentity = {
   GIT_COMMITTER_EMAIL: 'test@example.invalid',
 }
 
-describe.each(LAYOUTS)('renaming and removing in the %s layout', (layout) => {
+describe('renaming and removing', () => {
   let app: RunningApp
   let page: Page
   const fixtures = realpathSync(mkdtempSync(join(tmpdir(), 'baton-manage-')))
@@ -53,7 +51,7 @@ describe.each(LAYOUTS)('renaming and removing in the %s layout', (layout) => {
   const field = () => page.getByRole('textbox', { name: 'Workspace name' })
   const shot = (name: string) =>
     sidebar().screenshot({
-      path: join(import.meta.dirname, 'output', `${name}-${layout.toLowerCase()}.png`),
+      path: join(import.meta.dirname, 'output', `${name}.png`),
     })
 
   /** Makes one and waits for it; not `expect.poll`, as this runs in a hook. */
@@ -67,24 +65,11 @@ describe.each(LAYOUTS)('renaming and removing in the %s layout', (layout) => {
     app = await launchApp({ env: gitIdentity })
     page = app.page
     await page.waitForSelector('nav[aria-label="Repositories"]')
-    if (layout === 'Groups') {
-      await app.clickMenuItem('open-settings')
-      await page
-        .getByRole('navigation', { name: 'Settings' })
-        .getByRole('button', { name: 'Appearance' })
-        .click()
-      // The radio is visually hidden; its label is what's clicked.
-      await page.locator('label', { has: page.getByRole('radio', { name: layout }) }).click()
-    }
     for (const name of ['web', 'api']) {
       await app.setPickedFolder(gitRepo(name))
       await app.clickMenuItem('add-repository')
       await repoRow(name).waitFor()
     }
-    // The layout under test is the one on screen.
-    await sidebar()
-      .getByRole('heading', { name: layout === 'Groups' ? 'Projects' : 'Workspaces' })
-      .waitFor()
     await newWorkspace('web')
   }, 90_000)
 
@@ -122,30 +107,6 @@ describe.each(LAYOUTS)('renaming and removing in the %s layout', (layout) => {
     await page.keyboard.press('Escape')
   })
 
-  it('removes a project from its menu, keeping its repositories', async () => {
-    await page.getByRole('button', { name: 'New project' }).click()
-    const form = page.getByRole('dialog', { name: 'New project' })
-    await form.getByRole('textbox', { name: 'Name' }).fill('both')
-    await form.getByRole('checkbox', { name: /web/ }).check()
-    await form.getByRole('checkbox', { name: /api/ }).check()
-    await form.getByRole('button', { name: 'Create project' }).click()
-    await expect.poll(repoNames).toContain('both')
-
-    // A repository in it can't be removed from under it.
-    await menu(header('api'), 'Remove repository…')
-    const dialog = page.getByRole('dialog', { name: 'Remove repository?' })
-    await dialog.getByRole('button', { name: 'Remove', exact: true }).click()
-    await expect.poll(() => dialog.getByRole('alert').textContent()).toContain('project “both”')
-    await dialog.getByRole('button', { name: 'Cancel' }).click()
-
-    await menu(header('both'), 'Remove project…')
-    await page
-      .getByRole('dialog', { name: 'Remove project?' })
-      .getByRole('button', { name: 'Remove', exact: true })
-      .click()
-    await expect.poll(async () => (await repoNames()).sort()).toEqual(['api', 'web'])
-  })
-
   it('removes a repository and its workspaces, leaving its folder', async () => {
     const workspaces = await page.evaluate(
       async () => await window.api.invoke('workspaces.list', {}),
@@ -158,7 +119,7 @@ describe.each(LAYOUTS)('renaming and removing in the %s layout', (layout) => {
     const dialog = page.getByRole('dialog', { name: 'Remove repository?' })
     await expect.poll(() => dialog.textContent()).toContain('and its 1 workspace will be removed')
     await page.screenshot({
-      path: join(import.meta.dirname, 'output', `remove-dialog-${layout.toLowerCase()}.png`),
+      path: join(import.meta.dirname, 'output', 'remove-dialog.png'),
     })
     await dialog.getByRole('button', { name: 'Cancel' }).click()
     expect((await repoNames()).sort()).toEqual(['api', 'web'])
