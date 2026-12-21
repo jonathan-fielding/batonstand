@@ -66,6 +66,7 @@ describe('sidebar changes', () => {
     streams[0]?.onItem()
     expect(invalidated()).toEqual([
       'workspaces',
+      'changes',
       'repos',
       'sections',
       'groups',

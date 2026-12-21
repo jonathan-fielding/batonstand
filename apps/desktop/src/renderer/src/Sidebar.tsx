@@ -1,4 +1,4 @@
-import type { Repo, SidebarGroup, SidebarSection, Workspace } from '@batonstand/protocol'
+import type { Change, Repo, SidebarGroup, SidebarSection, Workspace } from '@batonstand/protocol'
 import * as ContextMenu from '@radix-ui/react-context-menu'
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import {
@@ -24,6 +24,7 @@ import { type DragEvent, type KeyboardEvent, type ReactNode, useRef, useState } 
 import { useArchiveRequests } from './archive-requests.ts'
 import { useArtifactsEnabled } from './artifacts.ts'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
+import { useChanges } from './changes.ts'
 import { dispatchCommand } from './commands.ts'
 import { useComposerState } from './composer-state.ts'
 import { extensionPageId, showExtensionPage, useExtensions } from './extensions.ts'
@@ -471,6 +472,48 @@ function DropList({
           {empty}
         </li>
       )}
+    </ul>
+  )
+}
+
+/** The workspaces under the change each is part of, a header on every change. */
+function ChangeList({
+  workspaces,
+  changes,
+  collapsed,
+  toggle,
+  row,
+}: {
+  workspaces: Workspace[]
+  changes: Change[]
+  collapsed: Record<string, boolean>
+  toggle: (key: string) => void
+  row: (workspace: Workspace) => ReactNode
+}) {
+  const groups = changes
+    .map((change) => ({
+      change,
+      members: workspaces.filter((w) => w.changeId === change.id),
+    }))
+    .filter((g) => g.members.length > 0)
+  const known = new Set(changes.map((c) => c.id))
+  const loose = workspaces.filter((w) => !known.has(w.changeId))
+  return (
+    <ul className="flex flex-col gap-1">
+      {groups.map(({ change, members }) => (
+        <li key={change.id} data-change={change.id}>
+          <GroupHeader open={!collapsed[change.id]} onToggle={() => toggle(change.id)}>
+            <span className="truncate">{change.title}</span>
+            {members.length > 1 && ` · ${members.length}`}
+          </GroupHeader>
+          {!collapsed[change.id] && (
+            <ul aria-label={`Workspaces in ${change.title}`} className="flex flex-col gap-0.5">
+              {members.map(row)}
+            </ul>
+          )}
+        </li>
+      ))}
+      {loose.length > 0 && <ul aria-label="Workspaces">{loose.map(row)}</ul>}
     </ul>
   )
 }
@@ -1084,6 +1127,7 @@ function ViewMenu({ repos, groupBy = true }: { repos: Repo[]; groupBy?: boolean 
                 onValueChange={(groupBy) => view.set({ groupBy: groupBy as GroupBy })}
               >
                 {radio('project', 'Repository')}
+                {radio('change', 'Change')}
                 {radio('status', 'Status')}
                 {radio('none', 'None')}
               </Menu.RadioGroup>
@@ -1202,6 +1246,7 @@ export function Sidebar({
   const workspaces =
     view.show === 'active' ? active : view.show === 'archived' ? archived : [...active, ...archived]
   const { place, createSection } = useSidebarActions()
+  const changes = useChanges().data ?? []
   const { creatingSection, setCreatingSection } = useSidebarUi()
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const toggle = (key: string) => setCollapsed((state) => ({ ...state, [key]: !state[key] }))
@@ -1247,6 +1292,16 @@ export function Sidebar({
             </li>
           ))}
       </ul>
+    )
+  } else if (view.groupBy === 'change') {
+    list = (
+      <ChangeList
+        workspaces={rest}
+        changes={changes}
+        collapsed={collapsed}
+        toggle={toggle}
+        row={(w) => row(w, true)}
+      />
     )
   } else if (view.groupBy === 'status') {
     list = STATUS_GROUPS.map((group) => {
