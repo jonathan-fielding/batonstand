@@ -72,7 +72,7 @@ beforeAll(async () => {
   await page.waitForSelector('nav[aria-label="Repositories"]')
   for (const name of ['widgets', 'gadgets']) {
     await app.setPickedFolder(githubClone(name, `https://github.com/acme/${name}.git`))
-    await page.getByRole('button', { name: /Add repository/ }).click()
+    await app.clickMenuItem('add-repository')
     await page.waitForSelector(`[data-repo="${name}"]`)
   }
 }, 60_000)

@@ -117,7 +117,7 @@ async function everyScreen(appearance: string) {
       .click()
     await at(name)
   }
-  await page.locator('[data-repo="web"] button').first().click()
+  await page.locator('[data-repo="web"] button:not([aria-expanded])').first().click()
   await at('repository')
   await app.clickMenuItem('open-settings')
   const nav = page.getByRole('navigation', { name: 'Settings' })

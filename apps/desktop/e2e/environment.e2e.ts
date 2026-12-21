@@ -83,7 +83,7 @@ describe('environment variables, end to end in the packaged app', () => {
   })
 
   it('reach a workspace’s setup script, the repository’s own winning', async () => {
-    await page.locator('[data-repo="api"] > div > button').first().click()
+    await page.locator('[data-repo="api"] > div > button:not([aria-expanded])').first().click()
     await page.getByLabel('Setup script').fill('echo "env=$SHARED_VAR/$OVERRIDDEN"')
     const environment = page.getByRole('region', { name: 'Environment variables' })
     await environment.getByLabel('Variable name').fill('OVERRIDDEN')
