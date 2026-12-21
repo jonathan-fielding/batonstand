@@ -85,6 +85,17 @@ const model = z.string().max(100).optional()
 const title = z.string().trim().min(1).max(200).optional()
 const status = z.enum(WORKSPACE_STATUSES)
 
+const ref = z.object({
+  kind: z.string().trim().min(1).max(50),
+  key: z.string().trim().min(1).max(200),
+  url: z
+    .string()
+    .max(2000)
+    .refine((address) => /^https?:\/\/\S+$/i.test(address), 'must be an http or https address'),
+  title: z.string().max(300).nullable().optional(),
+})
+const firstMessage = z.object({ message: text, model })
+
 const SecretKey = z.object({ key: storageKey.max(100) })
 const KvKey = z.object({ key: z.string().min(1).max(200) })
 const Params = {
@@ -121,6 +132,7 @@ const Params = {
   'workspaces.get': z.object({ ids: z.array(id).max(100) }),
   'workspaces.create': z.object({
     repositoryId: id,
+    changeId: id.optional(),
     name: z
       .string()
       .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$/, 'letters, digits, ".", "_" and "-"')
@@ -131,6 +143,29 @@ const Params = {
     files: z.array(ContextFile).max(20).default([]),
   }),
   'workspaces.setStatus': z.object({ workspaceId: id, status }),
+  'changes.list': z.object({ includeArchived: z.boolean().optional() }),
+  'changes.get': z.object({ ids: z.array(id).max(100) }),
+  'changes.create': z.object({
+    title,
+    goal: z.string().trim().min(1).max(10_000).optional(),
+    branch: z.string().min(1).max(200).optional(),
+    repositories: z
+      .array(z.object({ repositoryId: id, baseBranch: z.string().min(1).max(255).optional() }))
+      .min(1)
+      .max(20),
+    refs: z.array(ref).max(50).optional(),
+    firstMessage,
+    files: z.array(ContextFile).max(20).default([]),
+  }),
+  'changes.addWorkspace': z.object({
+    changeId: id,
+    repositoryId: id,
+    baseBranch: z.string().min(1).max(255).optional(),
+    firstMessage,
+    files: z.array(ContextFile).max(20).default([]),
+  }),
+  'changes.setNotes': z.object({ changeId: id, text: z.string().max(1024 * 1024) }),
+  'changes.link': z.object({ changeId: id, refs: z.array(ref).min(1).max(50) }),
   'sessions.create': z.object({ workspaceId: id, title, message: text.optional(), model }),
   'sessions.send': z.object({
     sessionId: id,
@@ -319,6 +354,37 @@ export function createRequestHandler(context: RequestContext) {
         needs('workspaces:update')
         await app().setStatus(name, workspaceId, status)
         return null
+      },
+      'changes.list': async ({ includeArchived = false }) => {
+        needs('changes:read')
+        limit(id, 'ListWorkspaces')
+        return app().changes(name, includeArchived)
+      },
+      'changes.get': async ({ ids }) => {
+        needs('changes:read')
+        limit(id, 'GetWorkspaces')
+        return (await app().changes(name, true)).filter((change) => ids.includes(change.id))
+      },
+      'changes.create': (input) => {
+        needs('changes:create')
+        if (input.files.length > 0) needs('workspaceContext')
+        limit(id, 'CreateWorkspace')
+        return app().createChange(name, directory, input)
+      },
+      'changes.addWorkspace': (input) => {
+        needs('changes:create')
+        if (input.files.length > 0) needs('workspaceContext')
+        limit(id, 'CreateWorkspace')
+        return app().addWorkspace(name, directory, input)
+      },
+      'changes.setNotes': async ({ changeId, text }) => {
+        needs('changes:update')
+        await app().setNotes(name, changeId, text)
+        return null
+      },
+      'changes.link': ({ changeId, refs }) => {
+        needs('changes:update')
+        return app().link(name, changeId, refs)
       },
       'sessions.create': (input) => {
         needs('sessions:create')

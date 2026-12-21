@@ -313,8 +313,15 @@ export function startBackend(transport: Transport, options: StartBackendOptions)
         ])
         return lists.flatMap((list) => list.workspaces)
       },
+      changes: async () => {
+        const lists = await Promise.all([
+          commands['changes.list']({}),
+          commands['changes.list']({ archived: true }),
+        ])
+        return lists.flatMap((list) => list.changes)
+      },
       wanted: () => manager.wantsEvents(),
-      emit: (name, event) => manager.deliver(name, event),
+      emit: (name, event, members) => manager.deliver(name, event, undefined, members),
       usage: options.usage,
     })
   }
