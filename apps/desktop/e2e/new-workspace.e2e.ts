@@ -45,7 +45,7 @@ beforeAll(async () => {
   await app.clickMenuItem('add-repository')
   await page.waitForSelector('[data-repo="shop"]')
   // A slow setup script, so the first message has to wait for it.
-  await page.locator('[data-repo="shop"] > div > button').first().click()
+  await page.locator('[data-repo="shop"] > div > button:not([aria-expanded])').first().click()
   await page.getByLabel('Setup script').fill('sleep 3\necho ready')
   await page.getByRole('button', { name: 'Save' }).click()
   await page.getByText('Saved').waitFor()

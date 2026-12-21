@@ -74,7 +74,7 @@ describe('adding a repository, end to end in the packaged app', () => {
 
   it('the sidebar button adds another, and both survive a restart', async () => {
     await app.setPickedFolder(gitRepo('service'))
-    await page.getByRole('button', { name: /Add repository/ }).click()
+    await app.clickMenuItem('add-repository')
     await expect.poll(repoNames).toEqual(['my-app', 'service'])
 
     await app.close()
@@ -88,7 +88,7 @@ describe('adding a repository, end to end in the packaged app', () => {
     mkdirSync(plain)
     writeFileSync(join(plain, 'todo.md'), '- write tests\n')
     await app.setPickedFolder(plain)
-    await page.getByRole('button', { name: /Add repository/ }).click()
+    await app.clickMenuItem('add-repository')
     const dialog = page.getByRole('dialog', { name: 'Not a git repository' })
     await expect.poll(() => dialog.textContent()).toContain('“notes” isn’t a git repository')
 
@@ -99,7 +99,7 @@ describe('adding a repository, end to end in the packaged app', () => {
     expect(await repoNames()).toEqual(['my-app', 'service'])
 
     // Asked again, Create repository makes it one, with its files committed, and adds it.
-    await page.getByRole('button', { name: /Add repository/ }).click()
+    await app.clickMenuItem('add-repository')
     await dialog.getByRole('button', { name: 'Create repository' }).click()
     await expect.poll(repoNames).toEqual(['my-app', 'service', 'notes'])
     expect(await dialog.count()).toBe(0)
@@ -109,7 +109,7 @@ describe('adding a repository, end to end in the packaged app', () => {
 
   it('adding the same repository twice says it is already added', async () => {
     await app.setPickedFolder(join(fixtures, 'my-app'))
-    await page.getByRole('button', { name: /Add repository/ }).click()
+    await app.clickMenuItem('add-repository')
     await expect
       .poll(() => page.getByRole('alert').textContent())
       .toContain('“my-app” is already added.')

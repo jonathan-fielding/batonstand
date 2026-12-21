@@ -126,7 +126,7 @@ beforeAll(async () => {
   await page.waitForSelector('nav[aria-label="Repositories"]')
   await app.setPickedFolder(repo)
   await app.clickMenuItem('add-repository')
-  await page.locator('[data-repo="loom"] > div > button').first().waitFor()
+  await page.locator('[data-repo="loom"] > div > button:not([aria-expanded])').first().waitFor()
 }, 60_000)
 
 afterAll(async () => {
@@ -195,7 +195,7 @@ describe('MCP servers, end to end in the packaged app', () => {
   })
 
   it('leaves a server out of a repository that says so, from the next chat', async () => {
-    await page.locator('[data-repo="loom"] > div > button').first().click()
+    await page.locator('[data-repo="loom"] > div > button:not([aria-expanded])').first().click()
     const form = page.getByRole('region', { name: 'Repository loom' })
     await form.getByRole('checkbox', { name: 'Use docs in this repository' }).click()
     await shot('mcp-repository')

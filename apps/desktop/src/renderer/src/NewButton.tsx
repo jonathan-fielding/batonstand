@@ -80,3 +80,56 @@ export function NewButton({
     </div>
   )
 }
+
+/** The + beside the workspace list's heading: the same two ways to start as New's arrow. */
+export function NewMenu({
+  repos,
+  createWorkspace,
+}: {
+  repos: Repo[]
+  createWorkspace: ReturnType<typeof useCreateWorkspace>
+}) {
+  const select = useSelection((state) => state.select)
+  return (
+    <Menu.Root modal={false}>
+      <Menu.Trigger
+        aria-label="New"
+        title="New change or workspace"
+        className="rounded p-1 text-fg-muted hover:bg-fg/10 hover:text-fg data-[state=open]:bg-fg/10"
+      >
+        <Plus className="size-4" aria-hidden />
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Content align="end" className={CONTEXT_MENU}>
+          <Menu.Item className={CONTEXT_ITEM} onSelect={() => useNewChangeDialog.getState().show()}>
+            New change…
+          </Menu.Item>
+          <Menu.Sub>
+            <Menu.SubTrigger className={CONTEXT_ITEM}>
+              New workspace in
+              <ChevronRight className="ml-auto size-3.5" aria-hidden />
+            </Menu.SubTrigger>
+            <Menu.Portal>
+              <Menu.SubContent className={CONTEXT_MENU}>
+                {repos.map((repo) => (
+                  <Menu.Item
+                    key={repo.id}
+                    className={CONTEXT_ITEM}
+                    disabled={createWorkspace.isPending}
+                    onSelect={() =>
+                      createWorkspace.mutate(repo.id, {
+                        onSuccess: (workspace) => select({ kind: 'workspace', id: workspace.id }),
+                      })
+                    }
+                  >
+                    {repo.name}
+                  </Menu.Item>
+                ))}
+              </Menu.SubContent>
+            </Menu.Portal>
+          </Menu.Sub>
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
+  )
+}

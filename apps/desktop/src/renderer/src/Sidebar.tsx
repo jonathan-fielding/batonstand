@@ -6,8 +6,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  FolderGit2,
-  FolderPlus,
+  Folder,
   ListFilter,
   Plus,
   Puzzle,
@@ -30,7 +29,7 @@ import { dispatchCommand } from './commands.ts'
 import { useComposerState } from './composer-state.ts'
 import { extensionPageId, showExtensionPage, useExtensions } from './extensions.ts'
 import { gitHubName } from './GitActions.tsx'
-import { NewButton } from './NewButton.tsx'
+import { NewButton, NewMenu } from './NewButton.tsx'
 import { useInstalledPlugins } from './plugins.ts'
 import { removeLabel, useRemoveRequest } from './RemoveRepository.tsx'
 import type { useAddRepository } from './repositories.ts'
@@ -58,7 +57,7 @@ const EXTENSION_ICONS: Record<string, typeof Puzzle> = {
   shapes: Shapes,
 }
 
-/** And an item under Home, by its id. */
+/** And an item under Search, by its id. */
 const NAV_DRAG_TYPE = 'application/x-batonstand-nav'
 
 const activityTime = (w: Workspace) => w.lastActivityAt ?? w.createdAt
@@ -81,7 +80,7 @@ function NavLabel({ shortcut, children }: { shortcut: string; children: ReactNod
   )
 }
 
-/** An item under Home that the user can put in order. */
+/** A nav item the user can put in order. */
 interface NavEntry {
   id: string
   title: string
@@ -91,7 +90,7 @@ interface NavEntry {
   open: () => void
 }
 
-/** The items under Home. They drag into order, or move with their context menu. */
+/** The nav items. They drag into order, or move with their context menu. */
 function NavEntries({ entries }: { entries: NavEntry[] }) {
   const view = useSidebarView()
   /** Where a dragged item would land: before or after this one. */
@@ -347,8 +346,21 @@ function WorkspaceRow({
 }
 
 /** A list of workspace rows. */
-function RowList({ label, children }: { label: string; children: ReactNode }) {
-  return <ul aria-label={label}>{children}</ul>
+function RowList({
+  label,
+  children,
+  nested = false,
+}: {
+  label: string
+  children: ReactNode
+  /** Under a header that opens and closes: indented, with a line down its side. */
+  nested?: boolean
+}) {
+  return (
+    <ul aria-label={label} className={nested ? 'ml-4 border-l border-border pl-1' : 'min-h-2'}>
+      {children}
+    </ul>
+  )
 }
 
 /** The workspaces under the change each is part of; one on its own is just a workspace. */
@@ -468,42 +480,6 @@ function ChangeList({
   )
 }
 
-function GroupHeader({
-  open,
-  onToggle,
-  children,
-  actions,
-  prominent = false,
-}: {
-  open: boolean
-  onToggle: () => void
-  children: ReactNode
-  actions?: ReactNode
-  /** A group of repositories, which the repositories below belong to: bigger and darker. */
-  prominent?: boolean
-}) {
-  return (
-    <div
-      className={`group flex items-center gap-1 px-3 ${prominent ? 'pt-6 pb-2' : 'pt-5 pb-1.5'}`}
-    >
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={onToggle}
-        className={`flex min-w-0 flex-1 items-center text-left hover:text-fg ${prominent ? 'gap-1.5 text-sm font-semibold text-fg/90' : 'gap-1 text-xs font-medium text-fg-muted'}`}
-      >
-        {open ? (
-          <ChevronDown className={`shrink-0 ${prominent ? 'size-3.5' : 'size-3'}`} aria-hidden />
-        ) : (
-          <ChevronRight className={`shrink-0 ${prominent ? 'size-3.5' : 'size-3'}`} aria-hidden />
-        )}
-        <span className="truncate">{children}</span>
-      </button>
-      {actions}
-    </div>
-  )
-}
-
 /** A small inline text field: ↵ saves, Esc cancels, leaving it saves what's there. */
 function NameInput({
   label,
@@ -549,24 +525,42 @@ function NameInput({
 function RepoHeader({
   repo,
   createWorkspace,
+  open,
+  onToggle,
 }: {
   repo: Repo
   createWorkspace: ReturnType<typeof useCreateWorkspace>
+  /** A chevron opens and closes the workspaces beneath. */
+  open: boolean
+  onToggle: () => void
 }) {
   const { selection, select } = useSelection()
   const gitHub = gitHubName(repo.remoteUrl)
   const header = (
     <div
       title={repo.rootPath}
-      className={`group flex items-center gap-1 rounded-lg pr-2 text-sm ${selection?.id === repo.id ? SELECTED : 'hover:bg-fg/5'}`}
+      className={`group relative flex items-center rounded-lg text-sm ${selection?.id === repo.id ? SELECTED : 'hover:bg-fg/5'}`}
     >
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label={`${open ? 'Hide' : 'Show'} the workspaces of ${repo.name}`}
+        onClick={onToggle}
+        className="rounded p-1.5 text-fg-muted hover:text-fg"
+      >
+        {open ? (
+          <ChevronDown className="size-3" aria-hidden />
+        ) : (
+          <ChevronRight className="size-3" aria-hidden />
+        )}
+      </button>
       <button
         type="button"
         aria-current={selection?.id === repo.id || undefined}
         aria-keyshortcuts="Shift+F10"
         onKeyDown={openMenuByKey}
         onClick={() => select({ kind: 'repo', id: repo.id })}
-        className={`flex min-w-0 flex-1 items-baseline gap-2 rounded-lg px-3 text-left py-1.5`}
+        className="flex min-w-0 flex-1 items-baseline gap-2 rounded-lg py-1.5 pr-3 text-left"
       >
         <span className="truncate font-medium">{repo.name}</span>
         {/* Gives way to the name, which matters more. */}
@@ -582,7 +576,7 @@ function RepoHeader({
             onSuccess: (workspace) => select({ kind: 'workspace', id: workspace.id }),
           })
         }
-        className="rounded p-0.5 text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-fg/10 hover:text-fg focus-visible:opacity-100"
+        className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-fg/10 hover:text-fg focus-visible:opacity-100"
       >
         <Plus className="size-3.5" aria-hidden />
       </button>
@@ -633,9 +627,9 @@ function ViewMenu({ repos, groupBy = true }: { repos: Repo[]; groupBy?: boolean 
     <Menu.Root modal={false}>
       <Menu.Trigger
         aria-label="View options"
-        className="rounded p-0.5 text-fg-muted hover:bg-fg/10 hover:text-fg"
+        className="rounded p-1 text-fg-muted hover:bg-fg/10 hover:text-fg"
       >
-        <ListFilter className="size-3.5" aria-hidden />
+        <ListFilter className="size-4" aria-hidden />
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Content align="end" className={CONTEXT_MENU}>
@@ -647,8 +641,8 @@ function ViewMenu({ repos, groupBy = true }: { repos: Repo[]; groupBy?: boolean 
                 onValueChange={(groupBy) => view.set({ groupBy: groupBy as GroupBy })}
               >
                 {radio('project', 'Repository')}
-                {radio('change', 'Change')}
                 {radio('status', 'Status')}
+                {radio('change', 'Change')}
                 {radio('none', 'Ungrouped')}
               </Menu.RadioGroup>
               <Menu.Separator className="my-1 h-px bg-border" />
@@ -739,7 +733,7 @@ export function Sidebar({
     ...(
       [
         ['dashboard', SquareKanban, 'Dashboard'],
-        ['repositories', FolderGit2, 'Repositories'],
+        ['repositories', Folder, 'Repositories'],
         ...(artifactsOn ? ([['artifacts', Shapes, 'Artifacts']] as const) : []),
       ] as const
     ).map(([kind, Icon, title]) => ({
@@ -792,17 +786,27 @@ export function Sidebar({
   let list: ReactNode
   if (view.groupBy === 'project') {
     list = (
-      <ul className="flex flex-col gap-3">
+      <ul className="flex flex-col gap-1 pt-3">
         {repos
           .filter((repo) => !view.project || repo.id === view.project)
-          .map((repo) => (
-            <li key={repo.id} data-repo={repo.name}>
-              <RepoHeader repo={repo} createWorkspace={createWorkspace} />
-              <RowList label={`Workspaces in ${repo.name}`}>
-                {rest.filter((w) => w.repoId === repo.id).map((w) => row(w, false))}
-              </RowList>
-            </li>
-          ))}
+          .map((repo) => {
+            const open = !collapsed[`repo:${repo.id}`]
+            return (
+              <li key={repo.id} data-repo={repo.name}>
+                <RepoHeader
+                  repo={repo}
+                  createWorkspace={createWorkspace}
+                  open={open}
+                  onToggle={() => toggle(`repo:${repo.id}`)}
+                />
+                {open && (
+                  <RowList label={`Workspaces in ${repo.name}`} nested>
+                    {rest.filter((w) => w.repoId === repo.id).map((w) => row(w, false))}
+                  </RowList>
+                )}
+              </li>
+            )
+          })}
       </ul>
     )
   } else if (view.groupBy === 'change') {
@@ -816,29 +820,54 @@ export function Sidebar({
       />
     )
   } else if (view.groupBy === 'status') {
-    list = STATUS_GROUPS.map((group) => {
-      const members = rest.filter((w) => group.statuses.includes(rowStatus(w)))
-      if (members.length === 0) return null
-      return (
-        <section key={group.title} aria-label={group.title}>
-          <GroupHeader open={!collapsed[group.title]} onToggle={() => toggle(group.title)}>
-            {group.title} · {members.length}
-          </GroupHeader>
-          {!collapsed[group.title] && (
-            <RowList label={`Workspaces: ${group.title}`}>
-              {members.map((w) => row(w, true))}
-            </RowList>
-          )}
-        </section>
-      )
-    })
+    list = (
+      <ul className="flex flex-col gap-1 pt-3">
+        {STATUS_GROUPS.map((group) => {
+          const members = rest.filter((w) => group.statuses.includes(rowStatus(w)))
+          if (members.length === 0) return null
+          const open = !collapsed[group.title]
+          return (
+            <li key={group.title} aria-label={group.title}>
+              <div className="group flex items-center rounded-lg text-sm hover:bg-fg/5">
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  aria-label={`${open ? 'Hide' : 'Show'} ${group.title}`}
+                  onClick={() => toggle(group.title)}
+                  className="rounded p-1.5 text-fg-muted hover:text-fg"
+                >
+                  {open ? (
+                    <ChevronDown className="size-3" aria-hidden />
+                  ) : (
+                    <ChevronRight className="size-3" aria-hidden />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggle(group.title)}
+                  className="flex min-w-0 flex-1 items-baseline gap-2 py-1.5 pr-3 text-left"
+                >
+                  <span className="truncate font-medium">{group.title}</span>
+                  <span className="shrink-0 text-xs text-fg-muted">{members.length}</span>
+                </button>
+              </div>
+              {open && (
+                <RowList label={`Workspaces: ${group.title}`} nested>
+                  {members.map((w) => row(w, true))}
+                </RowList>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    )
   } else {
     list = <RowList label="Workspaces">{rest.map((w) => row(w, true))}</RowList>
   }
 
   return (
     <>
-      <div className="flex flex-col gap-0.5 px-2">
+      <div className="flex flex-col gap-0.5 px-2 pt-2">
         <NewButton
           repos={repos}
           createWorkspace={createWorkspace}
@@ -860,8 +889,9 @@ export function Sidebar({
         )}
 
         {repos.length > 0 && (
-          <div className="flex items-center px-3 pt-5 pb-1.5">
-            <h2 className="flex-1 text-xs font-medium text-fg-muted">Workspaces</h2>
+          <div className="mt-3 -mx-2 flex items-center gap-0.5 border-t border-border px-5 pt-3 pb-1">
+            <h2 className="flex-1 text-sm font-medium text-fg">Workspaces</h2>
+            <NewMenu repos={repos} createWorkspace={createWorkspace} />
             <ViewMenu repos={repos} />
           </div>
         )}
@@ -905,17 +935,6 @@ export function Sidebar({
         >
           <Settings className={NAV_ICON} aria-hidden />
           <NavLabel shortcut={shortcut('open-settings')}>Settings</NavLabel>
-        </button>
-        <button
-          type="button"
-          disabled={addRepository.isPending}
-          onClick={() => addRepository.mutate()}
-          className={`${NAV_ITEM} hover:bg-fg/5 disabled:opacity-60`}
-        >
-          <FolderPlus className={NAV_ICON} aria-hidden />
-          <NavLabel shortcut={shortcut('add-repository')}>
-            {addRepository.isPending ? 'Adding…' : 'Add repository'}
-          </NavLabel>
         </button>
       </footer>
     </>

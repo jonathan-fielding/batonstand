@@ -405,7 +405,7 @@ describe('the Jira extension in the packaged app', () => {
   }, 60_000)
 
   it('does nothing in a repository it’s turned off in', async () => {
-    await page.locator('[data-repo="atlas"] > div > button').first().click()
+    await page.locator('[data-repo="atlas"] > div > button:not([aria-expanded])').first().click()
     const form = page.getByRole('region', { name: 'Repository atlas' })
     const use = form.getByRole('checkbox', { name: `Use ${NAME} in this repository` })
     expect(await use.isChecked()).toBe(true)
