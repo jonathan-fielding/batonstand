@@ -63,6 +63,12 @@ export const EXTENSION_EVENTS = [
   'session.state',
   'pullRequest.opened',
   'pullRequest.merged',
+  'change.created',
+  'change.workspace.added',
+  'change.workspace.removed',
+  'change.status',
+  'change.pullRequests',
+  'change.archived',
   'usage',
 ] as const
 export const ExtensionEventPermission = z.enum(EXTENSION_EVENTS)
@@ -75,6 +81,9 @@ export type ExtensionEventName =
 /** The permission that lets an extension hear an event. */
 export const eventPermission = (name: string) =>
   `events:${name.startsWith('usage.') ? 'usage' : name}`
+
+/** Events about changes also need `changes:read`: they name a change's workspaces. */
+export const isChangeEvent = (name: string) => name.startsWith('change.')
 
 /** A table of an extension's own, which the app makes and keeps its writes to. */
 export const TableDeclaration = z
@@ -130,6 +139,11 @@ export const ExtensionPermissions = z.strictObject({
     .array(z.enum(['create', 'send']))
     .max(2)
     .optional(),
+  /** Changes: work across workspaces. `create` makes them and adds workspaces; `update` writes. */
+  changes: z
+    .array(z.enum(['read', 'create', 'update']))
+    .max(3)
+    .optional(),
   events: z.array(ExtensionEventPermission).max(EXTENSION_EVENTS.length).optional(),
   /** Writing files into workspaces, under `.context/ext/`. */
   workspaceContext: z.boolean().optional(),
@@ -163,6 +177,7 @@ export const permissionList = ({
   secrets,
   workspaces = [],
   sessions = [],
+  changes = [],
   events = [],
   workspaceContext,
   claude,
@@ -174,6 +189,7 @@ export const permissionList = ({
     ...(secrets ? ['secrets'] : []),
     ...workspaces.map((what) => `workspaces:${what}`),
     ...sessions.map((what) => `sessions:${what}`),
+    ...changes.map((what) => `changes:${what}`),
     ...events.map((name) => `events:${name}`),
     ...(workspaceContext ? ['workspaceContext'] : []),
     ...(claude ? ['claude'] : []),
@@ -192,6 +208,16 @@ const PERMISSIONS: Record<string, string> = {
   'workspaces:update': 'Change your workspaces’ status',
   'sessions:create': 'Start chats in your workspaces',
   'sessions:send': 'Send messages to your agents, which act on them',
+  'changes:read': 'See your changes: the work you do across several workspaces',
+  'changes:create': 'Start changes, and add workspaces to them',
+  'changes:update': 'Change your changes’ notes, tickets and status',
+  'events:change.created': 'Hear when a change is started',
+  'events:change.workspace.added': 'Hear when a workspace joins a change',
+  'events:change.workspace.removed': 'Hear when a workspace leaves a change',
+  'events:change.status': 'Hear when a change’s status changes',
+  'events:change.pullRequests':
+    'Hear when all of a change’s pull requests are open, passing or merged',
+  'events:change.archived': 'Hear when a change is archived',
   'events:workspace.status': 'Hear when a workspace’s status changes',
   'events:session.state': 'Hear when a chat starts, waits or stops',
   'events:pullRequest.opened': 'Hear when a pull request is opened',
@@ -458,6 +484,12 @@ export const ExtensionManifest = z
     ({ contributes, permissions }) =>
       contributes.agentTools.length === 0 || permissions.agentTools === true,
     { message: 'has agent tools, which need the agentTools permission' },
+  )
+  .refine(
+    ({ permissions }) =>
+      (permissions.events ?? []).every((name) => !isChangeEvent(name)) ||
+      (permissions.changes ?? []).includes('read'),
+    { message: 'listens for events about changes, which need the changes “read” permission' },
   )
   .refine(
     ({ contributes }) =>
@@ -786,10 +818,30 @@ export const ExtensionWorkspace = z.object({
   status: WorkspaceStatus,
   /** Its chats that are open. */
   sessionIds: z.array(z.string()),
+  /** The change it is part of; a workspace on its own is a change of one. */
+  changeId: z.string(),
   createdAt: z.number(),
   lastActivityAt: z.number().nullable(),
 })
 export type ExtensionWorkspace = z.infer<typeof ExtensionWorkspace>
+
+/** A change, as an extension sees it. */
+export const ExtensionChange = z.object({
+  id: z.string(),
+  title: z.string(),
+  goal: z.string().nullable(),
+  /** The branch each of its workspaces starts on. */
+  branch: z.string().nullable(),
+  /** Its workspaces, in order, archived ones too. */
+  workspaceIds: z.array(z.string()),
+  refs: z.array(
+    z.object({ kind: z.string(), key: z.string(), url: z.string(), title: z.string().nullable() }),
+  ),
+  status: WorkspaceStatus,
+  archived: z.boolean(),
+  createdAt: z.number(),
+})
+export type ExtensionChange = z.infer<typeof ExtensionChange>
 
 /** Main → backend, about the processes it runs for extensions. */
 export const ExtensionProcessMessage = z.discriminatedUnion('kind', [
@@ -812,6 +864,7 @@ const PERMISSION_GROUPS: { title: string; holds: (permission: string) => boolean
     holds: (p) =>
       p.startsWith('workspaces:') ||
       p.startsWith('sessions:') ||
+      p.startsWith('changes:') ||
       p === 'workspaceContext' ||
       (p.startsWith('events:') && p !== 'events:usage'),
   },

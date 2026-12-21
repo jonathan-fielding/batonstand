@@ -17,6 +17,7 @@ import {
   type ExtensionStatus,
   eventPermission,
   extensionServerName,
+  isChangeEvent,
   MentionResult,
   messagePermission,
   ProtocolError,
@@ -702,12 +703,26 @@ export function createExtensionManager(options: ExtensionManagerOptions) {
         extension.permissionsGranted.some((p) => p.startsWith('events:')),
       ),
     /** Tells each extension allowed to hear it that's running, or starting. */
-    deliver(name: ExtensionEventName, event: object, scope: UsageScope = event): void {
+    deliver(
+      name: ExtensionEventName,
+      event: object,
+      scope: UsageScope = event,
+      /** A change's workspaces: turned off in all of them, it hears nothing of the change. */
+      members?: string[],
+    ): void {
       const { workspaceId, repoId } = scope
       for (const extension of extensions.values()) {
         if (!extension.permissionsGranted.includes(eventPermission(name))) continue
+        // What happens to a change names its workspaces.
+        if (isChangeEvent(name) && !extension.permissionsGranted.includes('changes:read')) continue
         if (workspaceId && options.offInWorkspace?.(extension.name, workspaceId)) continue
         if (repoId && options.offIn?.(extension.name, repoId)) continue
+        if (
+          members?.length &&
+          members.every((member) => options.offInWorkspace?.(extension.name, member))
+        ) {
+          continue
+        }
         const message: ToHost = { type: 'event', name, event }
         if (extension.status === 'running') extension.running?.send(message)
         else if (extension.status === 'starting' && extension.waiting.length < 100) {
