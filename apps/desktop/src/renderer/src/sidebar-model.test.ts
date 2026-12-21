@@ -1,14 +1,6 @@
 import type { Workspace } from '@batonstand/protocol'
 import { describe, expect, it } from 'vitest'
-import {
-  groupRepos,
-  moveNav,
-  nextAttention,
-  orderNav,
-  rowStatus,
-  splitIcon,
-  timeAgo,
-} from './sidebar-model.ts'
+import { moveNav, nextAttention, orderNav, rowStatus, timeAgo } from './sidebar-model.ts'
 
 const workspace = (values: Partial<Workspace>): Workspace => ({
   id: 'w',
@@ -29,9 +21,6 @@ const workspace = (values: Partial<Workspace>): Workspace => ({
   warnings: [],
   createdAt: 0,
   archivedAt: null,
-  pinned: false,
-  sectionId: null,
-  sortOrder: 0,
   pullRequestNumbers: [],
   status: 'backlog',
   lastActivityAt: null,
@@ -58,34 +47,6 @@ describe('sidebar rows', () => {
     expect(timeAgo(now - 5 * 60_000, now)).toBe('5m')
     expect(timeAgo(now - 3 * 3_600_000, now)).toBe('3h')
     expect(timeAgo(now - 2 * 86_400_000, now)).toBe('2d')
-  })
-
-  it('takes a leading emoji as a section icon', () => {
-    expect(splitIcon('🐛 Bugs')).toEqual({ icon: '🐛', name: 'Bugs' })
-    expect(splitIcon('👩‍💻Work')).toEqual({ icon: '👩‍💻', name: 'Work' })
-    expect(splitIcon('Plain name')).toEqual({ name: 'Plain name' })
-    expect(splitIcon('🐛')).toEqual({ name: '🐛' })
-  })
-})
-
-describe('groupRepos', () => {
-  const repo = (id: string, groupId: string | null, groupSortOrder = 0) => ({
-    id,
-    groupId,
-    groupSortOrder,
-  })
-
-  it('puts each repository in its group, in order, and the rest ungrouped', () => {
-    const tree = groupRepos(
-      [repo('a', 'g1', 2), repo('b', null), repo('c', 'g1', 1), repo('d', 'gone'), repo('e', null)],
-      [{ id: 'g1' }, { id: 'g2' }],
-    )
-    expect(tree.groups.map((g) => [g.group.id, g.repos.map((r) => r.id)])).toEqual([
-      ['g1', ['c', 'a']],
-      ['g2', []],
-    ])
-    // Ties keep the order given; a missing group counts as none.
-    expect(tree.ungrouped.map((r) => r.id)).toEqual(['b', 'd', 'e'])
   })
 })
 

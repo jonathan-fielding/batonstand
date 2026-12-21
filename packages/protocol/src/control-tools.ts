@@ -4,7 +4,7 @@ import { MAX_PROJECT_REPOS, MIN_PROJECT_REPOS, ProjectName } from './projects.ts
 import { WORKSPACE_STATUSES } from './workspace-status.ts'
 
 /**
- * The control tools: agents managing workspaces, chats, repositories, sections
+ * The control tools: agents managing workspaces, chats, repositories
  * and pull requests, when "Allow agents to edit workspaces" is on. Inputs and the items they
  * return, shared by the server and its contract tests.
  */
@@ -60,7 +60,6 @@ export const WorkspaceItem = z.object({
   failureReason: z.string().nullable(),
   /** Set by the user, or else worked out from its chats and pull requests. */
   status: z.enum(WORKSPACE_STATUSES),
-  sectionId: z.string().nullable(),
   createdAt: z.number(),
   lastActivityAt: z.number().nullable(),
   /** A project's workspace only: its repositories' checkouts, in folders of `path`. */
@@ -103,15 +102,6 @@ export const RepositoryItem = z.object({
   repositoryIds: z.array(z.string()).optional(),
 })
 export type RepositoryItem = z.infer<typeof RepositoryItem>
-
-export const SectionItem = z.object({
-  id: z.string(),
-  name: z.string(),
-  emoji: z.string().nullable(),
-  kind: z.enum(['custom', 'pinned']),
-  sortOrder: z.number(),
-})
-export type SectionItem = z.infer<typeof SectionItem>
 
 export const LinkedPullRequestItem = z.object({
   id: z.string(),
@@ -183,7 +173,6 @@ export const controlToolInputs = {
     workspaceId: uuid,
     repositoryId: id.optional(),
     baseBranch: z.string().min(1).max(255).optional(),
-    sectionId: id.optional(),
     firstSession: z.object({
       sessionId: uuid,
       /** The agent to run; the user's default for new chats when left out. */
@@ -191,7 +180,6 @@ export const controlToolInputs = {
       ...firstMessage,
     }),
   },
-  MoveWorkspacesToSection: { ids: ids(20), sectionId: id.nullable() },
   ArchiveWorkspaces: { ids: ids(20) },
 
   ListSessions: {
@@ -275,16 +263,6 @@ export const controlToolInputs = {
       .optional(),
     removeActionIds: z.array(id).max(50).optional(),
   },
-
-  ListSections: { ...listing },
-  GetSections: { ids: ids(100) },
-  CreateSection: {
-    sectionId: uuid,
-    name: z.string().trim().min(1).max(100),
-    emoji: z.string().max(16).optional(),
-  },
-  RenameSections: { ids: ids(20), name: z.string().trim().min(1).max(100) },
-  DeleteSections: { ids: ids(20) },
 
   LinkPullRequest: { id: uuid, url: z.string().min(1).max(500), workspaceId: id.optional() },
   UnlinkPullRequests: { ids: ids(20) },

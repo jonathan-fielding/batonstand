@@ -28,13 +28,6 @@ export const SIDEBAR_WRITES = new Set([
   'createSession',
   'updateSession',
   'deleteSession',
-  'createSection',
-  'updateSection',
-  'deleteSection',
-  'createGroup',
-  'updateGroup',
-  'deleteGroup',
-  'placeRepo',
   'publishArtifact',
   'deleteArtifact',
 ])

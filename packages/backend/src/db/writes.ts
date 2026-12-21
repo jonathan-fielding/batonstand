@@ -17,8 +17,6 @@ import {
   sessionEvents,
   sessions,
   settings,
-  sidebarGroups,
-  sidebarSections,
   spotlights,
   terminals,
   viewedFiles,
@@ -515,9 +513,6 @@ export const writeOps = {
         | 'initLogPath'
         | 'setupLogPath'
         | 'trackedFileCount'
-        | 'pinnedAt'
-        | 'sectionId'
-        | 'sortOrder'
         | 'manualStatus'
         | 'lastActivityAt'
         | 'lastViewedAt'
@@ -569,81 +564,6 @@ export const writeOps = {
       .returning()
       .all()
     return row as typeof workspaces.$inferSelect
-  },
-
-  createSection(
-    db: Db,
-    values: { name: string; icon?: string | null; sortOrder?: number; id?: string },
-  ) {
-    const [row] = db.insert(sidebarSections).values(values).returning().all()
-    return row as typeof sidebarSections.$inferSelect
-  },
-
-  updateSection(
-    db: Db,
-    {
-      id,
-      ...values
-    }: { id: string } & Partial<
-      Pick<typeof sidebarSections.$inferInsert, 'name' | 'icon' | 'sortOrder' | 'collapsed'>
-    >,
-  ) {
-    const [row] = db
-      .update(sidebarSections)
-      .set(values)
-      .where(eq(sidebarSections.id, id))
-      .returning()
-      .all()
-    return row as typeof sidebarSections.$inferSelect | undefined
-  },
-
-  /** Deletes a section; its workspaces go back to the main list. */
-  deleteSection(db: Db, { id }: { id: string }) {
-    db.update(workspaces).set({ sectionId: null }).where(eq(workspaces.sectionId, id)).run()
-    db.delete(sidebarSections).where(eq(sidebarSections.id, id)).run()
-    return {}
-  },
-
-  createGroup(
-    db: Db,
-    values: { name: string; icon?: string | null; sortOrder?: number; id?: string },
-  ) {
-    const [row] = db.insert(sidebarGroups).values(values).returning().all()
-    return row as typeof sidebarGroups.$inferSelect
-  },
-
-  updateGroup(
-    db: Db,
-    {
-      id,
-      ...values
-    }: { id: string } & Partial<
-      Pick<typeof sidebarGroups.$inferInsert, 'name' | 'icon' | 'sortOrder' | 'collapsed'>
-    >,
-  ) {
-    const [row] = db
-      .update(sidebarGroups)
-      .set(values)
-      .where(eq(sidebarGroups.id, id))
-      .returning()
-      .all()
-    return row as typeof sidebarGroups.$inferSelect | undefined
-  },
-
-  /** Deletes a group; its repositories become ungrouped. */
-  deleteGroup(db: Db, { id }: { id: string }) {
-    db.update(repos).set({ groupId: null }).where(eq(repos.groupId, id)).run()
-    db.delete(sidebarGroups).where(eq(sidebarGroups.id, id)).run()
-    return {}
-  },
-
-  /** Moves a repository or project into a sidebar group (null: ungrouped) and orders it there. */
-  placeRepo(
-    db: Db,
-    { id, ...values }: { id: string; groupId?: string | null; groupSortOrder?: number },
-  ) {
-    db.update(repos).set(values).where(eq(repos.id, id)).run()
-    return {}
   },
 
   /**

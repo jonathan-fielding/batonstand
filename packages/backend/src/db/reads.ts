@@ -17,8 +17,6 @@ import {
   sessionEvents,
   sessions,
   settings,
-  sidebarGroups,
-  sidebarSections,
   spotlights,
   terminals,
   viewedFiles,
@@ -180,24 +178,6 @@ export function createReads(db: Db) {
     /** Every change's tickets, oldest first. */
     listChangeRefs() {
       return db.select().from(changeRefs).orderBy(asc(changeRefs.createdAt)).all()
-    },
-
-    /** Sidebar sections in order. */
-    listSections() {
-      return db
-        .select()
-        .from(sidebarSections)
-        .orderBy(asc(sidebarSections.sortOrder), asc(sidebarSections.createdAt))
-        .all()
-    },
-
-    /** Sidebar groups (Groups layout) in order. */
-    listGroups() {
-      return db
-        .select()
-        .from(sidebarGroups)
-        .orderBy(asc(sidebarGroups.sortOrder), asc(sidebarGroups.createdAt))
-        .all()
     },
 
     /** Every session's workspace and status, for the sidebar's status icons. */
