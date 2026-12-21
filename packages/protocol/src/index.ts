@@ -295,7 +295,7 @@ export {
   siteElsewhere,
   withPort,
 } from './preview.ts'
-export { Checkout, MAX_PROJECT_REPOS, MIN_PROJECT_REPOS, ProjectName } from './projects.ts'
+export { Checkout } from './projects.ts'
 export {
   awaitsExtensionPlan,
   EXPAND_TOOL_CALLS_SETTING,

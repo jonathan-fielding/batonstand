@@ -12,7 +12,6 @@ import { type Database, openDatabase } from '../db/index.ts'
 import { inspectRepository } from '../git/repository.ts'
 import { fixtureDir, initRepo } from '../git/test-repos.ts'
 import { createWorkspace, type WorkspacePaths } from '../workspaces/create.ts'
-import { createProject } from '../workspaces/projects.ts'
 import { createArchiveOnMerge } from './archive-on-merge.ts'
 import { createGitHubClient } from './client.ts'
 import {
@@ -142,49 +141,7 @@ async function setup(exchanges: Exchange[], onMerged?: (pullRequest: PullRequest
   return { workspace, service, server, seen, changed }
 }
 
-describe('pull requests of a project’s workspace', () => {
-  it('finds one from the branch in each repository, and the agent’s own', async () => {
-    const roots = ['widgets', 'gadgets'].map((name) => initRepo(dir.path('project', name)))
-    const ids: string[] = []
-    for (const root of roots) {
-      ids.push((await db.write('addRepo', await inspectRepository(root))).repo.id)
-    }
-    const project = await createProject(db, 'both', ids)
-    const created = await createWorkspace(db, paths, { repoId: project.id }, { shellEnv })
-    const { id } = await created.initialized
-    const branch = 'mona/add-widgets'
-    await db.write('updateWorkspace', { id, branch })
-    for (const folder of ['widgets', 'gadgets']) {
-      await db.write('updateCheckout', { workspaceId: id, folder, branch })
-    }
-    const gadget = {
-      ...pull(8),
-      html_url: 'https://github.com/acme/gadgets/pull/8',
-    }
-    const server = replay([
-      get(BRANCH_QUERY, [pull(7)]),
-      get(BRANCH_QUERY.replace('widgets', 'gadgets'), [gadget]),
-      statusAnswer([{ number: 7 }, { number: 8 }]),
-    ])
-    const service = createPullRequestService({
-      db,
-      api: createGitHubClient({
-        token: async () => 'ghu_test',
-        unauthorized: async () => undefined,
-        fetch: server.fetch,
-      }),
-      repoOf: async (root) => `acme/${root.slice(root.lastIndexOf('/') + 1)}`,
-      log: () => {},
-    })
-    await service.refresh(id)
-    expect(
-      service
-        .list(id)
-        .map((pr) => `${pr.githubRepo}#${pr.number}`)
-        .sort(),
-    ).toEqual(['acme/gadgets#8', 'acme/widgets#7'])
-  })
-
+describe('the prompts for a workspace of several checkouts', () => {
   it('asks the agent about every repository, or the one named', () => {
     const checkouts = [
       { folder: 'api', targetBranch: 'main', remote: 'origin' },
