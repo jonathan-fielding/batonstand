@@ -197,6 +197,11 @@ export const changes = sqliteTable('changes', {
   branch: text('branch'),
   /** Where the user says it stands; null follows its workspaces. */
   manualStatus: text('manual_status', { enum: WORKSPACE_STATUSES }),
+  /**
+   * Its coordinator: the chat that talks to its workspaces' agents. Any other chat of the change
+   * only reads. Not a foreign key, as a chat points at its change.
+   */
+  coordinatorSessionId: text('coordinator_session_id'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
   archivedAt: integer('archived_at'),

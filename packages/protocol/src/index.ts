@@ -103,6 +103,13 @@ export {
   changeStatus,
 } from './change-status.ts'
 export {
+  CHANGE_TOOLS_FOR,
+  type ChangeChatRole,
+  type ChangeToolInput,
+  type ChangeToolName,
+  changeToolInputs,
+} from './change-tools.ts'
+export {
   type ClientEndpoint,
   type ClientOptions,
   createClient,

@@ -253,6 +253,8 @@ export const Change = z.object({
   /** Its workspaces in order, archived ones included. */
   workspaceIds: z.array(z.string()),
   refs: z.array(ChangeRef),
+  /** Its coordinator chat, once it has one. */
+  coordinatorSessionId: z.string().nullable(),
   /** Where it stands: the user's choice, or else worked out from its workspaces (`changeStatus`). */
   status: WorkspaceStatus,
   createdAt: z.number(),
@@ -734,6 +736,11 @@ export const commands = {
    * Changes the agent of a chat nothing has been said in (picking the other agent's model in
    * the composer). A chat keeps its agent once it has a message.
    */
+  /** The change's coordinator chat, which talks to its workspaces' agents; made if need be. */
+  'changes.coordinator': defineCommand({
+    input: z.object({ id: z.string(), agent: z.enum(AGENT_TYPES).optional() }),
+    output: z.object({ session: Session }),
+  }),
   /** A chat about a whole change, not in any one workspace. */
   'changes.createChat': defineCommand({
     input: z.object({ changeId: z.string(), agent: z.enum(AGENT_TYPES).optional() }),

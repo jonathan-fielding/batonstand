@@ -8,6 +8,7 @@ import {
   type ApprovalResponse,
   abandonedResponse,
   type BackgroundTask,
+  type ChangeChatRole,
   type ChatChoice,
   CLAUDE_DEFAULT_MODEL_SETTING,
   type CopilotModels,
@@ -96,6 +97,8 @@ export type RunnerFactory = (
     /** Its workspace and repository; neither for a chat about a whole change. */
     workspace?: WorkspaceRow
     repo?: RepoRow
+    /** The change it has a part in, and what part: it gets the change tools for it. */
+    change?: { id: string; role: ChangeChatRole }
     /** Set after a rewind: where the agent's conversation carries on from. */
     resume?: ResumePoint
     /** Whether the agent asks before fetching a web page while planning, as things stand. */
@@ -189,11 +192,17 @@ function inChange(
 }
 
 /** What the first-message block says about a change, for a chat about all of it. */
-function changeChatContext(db: Database, change: ChangeRow, directory: string): ChangeChatContext {
+function changeChatContext(
+  db: Database,
+  change: ChangeRow,
+  directory: string,
+  role: ChangeChatContext['role'],
+): ChangeChatContext {
   const members = db.reads.listChangeWorkspaces(change.id).filter((w) => w.archivedAt === null)
   const first = members[0]
   return {
     directory,
+    role,
     change: {
       title: change.title ?? (first ? shownName(first) : (change.branch ?? 'Untitled change')),
       goal: change.goal,
@@ -629,6 +638,7 @@ export function createSessionService({
         session,
         cwd: home.cwd,
         ...(home.workspace && { workspace: home.workspace, repo: home.repo }),
+        ...partIn(session, home),
         askBeforeWeb,
         ...(resume && { resume }),
       },
@@ -801,11 +811,28 @@ export function createSessionService({
     return { change, cwd }
   }
 
+  /**
+   * A chat's part in a change: its coordinator, another chat of it, or the agent of one of its
+   * workspaces once there are others. Nothing for a workspace on its own.
+   */
+  function partIn(
+    session: SessionRow,
+    home: Home,
+  ): { change?: { id: string; role: ChangeChatRole } } {
+    if (home.change) {
+      const role = home.change.coordinatorSessionId === session.id ? 'coordinator' : 'context'
+      return { change: { id: home.change.id, role } }
+    }
+    const { changeId } = home.workspace
+    const live = db.reads.listChangeWorkspaces(changeId).filter((w) => w.archivedAt === null)
+    return live.length > 1 ? { change: { id: changeId, role: 'workspace' } } : {}
+  }
+
   /** What the first-message block and mentions are worked out from. */
-  async function chatContext(home: Home): Promise<ChatContext> {
-    return home.workspace
-      ? workspaceContext(db, home.workspace, home.repo, changeFolder)
-      : changeChatContext(db, home.change, home.cwd)
+  async function chatContext(session: SessionRow, home: Home): Promise<ChatContext> {
+    if (home.workspace) return workspaceContext(db, home.workspace, home.repo, changeFolder)
+    const role = home.change.coordinatorSessionId === session.id ? 'coordinator' : 'context'
+    return changeChatContext(db, home.change, home.cwd, role)
   }
 
   /** Throws while git is mid-operation in the workspace's files. */
@@ -962,7 +989,7 @@ export function createSessionService({
     const { prompt } = await enrichMessage({
       message,
       first: false,
-      workspace: await chatContext(home),
+      workspace: await chatContext(session, home),
       attachments,
       template: artifactTemplate,
       ...(fromUser && home.workspace && mentionsIn(home.workspace.id)),
@@ -1147,6 +1174,21 @@ export function createSessionService({
       return toSession(made)
     },
 
+    /**
+     * The change's coordinator: the chat that talks to its workspaces' agents, made the first
+     * time it's asked for.
+     */
+    async coordinator(changeId: string, { agent }: { agent?: AgentType } = {}): Promise<Session> {
+      const change = db.reads.getChange(changeId)
+      if (!change) throw new ProtocolError('not_found', 'That change no longer exists.')
+      const existing =
+        change.coordinatorSessionId && db.reads.getSession(change.coordinatorSessionId)
+      if (existing) return toSession(existing)
+      const made = await service.createChat(changeId, { title: 'Coordinator', agent })
+      await db.write('updateChange', { id: changeId, coordinatorSessionId: made.id })
+      return made
+    },
+
     /** A chat about a whole change, working in the change's own folder. */
     async createChat(
       changeId: string,
@@ -1327,7 +1369,7 @@ export function createSessionService({
         const enriched = await enrichMessage({
           message,
           first: unaware,
-          workspace: await chatContext(home),
+          workspace: await chatContext(session, home),
           preferences,
           attachments,
           revertedFiles: revertedSinceLastMessage(events),
@@ -2018,8 +2060,10 @@ export function createSessionService({
     },
 
     /** Runners start again before their next turn, for a sign-in change. */
-    refreshRunners(): void {
-      for (const sessionId of runners.keys()) stale.add(sessionId)
+    refreshRunners(sessionIds?: readonly string[]): void {
+      for (const sessionId of sessionIds ?? runners.keys()) {
+        if (runners.has(sessionId)) stale.add(sessionId)
+      }
       // The default model can depend on the sign-in.
       probing = undefined
     },
