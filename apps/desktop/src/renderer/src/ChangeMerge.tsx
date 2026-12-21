@@ -36,7 +36,11 @@ function Watcher({
 }) {
   const list = usePullRequests(id)
   const shown = shownPullRequest(list)
-  useEffect(() => report(id, shown), [id, shown, report])
+  // Nothing is reported until the backend has answered: a remounted watcher knows nothing yet,
+  // and saying so would hide the pull request it showed before.
+  useEffect(() => {
+    if (list) report(id, shown)
+  }, [id, list, shown, report])
   return null
 }
 
@@ -81,87 +85,81 @@ export function ChangeMerge({
     merging.merge.mutate({ id: pull.id, method: method ?? 'squash' })
   }
   const start = (m: MergeMember) => (warning(m) ? setAsking(m) : void merge(m))
-  if (withPulls.length === 0) {
-    return (
-      <>
-        {members.map((w) => (
-          <Watcher key={w.id} id={w.id} report={report} />
-        ))}
-      </>
-    )
-  }
+  // The watchers stay where they are as the list appears, so no subscription restarts.
+  const watchers = members.map((w) => <Watcher key={w.id} id={w.id} report={report} />)
+  if (withPulls.length === 0) return <>{watchers}</>
   return (
-    <section aria-label="Merging" className="flex flex-col gap-1">
-      {members.map((w) => (
-        <Watcher key={w.id} id={w.id} report={report} />
-      ))}
-      <div className="flex items-center gap-2">
-        <h2 className="text-sm font-medium">Merging</h2>
-        <button
-          type="button"
-          className={`${BUTTON} ml-auto`}
-          disabled={!next || merging.merge.isPending}
-          title="Merges the next pull request that is ready, in the suggested order"
-          onClick={() => next && start(next)}
-        >
-          {next ? `Merge next: ${next.repo}` : 'Merge next'}
-        </button>
-      </div>
-      <p className="text-xs text-fg-muted">
-        Each is merged on its own: merging all of them isn’t atomic. You decide the order.
-      </p>
-      <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
-        {ordered.map((m, index) => (
-          <li
-            key={m.id}
-            data-merge-row={m.repo}
-            className="flex items-center gap-3 px-3 py-2 text-sm"
+    <>
+      {watchers}
+      <section aria-label="Merging" className="flex flex-col gap-1">
+        <div className="flex items-center gap-2">
+          <h2 className="text-sm font-medium">Merging</h2>
+          <button
+            type="button"
+            className={`${BUTTON} ml-auto`}
+            disabled={!next || merging.merge.isPending}
+            title="Merges the next pull request that is ready, in the suggested order"
+            onClick={() => next && start(next)}
           >
-            <span className="w-4 text-xs text-fg-muted">{index + 1}</span>
-            <span className="min-w-0 flex-1 truncate font-medium">{m.repo}</span>
-            <span className="text-xs text-fg-muted">{LABELS[readiness(m.pull)]}</span>
+            {next ? `Merge next: ${next.repo}` : 'Merge next'}
+          </button>
+        </div>
+        <p className="text-xs text-fg-muted">
+          Each is merged on its own: merging all of them isn’t atomic. You decide the order.
+        </p>
+        <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
+          {ordered.map((m, index) => (
+            <li
+              key={m.id}
+              data-merge-row={m.repo}
+              className="flex items-center gap-3 px-3 py-2 text-sm"
+            >
+              <span className="w-4 text-xs text-fg-muted">{index + 1}</span>
+              <span className="min-w-0 flex-1 truncate font-medium">{m.repo}</span>
+              <span className="text-xs text-fg-muted">{LABELS[readiness(m.pull)]}</span>
+              <button
+                type="button"
+                className={BUTTON}
+                disabled={m.pull?.state !== 'open' || merging.merge.isPending}
+                onClick={() => start(m)}
+              >
+                Merge
+              </button>
+            </li>
+          ))}
+        </ul>
+        {merging.merge.error && (
+          <p role="alert" className="text-sm text-danger">
+            {merging.merge.error.message}
+          </p>
+        )}
+        {allMerged && (
+          <p className="flex items-center gap-2 text-sm">
+            Every pull request is merged.
             <button
               type="button"
               className={BUTTON}
-              disabled={m.pull?.state !== 'open' || merging.merge.isPending}
-              onClick={() => start(m)}
+              onClick={() => useArchiveChange.getState().ask(change.id)}
             >
-              Merge
+              Archive the change
             </button>
-          </li>
-        ))}
-      </ul>
-      {merging.merge.error && (
-        <p role="alert" className="text-sm text-danger">
-          {merging.merge.error.message}
-        </p>
-      )}
-      {allMerged && (
-        <p className="flex items-center gap-2 text-sm">
-          Every pull request is merged.
-          <button
-            type="button"
-            className={BUTTON}
-            onClick={() => useArchiveChange.getState().ask(change.id)}
+          </p>
+        )}
+        {asking && (
+          <ConfirmDialog
+            title={`Merge ${asking.repo} now?`}
+            confirmLabel="Merge anyway"
+            cautious
+            onConfirm={() => {
+              void merge(asking)
+              setAsking(undefined)
+            }}
+            onCancel={() => setAsking(undefined)}
           >
-            Archive the change
-          </button>
-        </p>
-      )}
-      {asking && (
-        <ConfirmDialog
-          title={`Merge ${asking.repo} now?`}
-          confirmLabel="Merge anyway"
-          cautious
-          onConfirm={() => {
-            void merge(asking)
-            setAsking(undefined)
-          }}
-          onCancel={() => setAsking(undefined)}
-        >
-          <p className="whitespace-pre-wrap">{warning(asking)}</p>
-        </ConfirmDialog>
-      )}
-    </section>
+            <p className="whitespace-pre-wrap">{warning(asking)}</p>
+          </ConfirmDialog>
+        )}
+      </section>
+    </>
   )
 }
