@@ -91,9 +91,10 @@ import type { PluginService } from './plugins/service.ts'
 import { createReviewService } from './reviews/service.ts'
 import type { CommandHandlers, StreamHandlers } from './rpc-server.ts'
 import type { Secrets } from './secrets.ts'
+import { messageItems } from './sessions/control-tools.ts'
 import { createSessionLog } from './sessions/log.ts'
 import { locateClaude } from './sessions/runners.ts'
-import type { SessionService } from './sessions/service.ts'
+import { type SessionService, toSession } from './sessions/service.ts'
 import { chatTranscript, HANDOFF_PROMPT, lastReply } from './sessions/transcript.ts'
 import type { SidebarUpdates } from './sidebar-updates.ts'
 import type { SpotlightService } from './spotlight/service.ts'
@@ -1333,6 +1334,37 @@ export function createCommandHandlers({
         }
       }
       return { asked }
+    },
+    'changes.replies': async ({ id }) => {
+      requireChange(id)
+      const log = createSessionLog(db)
+      const replies = db.reads
+        .listChangeWorkspaces(id)
+        .filter((w) => w.archivedAt === null)
+        .map((w) => {
+          const chat = db.reads.listSessions(w.id).find((s) => s.closedAt === null)
+          const said = chat
+            ? messageItems(log.read(chat.id)).findLast(
+                (item) => item.role === 'assistant' && item.kind === 'text',
+              )
+            : undefined
+          const text = said
+            ? said.text.length > 600
+              ? `${said.text.slice(0, 600)}…`
+              : said.text
+            : null
+          return { workspaceId: w.id, repo: db.reads.getRepo(w.repoId)?.name ?? 'repository', text }
+        })
+      return { replies }
+    },
+    'changes.chats': async ({ id }) => {
+      const change = requireChange(id)
+      return {
+        sessions: db.reads
+          .listChangeSessions(id)
+          .filter((s) => s.id !== change.coordinatorSessionId && s.closedAt === null)
+          .map(toSession),
+      }
     },
     'changes.usage': async ({ id }) => {
       const change = requireChange(id)

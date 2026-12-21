@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useArchiveChange } from './ArchiveChangeDialog.tsx'
 import { useArchiveRequests } from './archive-requests.ts'
-import { ChangeChat } from './ChangeChat.tsx'
+import { ChangeChats } from './ChangeChat.tsx'
 import { ChangeActivity, ChangeDiff } from './ChangeDiff.tsx'
 import { ChangeMerge } from './ChangeMerge.tsx'
 import {
@@ -386,9 +386,9 @@ export function ChangeView({
 
       <Notes id={change.id} />
 
-      <section aria-label="Coordinator" className="flex min-h-96 flex-col gap-1">
-        <h2 className="text-sm font-medium">Coordinator</h2>
-        <ChangeChat
+      <section aria-label="Chats" className="flex min-h-96 flex-col gap-1">
+        <h2 className="text-sm font-medium">Chats</h2>
+        <ChangeChats
           changeId={change.id}
           targets={members.map((w) => ({ id: w.id, name: repoName(w) }))}
         />
