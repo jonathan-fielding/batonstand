@@ -10,6 +10,7 @@ import {
 import * as ContextMenu from '@radix-ui/react-context-menu'
 import { useState } from 'react'
 import { useArchiveRequests } from './archive-requests.ts'
+import { useDiffSums } from './ChangeDiff.tsx'
 import { ChangeNote } from './ChangeIntro.tsx'
 import { ChangeRefs, Pill, StateIcon } from './change-bits.tsx'
 import { memberState, readyCount } from './change-state.ts'
@@ -115,6 +116,7 @@ function ChangeCard({
   const ready = readyCount(members)
   const total = members.length
   const prs = members.reduce((n, w) => n + w.pullRequestNumbers.length, 0)
+  const { added, removed } = useDiffSums(members)
   const failing = attention.some((a) => a.changeId === change.id && a.reason === 'checksFailing')
   return (
     <li
@@ -175,9 +177,19 @@ function ChangeCard({
             )
           })}
         </span>
-        {(setupLabel(members) || change.breaking.length > 0 || prs > 0 || failing) && (
+        {(setupLabel(members) ||
+          change.breaking.length > 0 ||
+          added + removed > 0 ||
+          prs > 0 ||
+          failing) && (
           <span className="flex flex-wrap items-center gap-2 border-t border-border pt-1.5 text-xs">
             {setupLabel(members) && <span className="text-fg-muted">{setupLabel(members)}</span>}
+            {added + removed > 0 && (
+              <span>
+                <span className="text-success">+{added}</span>{' '}
+                <span className="text-danger">−{removed}</span>
+              </span>
+            )}
             {prs > 0 && <span className="text-fg-muted">{prs} PRs</span>}
             {failing && <Pill tone="bad">CI failing</Pill>}
             {change.breaking.length > 0 && <Pill tone="warn">Can’t be released in any order</Pill>}
@@ -188,8 +200,10 @@ function ChangeCard({
   )
 }
 
+type Tone = 'bad' | 'warn' | 'ok' | 'accent'
+
 /** How pressing each reason is: failures first, then what waits, then what is ready. */
-const TONE: Record<AttentionReason, 'bad' | 'warn' | 'ok'> = {
+const TONE: Record<AttentionReason, Tone> = {
   waiting: 'warn',
   failed: 'bad',
   setupFailed: 'bad',
@@ -198,51 +212,86 @@ const TONE: Record<AttentionReason, 'bad' | 'warn' | 'ok'> = {
   conflicts: 'bad',
   readyToMerge: 'ok',
 }
-const TONE_DOT = { ok: 'bg-success', warn: 'bg-warning', bad: 'bg-danger' }
-const TONE_ORDER = { bad: 0, warn: 1, ok: 2 }
+const TONE_DOT: Record<Tone, string> = {
+  ok: 'bg-success',
+  warn: 'bg-warning',
+  bad: 'bg-danger',
+  accent: 'bg-accent',
+}
+const TONE_ORDER: Record<Tone, number> = { bad: 0, warn: 1, ok: 2, accent: 3 }
 
-/** Across the changes: what needs the user, most pressing first. */
-function NeedsYou({ changes }: { changes: Change[] }) {
+/** One thing that needs the user, and where it leads. */
+interface Needed {
+  key: string
+  tone: Tone
+  title: string
+  reason: string
+  open: () => void
+}
+
+/**
+ * Across everything: what needs the user, most pressing first. A change's parts are told by the
+ * change; a workspace on its own, by its own agent and whether it finished unread.
+ */
+function NeedsYou({
+  changes,
+  workspaces,
+  inChange,
+}: {
+  changes: Change[]
+  workspaces: Workspace[]
+  /** The workspaces drawn in a change's card: their news is the change's. */
+  inChange: ReadonlySet<string>
+}) {
   const items = useChangeAttention()
   const select = useSelection((state) => state.select)
-  const shown = items
-    .filter((item) => changes.some((c) => c.id === item.changeId))
-    .sort((a, b) => TONE_ORDER[TONE[a.reason]] - TONE_ORDER[TONE[b.reason]])
+  const needed: Needed[] = [
+    ...items
+      .filter((item) => changes.some((c) => c.id === item.changeId))
+      .map((item) => ({
+        key: `${item.changeId}:${item.workspaceId}:${item.reason}`,
+        tone: TONE[item.reason],
+        title: changes.find((c) => c.id === item.changeId)?.title ?? '',
+        reason: REASONS[item.reason],
+        open: () =>
+          select(
+            item.workspaceId
+              ? { kind: 'workspace', id: item.workspaceId }
+              : { kind: 'change', id: item.changeId },
+          ),
+      })),
+    ...workspaces
+      .filter((w) => !inChange.has(w.id) && (w.activity === 'waiting' || w.unread))
+      .map((w) => ({
+        key: w.id,
+        tone: w.activity === 'waiting' ? ('warn' as const) : ('accent' as const),
+        title: w.name,
+        reason: w.activity === 'waiting' ? 'Waiting for you' : 'Finished, unread',
+        open: () => select({ kind: 'workspace', id: w.id }),
+      })),
+  ].sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone])
   return (
     <section aria-label="Needs you" className="flex flex-col gap-2 px-6 pt-3">
       <h2 className="text-xs font-medium text-fg-muted">
-        {shown.length === 0 ? 'Nothing needs you' : `Needs you · ${shown.length}`}
+        {needed.length === 0 ? 'Nothing needs you' : `Needs you · ${needed.length}`}
       </h2>
-      {shown.length > 0 && (
+      {needed.length > 0 && (
         <ul className="flex gap-2 overflow-x-auto pb-1">
-          {shown.map((item) => {
-            const change = changes.find((c) => c.id === item.changeId)
-            return (
-              <li key={`${item.changeId}:${item.workspaceId}:${item.reason}`} className="shrink-0">
-                <button
-                  type="button"
-                  onClick={() =>
-                    select(
-                      item.workspaceId
-                        ? { kind: 'workspace', id: item.workspaceId }
-                        : { kind: 'change', id: item.changeId },
-                    )
-                  }
-                  className="flex max-w-72 items-start gap-2 rounded-md border border-border bg-bg-elevated px-2.5 py-1.5 text-left text-sm hover:border-fg/30"
-                >
-                  <span
-                    className={`mt-1.5 size-2 shrink-0 rounded-full ${TONE_DOT[TONE[item.reason]]}`}
-                  />
-                  <span className="min-w-0">
-                    <span className="block truncate font-medium">{change?.title}</span>
-                    <span className="block truncate text-xs text-fg-muted">
-                      {REASONS[item.reason]}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            )
-          })}
+          {needed.map((item) => (
+            <li key={item.key} className="shrink-0">
+              <button
+                type="button"
+                onClick={item.open}
+                className="flex max-w-72 items-start gap-2 rounded-md border border-border bg-bg-elevated px-2.5 py-1.5 text-left text-sm hover:border-fg/30"
+              >
+                <span className={`mt-1.5 size-2 shrink-0 rounded-full ${TONE_DOT[item.tone]}`} />
+                <span className="min-w-0">
+                  <span className="block truncate font-medium">{item.title}</span>
+                  <span className="block truncate text-xs text-fg-muted">{item.reason}</span>
+                </span>
+              </button>
+            </li>
+          ))}
         </ul>
       )}
     </section>
@@ -356,7 +405,7 @@ export function DashboardView({
         )}
       </header>
       <ChangeNote />
-      <NeedsYou changes={changes} />
+      <NeedsYou changes={changes} workspaces={workspaces} inChange={inChange} />
       {cards.length === 0 ? (
         <div className="grid flex-1 place-content-center justify-items-center gap-3 text-sm text-fg-muted">
           <p>No workspaces yet.</p>

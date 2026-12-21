@@ -1,5 +1,5 @@
 import { unwrap, type Workspace } from '@batonstand/protocol'
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { BOX, BOX_TITLE } from './change-bits.tsx'
 import { useSelection } from './selection.ts'
@@ -19,6 +19,23 @@ export function useDiffTotals(workspace: Workspace | undefined) {
       ),
     staleTime: 10_000,
   })
+}
+
+/** The lines the workspaces of a change have added and removed, together. */
+export function useDiffSums(members: Workspace[]) {
+  const results = useQueries({
+    queries: members.map((workspace) => ({
+      queryKey: ['change-diff', workspace.id],
+      enabled: workspace.state === 'ready',
+      queryFn: async () =>
+        unwrap(await window.api.invoke('diff.list', { workspaceId: workspace.id, scope: 'all' })),
+      staleTime: 10_000,
+    })),
+  })
+  return {
+    added: results.reduce((n, r) => n + (r.data?.linesAdded ?? 0), 0),
+    removed: results.reduce((n, r) => n + (r.data?.linesRemoved ?? 0), 0),
+  }
 }
 
 export function ChangeDiff({
