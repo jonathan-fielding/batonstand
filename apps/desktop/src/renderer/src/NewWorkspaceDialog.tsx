@@ -19,6 +19,7 @@ import { CreateFromPicker, type PickedSource } from './CreateFromPicker.tsx'
 import { composerKey } from './chats.ts'
 import { useComposerState } from './composer-state.ts'
 import { useMentionSearch } from './extensions.ts'
+import { useNewChangeDialog } from './NewChangeDialog.tsx'
 import { useSelection } from './selection.ts'
 import { useCopilotModels, useDefaultModel, useNewChatAgent, useNewChatChoice } from './settings.ts'
 import { openMcpSettings, useSlashCommands } from './slash-commands.ts'
@@ -218,6 +219,19 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
             >
               Create from
             </button>
+            {repos.length > 1 && (
+              <button
+                type="button"
+                title="Start one goal in several repositories"
+                onClick={() => {
+                  setOpen(false)
+                  useNewChangeDialog.getState().show(repoId ? [repoId] : [])
+                }}
+                className="rounded-md border border-border px-2 py-1 text-sm text-fg-muted hover:bg-fg/5"
+              >
+                Several repositories…
+              </button>
+            )}
           </>
         }
       </div>
