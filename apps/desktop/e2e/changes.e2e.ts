@@ -71,12 +71,21 @@ describe('changes', () => {
     await changePage.getByRole('textbox', { name: 'Change notes' }).fill('Use the new invoice API')
     await changePage.getByRole('heading', { name: 'Coordinator' }).waitFor()
     await changePage.getByTestId('change-chat').waitFor()
+    // Another workspace joins the change from its page.
+    await changePage.getByLabel('Repository to add').selectOption({ label: 'shop' })
+    await changePage.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect
+      .poll(async () => {
+        const listed = await page.evaluate(() => window.api.invoke('changes.list', {}))
+        return listed.ok ? listed.value.changes[0]?.workspaceIds.length : 0
+      })
+      .toBe(3)
     await page.getByRole('button', { name: 'View options' }).click()
     await page.getByRole('menuitemradio', { name: 'Change' }).click()
     const change = page.locator('[data-change]')
     await change.waitFor()
     expect(await change.count()).toBe(1)
-    await expect.poll(() => change.locator('[data-workspace]').count()).toBe(2)
+    await expect.poll(() => change.locator('[data-workspace]').count()).toBe(3)
   }, 60_000)
 
   it('shows the change as one card on the Dashboard, which moves as a whole', async () => {

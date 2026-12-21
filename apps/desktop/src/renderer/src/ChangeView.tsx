@@ -1,4 +1,6 @@
 import type { Change, Repo, Workspace } from '@batonstand/protocol'
+import { type ProtocolError, unwrap } from '@batonstand/protocol'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { ChangeChat } from './ChangeChat.tsx'
 import { useBranchStatus, useChangeCommand, useChangeNotes, useUpdateChange } from './changes.ts'
@@ -53,6 +55,53 @@ function Notes({ id }: { id: string }) {
         className="min-h-24 resize-y rounded-lg border border-border bg-bg-elevated px-3 py-2 text-sm outline-none select-text focus:border-accent/60"
       />
     </section>
+  )
+}
+
+/** Starts a workspace in another repository, as part of this change. */
+function AddWorkspace({ change, repos }: { change: Change; repos: Repo[] }) {
+  const queryClient = useQueryClient()
+  const select = useSelection((state) => state.select)
+  const [repoId, setRepoId] = useState('')
+  const add = useMutation<Workspace, ProtocolError, string>({
+    mutationFn: async (id) =>
+      unwrap(await window.api.invoke('workspaces.create', { repoId: id, changeId: change.id }))
+        .workspace,
+    onSuccess: (workspace) => {
+      void queryClient.invalidateQueries({ queryKey: ['changes'] })
+      void queryClient.invalidateQueries({ queryKey: ['workspaces'] })
+      select({ kind: 'workspace', id: workspace.id })
+    },
+  })
+  return (
+    <div className="flex flex-wrap items-center gap-2 pt-2 text-sm">
+      <select
+        aria-label="Repository to add"
+        value={repoId}
+        onChange={(event) => setRepoId(event.target.value)}
+        className="rounded-md border border-border bg-bg-elevated px-2 py-1"
+      >
+        <option value="">Add a workspace…</option>
+        {repos.map((repo) => (
+          <option key={repo.id} value={repo.id}>
+            {repo.name}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        className={BUTTON}
+        disabled={!repoId || add.isPending}
+        onClick={() => add.mutate(repoId)}
+      >
+        {add.isPending ? 'Adding…' : 'Add'}
+      </button>
+      {add.error && (
+        <p role="alert" className="text-danger">
+          {add.error.message}
+        </p>
+      )}
+    </div>
   )
 }
 
@@ -250,6 +299,7 @@ export function ChangeView({
             </li>
           ))}
         </ul>
+        <AddWorkspace change={change} repos={repos} />
       </section>
 
       <Notes id={change.id} />
