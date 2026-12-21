@@ -359,7 +359,21 @@ function ChangeList({
     <ul className="flex flex-col gap-1">
       {groups.map(({ change, members }) => (
         <li key={change.id} data-change={change.id}>
-          <GroupHeader open={!collapsed[change.id]} onToggle={() => toggle(change.id)}>
+          <GroupHeader
+            open={!collapsed[change.id]}
+            onToggle={() => toggle(change.id)}
+            actions={
+              <button
+                type="button"
+                aria-label={`Open ${change.title}`}
+                title="Open the change"
+                onClick={() => useSelection.getState().select({ kind: 'change', id: change.id })}
+                className="rounded p-0.5 text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-fg/10 hover:text-fg focus-visible:opacity-100"
+              >
+                <ChevronRight className="size-3.5" aria-hidden />
+              </button>
+            }
+          >
             <span className="truncate">{change.title}</span>
             {members.length > 1 && ` · ${members.length}`}
           </GroupHeader>

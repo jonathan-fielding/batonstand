@@ -3,7 +3,7 @@ import { create } from 'zustand'
 export type Selection =
   /** An overview of every workspace: the list, the board, or what they published. */
   | { kind: 'dashboard' | 'artifacts'; id?: undefined }
-  | { kind: 'repo' | 'workspace'; id: string }
+  | { kind: 'repo' | 'workspace' | 'change'; id: string }
   /** An extension's page: `<package>/<page>`. */
   | { kind: 'extension'; id: string }
   /** Settings, on one of its pages. */

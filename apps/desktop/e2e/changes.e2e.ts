@@ -64,6 +64,13 @@ describe('changes', () => {
     await dialog.getByRole('button', { name: 'Create 2 workspaces' }).click()
     await dialog.waitFor({ state: 'detached' })
 
+    // Two workspaces open on the change's own page, with its coordinator.
+    const changePage = page.locator('[data-change-page]')
+    await changePage.waitFor()
+    await expect.poll(() => changePage.locator('li[data-workspace]').count()).toBe(2)
+    await changePage.getByRole('textbox', { name: 'Change notes' }).fill('Use the new invoice API')
+    await changePage.getByRole('heading', { name: 'Coordinator' }).waitFor()
+    await changePage.getByTestId('change-chat').waitFor()
     await page.getByRole('button', { name: 'View options' }).click()
     await page.getByRole('menuitemradio', { name: 'Change' }).click()
     const change = page.locator('[data-change]')
