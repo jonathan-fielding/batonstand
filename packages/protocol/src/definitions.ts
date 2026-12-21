@@ -7,6 +7,7 @@ import {
   MAX_ATTACHMENTS,
   MessageAttachment,
 } from './attachments.ts'
+import { ChangeAttention } from './change-status.ts'
 import { diffCommands } from './diff.ts'
 import { ExtensionEvent, extensionCommands } from './extensions.ts'
 import { fileCommands } from './files.ts'
@@ -252,6 +253,8 @@ export const Change = z.object({
   /** Its workspaces in order, archived ones included. */
   workspaceIds: z.array(z.string()),
   refs: z.array(ChangeRef),
+  /** Where it stands: the user's choice, or else worked out from its workspaces (`changeStatus`). */
+  status: WorkspaceStatus,
   createdAt: z.number(),
   /** When it was archived; null while it isn't. */
   archivedAt: z.number().nullable(),
@@ -510,6 +513,16 @@ export const commands = {
   'changes.setDependsOn': defineCommand({
     input: z.object({ workspaceId: z.string(), dependsOn: z.string().nullable() }),
     output: z.object({ workspace: Workspace }),
+  }),
+  /** Puts a change in a column; the one it would be in by itself goes back to following. */
+  'changes.setStatus': defineCommand({
+    input: z.object({ id: z.string(), status: WorkspaceStatus }),
+    output: z.object({ change: Change }),
+  }),
+  /** What in the live changes needs the user: the Dashboard's Needs you. */
+  'changes.attention': defineCommand({
+    input: z.object({}),
+    output: z.object({ items: z.array(ChangeAttention) }),
   }),
   /** A change's shared notes: Markdown its workspaces' agents read and write. */
   'changes.notes': defineCommand({

@@ -1,0 +1,88 @@
+import { z } from 'zod'
+import type { WorkspaceStatus } from './workspace-status.ts'
+
+/**
+ * Where a change stands, from its workspaces' statuses: done once all are, in review once all
+ * that are left have a pull request open (or are done), in progress once any has started.
+ * Workspaces dropped without a merge (`canceled`) don't count; a change of nothing else was
+ * canceled.
+ */
+export function changeStatus(workspaces: readonly WorkspaceStatus[]): WorkspaceStatus {
+  const counted = workspaces.filter((status) => status !== 'canceled')
+  if (counted.length === 0) return workspaces.length > 0 ? 'canceled' : 'backlog'
+  if (counted.every((status) => status === 'done')) return 'done'
+  if (counted.every((status) => status === 'in-review' || status === 'done')) return 'in-review'
+  if (counted.some((status) => status !== 'backlog')) return 'in-progress'
+  return 'backlog'
+}
+
+/** Why a change, or one of its workspaces, needs the user. */
+export const ATTENTION_REASONS = [
+  /** An agent is waiting for an answer or an approval. */
+  'waiting',
+  /** An agent's turn failed. */
+  'failed',
+  'checksFailing',
+  'changesRequested',
+  'conflicts',
+  /** Every pull request is open, passing and approved: the change can be merged. */
+  'readyToMerge',
+] as const
+export const AttentionReason = z.enum(ATTENTION_REASONS)
+export type AttentionReason = z.infer<typeof AttentionReason>
+
+export const ChangeAttention = z.object({
+  changeId: z.string(),
+  /** The workspace it's about; null for the change as a whole. */
+  workspaceId: z.string().nullable(),
+  reason: AttentionReason,
+})
+export type ChangeAttention = z.infer<typeof ChangeAttention>
+
+/** What one live workspace of a change is doing, for `changeAttention`. */
+export interface AttentionInput {
+  id: string
+  activity: 'working' | 'waiting' | 'error' | 'idle'
+  /** Its open pull requests. */
+  pullRequests: readonly {
+    checksState: 'success' | 'failure' | 'pending' | null
+    reviewDecision: string | null
+    mergeable: string | null
+  }[]
+}
+
+/** What in a change needs the user, workspace by workspace and then the change itself. */
+export function changeAttention(
+  changeId: string,
+  workspaces: readonly AttentionInput[],
+): ChangeAttention[] {
+  const found: ChangeAttention[] = []
+  const say = (workspaceId: string | null, reason: AttentionReason) =>
+    found.push({ changeId, workspaceId, reason })
+  for (const workspace of workspaces) {
+    if (workspace.activity === 'waiting') say(workspace.id, 'waiting')
+    if (workspace.activity === 'error') say(workspace.id, 'failed')
+    const prs = workspace.pullRequests
+    if (prs.some((pr) => pr.checksState === 'failure')) say(workspace.id, 'checksFailing')
+    if (prs.some((pr) => pr.reviewDecision === 'CHANGES_REQUESTED')) {
+      say(workspace.id, 'changesRequested')
+    }
+    if (prs.some((pr) => pr.mergeable === 'CONFLICTING')) say(workspace.id, 'conflicts')
+  }
+  const ready =
+    workspaces.length > 0 &&
+    workspaces.every(
+      (w) =>
+        w.pullRequests.length > 0 &&
+        w.pullRequests.every(
+          (pr) =>
+            pr.checksState !== 'failure' &&
+            pr.checksState !== 'pending' &&
+            pr.reviewDecision !== 'CHANGES_REQUESTED' &&
+            pr.reviewDecision !== 'REVIEW_REQUIRED' &&
+            pr.mergeable === 'MERGEABLE',
+        ),
+    )
+  if (ready && found.length === 0) say(null, 'readyToMerge')
+  return found
+}

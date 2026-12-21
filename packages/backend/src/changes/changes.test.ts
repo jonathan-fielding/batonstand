@@ -159,4 +159,69 @@ describe('changes', () => {
     await commands['changes.setDependsOn']({ workspaceId: b.id, dependsOn: null })
     expect(db.reads.getWorkspace(b.id)?.dependsOn).toBeNull()
   })
+
+  it('stands where its workspaces do, or where the user puts it', async () => {
+    const a = await workspace('maple')
+    const b = await workspace('willow', a.id)
+    const status = async () => (await commands['changes.get']({ id: a.id })).change.status
+    expect(await status()).toBe('backlog')
+    const open = (workspaceId: string, number: number) =>
+      db.write('linkPullRequest', {
+        workspaceId,
+        githubRepo: 'example/web',
+        number,
+        url: `https://github.com/example/web/pull/${number}`,
+        linkedBy: 'branch',
+        state: 'open',
+      })
+    await open(a.id, 1)
+    expect(await status()).toBe('in-progress')
+    await open(b.id, 2)
+    expect(await status()).toBe('in-review')
+
+    await commands['changes.setStatus']({ id: a.id, status: 'backlog' })
+    expect(await status()).toBe('backlog')
+    // Put back where it would be by itself, it follows its workspaces again.
+    await commands['changes.setStatus']({ id: a.id, status: 'in-review' })
+    expect(db.reads.getChange(a.id)?.manualStatus).toBeNull()
+  })
+
+  it('lists what needs the user, and a change ready to merge', async () => {
+    const a = await workspace('spruce')
+    const b = await workspace('aspen', a.id)
+    const ready = {
+      nodeId: 'n',
+      mergeable: 'MERGEABLE',
+      mergeState: 'CLEAN',
+      reviewDecision: 'APPROVED',
+      headSha: 's',
+      checksState: 'success' as const,
+      checks: [],
+      unresolvedThreads: 0,
+      threads: [],
+      autoMerge: false,
+      inMergeQueue: false,
+    }
+    for (const [workspaceId, number] of [
+      [a.id, 11],
+      [b.id, 12],
+    ] as const) {
+      await db.write('linkPullRequest', {
+        workspaceId,
+        githubRepo: 'example/web',
+        number,
+        url: `https://github.com/example/web/pull/${number}`,
+        linkedBy: 'branch',
+        state: 'open',
+        status: number === 12 ? { ...ready, checksState: 'failure' } : ready,
+      })
+    }
+    const mine = async () =>
+      (await commands['changes.attention']({})).items.filter((item) => item.changeId === a.id)
+    expect(await mine()).toEqual([{ changeId: a.id, workspaceId: b.id, reason: 'checksFailing' }])
+    const failing = db.reads.listPullRequests(b.id)[0]
+    if (!failing) throw new Error('Linked above')
+    await db.write('updatePullRequest', { id: failing.id, status: ready })
+    expect(await mine()).toEqual([{ changeId: a.id, workspaceId: null, reason: 'readyToMerge' }])
+  })
 })
