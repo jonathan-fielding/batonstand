@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useArchiveChange } from './ArchiveChangeDialog.tsx'
 import { ChangeChat } from './ChangeChat.tsx'
+import { ChangeMerge } from './ChangeMerge.tsx'
 import { useBranchStatus, useChangeCommand, useChangeNotes, useUpdateChange } from './changes.ts'
 import { useSelection } from './selection.ts'
 import { rowStatus } from './sidebar-model.ts'
@@ -312,6 +313,8 @@ export function ChangeView({
         </ul>
         <AddWorkspace change={change} repos={repos} />
       </section>
+
+      <ChangeMerge change={change} members={members} repoName={repoName} />
 
       <Notes id={change.id} />
 
