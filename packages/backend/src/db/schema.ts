@@ -44,18 +44,6 @@ export const settings = sqliteTable('settings', {
   updatedAt: updatedAt(),
 })
 
-/** User-made sidebar groups of repositories and projects (the Groups layout). */
-export const sidebarGroups = sqliteTable('sidebar_groups', {
-  id: id(),
-  name: text('name').notNull(),
-  /** An emoji shown before the name. */
-  icon: text('icon'),
-  sortOrder: real('sort_order').notNull().default(0),
-  collapsed: integer('collapsed', { mode: 'boolean' }).notNull().default(false),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-})
-
 export const repos = sqliteTable(
   'repos',
   {
@@ -104,10 +92,6 @@ export const repos = sqliteTable(
     fileIncludeGlobs: text('file_include_globs', { mode: 'json' }).$type<string[]>(),
     displayOrder: integer('display_order').notNull().default(0),
     hidden: integer('hidden', { mode: 'boolean' }).notNull().default(false),
-    /** The sidebar group it's in (Groups layout); null when ungrouped. */
-    groupId: text('group_id').references(() => sidebarGroups.id, { onDelete: 'set null' }),
-    /** Position within its group, or among the ungrouped; lower comes first. */
-    groupSortOrder: real('group_sort_order').notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -167,18 +151,6 @@ export const spotlights = sqliteTable('spotlights', {
   syncedHead: text('synced_head').notNull(),
   /** Set while the root is being put back, to finish that if the app quits during it. */
   stopping: integer('stopping', { mode: 'boolean' }).notNull().default(false),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-})
-
-/** User-made sidebar sections. */
-export const sidebarSections = sqliteTable('sidebar_sections', {
-  id: id(),
-  name: text('name').notNull(),
-  /** An emoji shown before the name. */
-  icon: text('icon'),
-  sortOrder: real('sort_order').notNull().default(0),
-  collapsed: integer('collapsed', { mode: 'boolean' }).notNull().default(false),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 })
@@ -295,13 +267,8 @@ export const workspaces = sqliteTable(
     trackedFileCount: integer('tracked_file_count'),
     /** The first of the ten ports set aside for what runs here (`BATONSTAND_PORT`). */
     port: integer('port'),
-    // Sidebar: pinned, in a custom section, or in the main list.
-    pinnedAt: integer('pinned_at'),
-    sectionId: text('section_id').references(() => sidebarSections.id, { onDelete: 'set null' }),
     /** Where the user says its work stands; null follows its pull requests and chats. */
     manualStatus: text('manual_status', { enum: WORKSPACE_STATUSES }),
-    /** Position among the pinned workspaces or within its section; lower comes first. */
-    sortOrder: real('sort_order').notNull().default(0),
     /** When a turn last started or ended: "time since the last message" and unread marks. */
     lastActivityAt: integer('last_activity_at'),
     /** When the user last looked at its chat; a turn ending after this makes it unread. */
@@ -314,7 +281,6 @@ export const workspaces = sqliteTable(
   },
   (t) => [
     index('workspaces_repo_id_idx').on(t.repoId),
-    index('workspaces_section_id_idx').on(t.sectionId),
     index('workspaces_change_id_idx').on(t.changeId),
     check(
       'workspaces_state_check',

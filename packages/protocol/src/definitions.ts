@@ -144,10 +144,6 @@ export const Repo = z.object({
   excludedMcpServers: z.array(z.string()),
   /** Extensions (by package name) turned off here: they see and do nothing in it. */
   excludedExtensions: z.array(z.string()),
-  /** The sidebar group it's in (Groups layout); null when ungrouped. */
-  groupId: z.string().nullable(),
-  /** Its position within its group, or among the ungrouped. */
-  groupSortOrder: z.number(),
   createdAt: z.number(),
 })
 export type Repo = z.infer<typeof Repo>
@@ -192,12 +188,6 @@ export const Workspace = z.object({
   createdAt: z.number(),
   /** When it was archived; null while it isn't. */
   archivedAt: z.number().nullable(),
-  // Sidebar.
-  pinned: z.boolean(),
-  /** The custom section it's in, if any. */
-  sectionId: z.string().nullable(),
-  /** Position among the pinned workspaces or within its section. */
-  sortOrder: z.number(),
   /** When a turn last started or ended. */
   lastActivityAt: z.number().nullable(),
   /** What its chats are doing: from the busiest session. */
@@ -299,23 +289,6 @@ export const RestoreConflict = z.object({
   repository: z.string().optional(),
 })
 export type RestoreConflict = z.infer<typeof RestoreConflict>
-
-/** A user-made sidebar section. */
-export const SidebarSection = z.object({
-  id: z.string(),
-  name: z.string(),
-  icon: z.string().nullable(),
-  sortOrder: z.number(),
-  collapsed: z.boolean(),
-})
-export type SidebarSection = z.infer<typeof SidebarSection>
-
-/** A user-made sidebar group of repositories and projects (the Groups layout). */
-export const SidebarGroup = SidebarSection
-export type SidebarGroup = SidebarSection
-
-const sectionName = z.string().trim().min(1).max(100)
-const sectionIcon = z.string().max(16).nullable()
 
 /** Every command the backend serves. */
 export const commands = {
@@ -704,77 +677,6 @@ export const commands = {
   }),
   /** Marks a workspace's chat as seen now, clearing its unread mark. */
   'workspaces.markViewed': defineCommand({
-    input: z.object({ id: z.string() }),
-    output: z.object({}),
-  }),
-  /**
-   * Moves a workspace in the sidebar: pin or unpin it, put it in a section (null for the main
-   * list), and set its position there.
-   */
-  'workspaces.place': defineCommand({
-    input: z.object({
-      id: z.string(),
-      pinned: z.boolean().optional(),
-      sectionId: z.string().nullable().optional(),
-      sortOrder: z.number().optional(),
-    }),
-    output: z.object({}),
-  }),
-  'sections.list': defineCommand({
-    input: z.object({}),
-    output: z.object({ sections: z.array(SidebarSection) }),
-  }),
-  'sections.create': defineCommand({
-    input: z.object({ name: sectionName, icon: sectionIcon.optional() }),
-    output: z.object({ section: SidebarSection }),
-  }),
-  'sections.update': defineCommand({
-    input: z.object({
-      id: z.string(),
-      name: sectionName.optional(),
-      icon: sectionIcon.optional(),
-      collapsed: z.boolean().optional(),
-      sortOrder: z.number().optional(),
-    }),
-    output: z.object({ section: SidebarSection }),
-  }),
-  /** Deletes a section; its workspaces go back to the main list. */
-  'sections.delete': defineCommand({
-    input: z.object({ id: z.string() }),
-    output: z.object({}),
-  }),
-  /**
-   * Moves a repository or project in the Groups layout: into a group (null: ungrouped), at a
-   * position there.
-   */
-  'repos.place': defineCommand({
-    input: z.object({
-      id: z.string(),
-      groupId: z.string().nullable().optional(),
-      sortOrder: z.number().optional(),
-    }),
-    output: z.object({}),
-  }),
-  'groups.list': defineCommand({
-    input: z.object({}),
-    output: z.object({ groups: z.array(SidebarGroup) }),
-  }),
-  'groups.create': defineCommand({
-    input: z.object({ name: sectionName, icon: sectionIcon.optional() }),
-    output: z.object({ group: SidebarGroup }),
-  }),
-  'groups.update': defineCommand({
-    input: z.object({
-      id: z.string(),
-      name: sectionName.optional(),
-      icon: sectionIcon.optional(),
-      collapsed: z.boolean().optional(),
-      sortOrder: z.number().optional(),
-    }),
-    output: z.object({ group: SidebarGroup }),
-  }),
-  /** Deletes a group; its repositories become ungrouped. */
-  'groups.delete': defineCommand({
     input: z.object({ id: z.string() }),
     output: z.object({}),
   }),

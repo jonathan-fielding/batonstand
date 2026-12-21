@@ -18,7 +18,6 @@ import {
   type Repo,
   type RepositoryItem,
   SESSION_TOOLS_SERVER,
-  type SectionItem,
   type Session,
   type SessionItem,
   type StoredSessionEvent,
@@ -266,7 +265,6 @@ export function createControlTools({
       state: workspace.state,
       failureReason: workspace.error,
       status: workspace.status,
-      sectionId: workspace.sectionId,
       createdAt: workspace.createdAt,
       lastActivityAt: workspace.lastActivityAt,
       ...(workspace.checkouts.some((checkout) => checkout.folder) && {
@@ -327,20 +325,6 @@ export function createControlTools({
 
   async function callerRepo(caller: ToolCaller): Promise<Repo> {
     return repoOf((await getWorkspace(caller.workspaceId)).repoId)
-  }
-
-  async function sectionItems(): Promise<SectionItem[]> {
-    const { sections } = await commands['sections.list']({})
-    return [
-      { id: 'pinned', name: 'Pinned', emoji: null, kind: 'pinned', sortOrder: -1 },
-      ...sections.map((section) => ({
-        id: section.id,
-        name: section.name,
-        emoji: section.icon ?? null,
-        kind: 'custom' as const,
-        sortOrder: section.sortOrder,
-      })),
-    ]
   }
 
   /** The workspace's repository the pull request is in, going by its address on GitHub. */
@@ -451,9 +435,6 @@ export function createControlTools({
         id: firstSession.messageId,
         senderSessionId: caller.sessionId,
       })
-      if (input.sectionId) {
-        await commands['workspaces.place']({ id: workspace.id, sectionId: input.sectionId })
-      }
       void initialized.then(async (done) => {
         if (done.state === 'ready') await sessions.sendQueued(done.id)
       })
@@ -461,17 +442,6 @@ export function createControlTools({
         workspace: workspaceItem(await getWorkspace(workspace.id)),
         session: sessionItem(sessionOf(session.id)),
       }
-    },
-
-    async MoveWorkspacesToSection({ ids, sectionId }) {
-      return batch(ids, async (id) => {
-        await getWorkspace(id)
-        if (sectionId === 'pinned') {
-          await commands['workspaces.place']({ id, pinned: true })
-        } else {
-          await commands['workspaces.place']({ id, pinned: false, sectionId })
-        }
-      })
     },
 
     async ArchiveWorkspaces({ ids }, caller) {
@@ -735,44 +705,6 @@ export function createControlTools({
       return { repository: repositoryItem(updated) }
     },
 
-    async ListSections({ limit, cursor }) {
-      return page(await sectionItems(), { limit, cursor })
-    },
-
-    async GetSections({ ids }) {
-      const items = (await sectionItems()).filter((s) => ids.includes(s.id))
-      return { items, missingIds: ids.filter((id) => !items.some((s) => s.id === id)) }
-    },
-
-    async CreateSection({ sectionId, name, emoji }) {
-      if (!(await sectionItems()).some((s) => s.id === sectionId)) {
-        const last = db.reads.listSections().at(-1)
-        await db.write('createSection', {
-          id: sectionId,
-          name,
-          icon: emoji ?? null,
-          sortOrder: (last?.sortOrder ?? 0) + 1,
-        })
-      }
-      const section = (await sectionItems()).find((s) => s.id === sectionId)
-      return { section }
-    },
-
-    async RenameSections({ ids, name }) {
-      return batch(ids, async (id) => {
-        if (id === 'pinned') throw new ToolCallError('forbidden', 'Pinned can’t be renamed.')
-        await commands['sections.update']({ id, name })
-      })
-    },
-
-    async DeleteSections({ ids }) {
-      return batch(ids, async (id) => {
-        if (id === 'pinned') throw new ToolCallError('forbidden', 'Pinned can’t be deleted.')
-        if (!(await sectionItems()).some((s) => s.id === id)) throw notFound('section', id)
-        await commands['sections.delete']({ id })
-      })
-    },
-
     async LinkPullRequest({ id, url, workspaceId }, caller) {
       if (!pullRequests) throw new ToolCallError('unavailable', 'GitHub isn’t set up.')
       const target = workspaceId ?? caller.workspaceId
@@ -813,8 +745,6 @@ const DESCRIPTIONS: Record<ControlToolName, string> = {
   GetWorkspaces: 'Get workspaces by id. Ids that don’t exist come back in missingIds.',
   CreateWorkspace:
     'Create a workspace (a new branch in its own worktree) with a first chat that starts on message once the workspace is set up. Generate workspaceId, firstSession.sessionId and firstSession.messageId as new UUIDs; calling again with the same ids does nothing new. Defaults to this repository and its default branch.',
-  MoveWorkspacesToSection:
-    'Move workspaces to a sidebar section, to Pinned (sectionId "pinned"), or out of any section (null).',
   ArchiveWorkspaces:
     'Archive workspaces: their worktrees are removed and their branches kept. Not this chat’s own workspace.',
   ListSessions:
@@ -847,12 +777,6 @@ const DESCRIPTIONS: Record<ControlToolName, string> = {
     'Get this repository’s setup, archive and run scripts, run mode and actions.',
   UpdateRepositorySettings:
     'Change this repository’s setup, archive or run script, run mode or actions. The user is asked first. An empty script removes it; actions are added or changed by id.',
-  ListSections: 'List the sidebar’s sections, Pinned first.',
-  GetSections: 'Get sidebar sections by id.',
-  CreateSection:
-    'Create a sidebar section. Generate sectionId as a new UUID; the same id again does nothing new.',
-  RenameSections: 'Rename sidebar sections.',
-  DeleteSections: 'Delete sidebar sections; their workspaces stay, outside any section.',
   LinkPullRequest:
     'Link a GitHub pull request to a workspace (this one by default) so its status, checks and comments show there. Generate id as a new UUID.',
   UnlinkPullRequests: 'Unlink pull requests from their workspaces, by link id.',
@@ -870,8 +794,6 @@ const READ_ONLY = new Set<ControlToolName>([
   'ListModels',
   'ListRepositories',
   'GetRepositorySettings',
-  'ListSections',
-  'GetSections',
   'ListWorkspacePullRequests',
 ])
 

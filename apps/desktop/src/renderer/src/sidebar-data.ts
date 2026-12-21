@@ -119,17 +119,3 @@ export const useSidebarView = create<{
     { name: 'batonstand.sidebar-view', version: 1 },
   ),
 )
-
-/** Where a dropped item goes in a list ordered by `sortOrder`: before `before`, or last. */
-export function sortOrderFor(
-  group: readonly { id: string; sortOrder: number }[],
-  moving: string,
-  before: string | undefined,
-): number {
-  const others = group.filter((w) => w.id !== moving)
-  const at = before ? others.findIndex((w) => w.id === before) : -1
-  if (at === -1) return (others.at(-1)?.sortOrder ?? 0) + 1
-  const next = others[at]?.sortOrder ?? 0
-  const previous = at > 0 ? others[at - 1]?.sortOrder : undefined
-  return previous === undefined ? next - 1 : (previous + next) / 2
-}

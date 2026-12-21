@@ -27,8 +27,6 @@ import {
   repoPrompt,
   runnable,
   type SettingKeyOf,
-  type SidebarGroup,
-  type SidebarSection,
   type StoredSessionEvent,
   settingDefinition,
   type Workspace,
@@ -248,8 +246,6 @@ function toRepo(
     spotlightTesting,
     excludedMcpServers,
     excludedExtensions,
-    groupId,
-    groupSortOrder,
     createdAt,
   }: Omit<Repo, 'memberRepoIds'>,
   memberRepoIds: string[],
@@ -274,8 +270,6 @@ function toRepo(
     spotlightTesting,
     excludedMcpServers,
     excludedExtensions,
-    groupId,
-    groupSortOrder,
     createdAt,
   }
 }
@@ -368,9 +362,6 @@ function workspaceMapper(db: Database) {
       warnings: row.warnings,
       createdAt: row.createdAt,
       archivedAt: row.archivedAt,
-      pinned: row.pinnedAt !== null,
-      sectionId: row.sectionId,
-      sortOrder: row.sortOrder,
       lastActivityAt: row.lastActivityAt,
       activity,
       unread: isUnread(row, activity),
@@ -379,16 +370,6 @@ function workspaceMapper(db: Database) {
       status: row.manualStatus ?? statusOf(row, linked.get(row.id) ?? []),
     }
   }
-}
-
-function toSection(row: ReturnType<Database['reads']['listSections']>[number]): SidebarSection {
-  const { id, name, icon, sortOrder, collapsed } = row
-  return { id, name, icon, sortOrder, collapsed }
-}
-
-function toGroup(row: ReturnType<Database['reads']['listGroups']>[number]): SidebarGroup {
-  const { id, name, icon, sortOrder, collapsed } = row
-  return { id, name, icon, sortOrder, collapsed }
 }
 
 export function createCommandHandlers({
@@ -1348,73 +1329,6 @@ export function createCommandHandlers({
         throw new ProtocolError('not_found', 'That workspace no longer exists.')
       }
       await db.write('updateWorkspace', { id, lastViewedAt: Date.now() })
-      return {}
-    },
-    'workspaces.place': async ({ id, pinned, sectionId, sortOrder }) => {
-      const workspace = db.reads.getWorkspace(id)
-      if (!workspace) throw new ProtocolError('not_found', 'That workspace no longer exists.')
-      if (sectionId && !db.reads.listSections().some((section) => section.id === sectionId)) {
-        throw new ProtocolError('not_found', 'That section no longer exists.')
-      }
-      await db.write('updateWorkspace', {
-        id,
-        ...(pinned !== undefined && {
-          pinnedAt: pinned ? (workspace.pinnedAt ?? Date.now()) : null,
-        }),
-        ...(sectionId !== undefined && { sectionId }),
-        ...(sortOrder !== undefined && { sortOrder }),
-      })
-      return {}
-    },
-    'sections.list': () => ({ sections: db.reads.listSections().map(toSection) }),
-    'sections.create': async ({ name, icon }) => {
-      const last = db.reads.listSections().at(-1)
-      const section = await db.write('createSection', {
-        name,
-        icon: icon ?? null,
-        sortOrder: (last?.sortOrder ?? 0) + 1,
-      })
-      return { section: toSection(section) }
-    },
-    'sections.update': async ({ id, ...values }) => {
-      const section = await db.write('updateSection', { id, ...values })
-      if (!section) throw new ProtocolError('not_found', 'That section no longer exists.')
-      return { section: toSection(section) }
-    },
-    'sections.delete': async ({ id }) => {
-      await db.write('deleteSection', { id })
-      return {}
-    },
-    'repos.place': async ({ id, groupId, sortOrder }) => {
-      if (!db.reads.getRepo(id))
-        throw new ProtocolError('not_found', 'That repository no longer exists.')
-      if (groupId && !db.reads.listGroups().some((group) => group.id === groupId)) {
-        throw new ProtocolError('not_found', 'That group no longer exists.')
-      }
-      await db.write('placeRepo', {
-        id,
-        ...(groupId !== undefined && { groupId }),
-        ...(sortOrder !== undefined && { groupSortOrder: sortOrder }),
-      })
-      return {}
-    },
-    'groups.list': () => ({ groups: db.reads.listGroups().map(toGroup) }),
-    'groups.create': async ({ name, icon }) => {
-      const last = db.reads.listGroups().at(-1)
-      const group = await db.write('createGroup', {
-        name,
-        icon: icon ?? null,
-        sortOrder: (last?.sortOrder ?? 0) + 1,
-      })
-      return { group: toGroup(group) }
-    },
-    'groups.update': async ({ id, ...values }) => {
-      const group = await db.write('updateGroup', { id, ...values })
-      if (!group) throw new ProtocolError('not_found', 'That group no longer exists.')
-      return { group: toGroup(group) }
-    },
-    'groups.delete': async ({ id }) => {
-      await db.write('deleteGroup', { id })
       return {}
     },
     'workspaces.create': async (input) => {

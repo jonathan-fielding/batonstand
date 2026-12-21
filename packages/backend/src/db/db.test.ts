@@ -53,8 +53,6 @@ describe('migrations', { timeout: 20_000 }, () => {
       'session_events',
       'sessions',
       'settings',
-      'sidebar_groups',
-      'sidebar_sections',
       'spotlights',
       'terminals',
       'viewed_files',
