@@ -383,43 +383,6 @@ describe('the control tools', { timeout: 30_000 }, () => {
     expect(names).toHaveLength(2)
   })
 
-  it('projects: makes one, adds to it, and says what a workspace of it holds', async () => {
-    const { items } = await call('ListRepositories', { filter: { name: 'gad' } })
-    const [one, two] = items.map((item: { id: string }) => item.id)
-    const projectId = randomUUID()
-    const made = await call('CreateProject', {
-      projectId,
-      name: 'both gadgets',
-      repositoryIds: [one, two],
-    })
-    expect(made.project).toMatchObject({ id: projectId, repositoryIds: [one, two] })
-    // The same id again makes nothing new.
-    await call('CreateProject', { projectId, name: 'other', repositoryIds: [one, two] })
-    const added = await call('AddRepositoriesToProject', {
-      projectId,
-      repositoryIds: [repoId],
-    })
-    expect(added.project).toMatchObject({
-      name: 'both gadgets',
-      repositoryIds: [one, two, repoId],
-    })
-
-    const ids = {
-      workspaceId: randomUUID(),
-      sessionId: randomUUID(),
-      messageId: randomUUID(),
-    }
-    const created = await call('CreateWorkspace', {
-      workspaceId: ids.workspaceId,
-      repositoryId: projectId,
-      firstSession: { sessionId: ids.sessionId, messageId: ids.messageId, message: 'go' },
-    })
-    expect(
-      created.workspace.checkouts.map((c: { repositoryId: string }) => c.repositoryId),
-    ).toEqual([one, two, repoId])
-    await ready(ids.workspaceId)
-  })
-
   it('repository settings: read, then change scripts and actions', async () => {
     await call('UpdateRepositorySettings', {
       setupScript: 'pnpm install',

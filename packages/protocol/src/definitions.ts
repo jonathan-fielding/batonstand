@@ -30,7 +30,7 @@ import { Notice } from './notices.ts'
 import { openInCommands } from './open-in.ts'
 import { pluginCommands } from './plugins.ts'
 import { MAX_PREVIEW_URLS, PreviewUrl } from './preview.ts'
-import { Checkout, projectCommands } from './projects.ts'
+import { Checkout } from './projects.ts'
 import { FOLLOW_UP_MODES } from './queue.ts'
 import { RepoPromptKey, RepoPrompts } from './repo-prompts.ts'
 import { reviewCommands } from './review.ts'
@@ -374,15 +374,6 @@ export const commands = {
   'repos.health': defineCommand({
     input: z.object({ id: z.string() }),
     output: RepoHealth,
-  }),
-  /** Groups repositories into a project, listed with them. */
-  'projects.create': defineCommand({
-    input: projectCommands.create.input,
-    output: z.object({ repo: Repo }),
-  }),
-  'projects.update': defineCommand({
-    input: projectCommands.update.input,
-    output: z.object({ repo: Repo }),
   }),
   /**
    * Takes a repository or project out of the app, with its workspaces and their chats. Its

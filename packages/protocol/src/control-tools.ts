@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import { AGENT_TYPES } from './models.ts'
-import { MAX_PROJECT_REPOS, MIN_PROJECT_REPOS, ProjectName } from './projects.ts'
 import { WORKSPACE_STATUSES } from './workspace-status.ts'
 
 /**
@@ -239,12 +238,6 @@ export const controlToolInputs = {
     url: z.string().min(1).max(2000),
     parentDirectory: z.string().min(1).max(4096).optional(),
   },
-  CreateProject: {
-    projectId: uuid,
-    name: ProjectName,
-    repositoryIds: ids(MAX_PROJECT_REPOS).min(MIN_PROJECT_REPOS),
-  },
-  AddRepositoriesToProject: { projectId: id, repositoryIds: ids(MAX_PROJECT_REPOS) },
   GetRepositorySettings: {},
   UpdateRepositorySettings: {
     setupScript: z.string().max(100_000).optional(),

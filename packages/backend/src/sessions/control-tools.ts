@@ -11,7 +11,6 @@ import {
   controlToolInputs,
   EFFORT_LEVELS,
   type LinkedPullRequestItem,
-  MAX_PROJECT_REPOS,
   type MessageItem,
   ProtocolError,
   type PullRequest,
@@ -32,7 +31,6 @@ import type { PullRequestService } from '../github/pull-requests.ts'
 import type { CommandHandlers } from '../rpc-server.ts'
 import { createWorkspace, type WorkspacePaths } from '../workspaces/create.ts'
 import { shownName } from '../workspaces/names.ts'
-import { createProject, updateProject } from '../workspaces/projects.ts'
 import type { Env } from '../workspaces/shell-env.ts'
 import { createSessionLog } from './log.ts'
 import type { SessionService } from './service.ts'
@@ -615,27 +613,6 @@ export function createControlTools({
       return { repository: repositoryItem(await repoOf(repo.id)) }
     },
 
-    async CreateProject({ projectId, name, repositoryIds }) {
-      // Asked again with the same id: what the first call made.
-      if (!db.reads.getRepo(projectId)) {
-        await createProject(db, name, repositoryIds, projectId)
-      }
-      return { project: repositoryItem(await repoOf(projectId)) }
-    },
-
-    async AddRepositoriesToProject({ projectId, repositoryIds }) {
-      const project = await repoOf(projectId)
-      const repoIds = [...new Set([...project.memberRepoIds, ...repositoryIds])]
-      if (repoIds.length > MAX_PROJECT_REPOS) {
-        throw new ToolCallError(
-          'invalid_input',
-          `A project holds at most ${MAX_PROJECT_REPOS} repositories.`,
-        )
-      }
-      await updateProject(db, projectId, { repoIds })
-      return { project: repositoryItem(await repoOf(projectId)) }
-    },
-
     async CloneRepository({ repositoryId, url, parentDirectory }, caller) {
       const known = db.reads.getRepo(repositoryId)
       if (known) return { repository: repositoryItem(await repoOf(known.id)) }
@@ -763,12 +740,7 @@ const DESCRIPTIONS: Record<ControlToolName, string> = {
   ArchiveSessions:
     'Close chats, stopping any that are working. Their messages are kept, and sending one again reopens it. Not this chat.',
   ListModels: 'List the models and effort levels chats can use.',
-  ListRepositories:
-    'List the repositories added to the app, and its projects: those with repositoryIds group several repositories, and their workspaces hold a checkout of each.',
-  CreateProject:
-    'Group repositories into a project, so a workspace can work on them together. Generate projectId as a new UUID; the same id again does nothing new.',
-  AddRepositoriesToProject:
-    'Add repositories to a project. Workspaces made before keep the ones they have.',
+  ListRepositories: 'List the repositories added to the app.',
   AddRepository:
     'Add a git repository on this computer to the app. Generate repositoryId as a new UUID.',
   CloneRepository:

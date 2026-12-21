@@ -103,7 +103,6 @@ import { type Archiver, archiveLogPath } from './workspaces/archive.ts'
 import { checkoutsOf, checkoutsOfAll } from './workspaces/checkouts.ts'
 import { createWorkspace, validBranchPrefix, type WorkspacePaths } from './workspaces/create.ts'
 import { shownName } from './workspaces/names.ts'
-import { createProject, updateProject } from './workspaces/projects.ts'
 import { createRepoRemover } from './workspaces/remove.ts'
 import {
   cancelSetupScript,
@@ -973,12 +972,6 @@ export function createCommandHandlers({
       message: await actionMessage(workspaceId, 'review'),
     }),
     'repos.list': () => ({ repos: db.reads.listRepos().map(repoMapper(db)) }),
-    'projects.create': async ({ name, repoIds }) => ({
-      repo: repoMapper(db)(await createProject(db, name, repoIds)),
-    }),
-    'projects.update': async ({ id, name, repoIds }) => ({
-      repo: repoMapper(db)(await updateProject(db, id, { name, repoIds })),
-    }),
     'repos.add': async ({ path, init }) => {
       if (init) await initRepository(path)
       const info = await inspectRepository(path)

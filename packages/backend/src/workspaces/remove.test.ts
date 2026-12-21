@@ -7,7 +7,6 @@ import { inspectRepository } from '../git/repository.ts'
 import { fixtureDir, initRepo, runGit } from '../git/test-repos.ts'
 import { archiveHeadRef, createArchiver, type WorkspaceUsers } from './archive.ts'
 import { createWorkspace, type WorkspacePaths } from './create.ts'
-import { createProject } from './projects.ts'
 import { createRepoRemover } from './remove.ts'
 
 /** Against real repositories. */
@@ -116,24 +115,6 @@ describe('removing a repository', () => {
     await remover().remove(repo.id)
     expect(db.reads.getRepo(repo.id)).toBeUndefined()
     expect(existsSync(join(workspace.directoryPath, 'file.txt'))).toBe(true)
-  })
-
-  it('refuses while a project has it; removing the project keeps its repositories', async () => {
-    const a = await repository()
-    const b = await repository()
-    const project = await createProject(db, 'both', [a.repo.id, b.repo.id])
-    const workspace = await workspaceIn(project.id)
-
-    await expect(remover().remove(a.repo.id)).rejects.toThrow('part of the project “both”')
-    expect(db.reads.getRepo(a.repo.id)).toBeDefined()
-
-    await remover().remove(project.id)
-    expect(db.reads.getRepo(project.id)).toBeUndefined()
-    expect(existsSync(workspace.directoryPath)).toBe(false)
-    expect(branches(a.root)).toContain(workspace.branch)
-    expect(branches(b.root)).toContain(workspace.branch)
-    await remover().remove(a.repo.id)
-    expect(db.reads.getRepo(b.repo.id)).toBeDefined()
   })
 
   it('says when it’s already gone', async () => {

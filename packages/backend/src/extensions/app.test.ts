@@ -898,21 +898,4 @@ describe('an extension turned off in a repository', () => {
   })
 
   const caller = () => ({ workspaceId: db.reads.listWorkspaces()[0]?.id ?? '', sessionId: 's' })
-
-  it('is off in a project holding it', async () => {
-    const other = (
-      await db.write('addRepo', await inspectRepository(initRepo(dir.path('gadgets'))))
-    ).repo.id
-    const { repo: project } = await commands['projects.create']({
-      name: 'Both',
-      repoIds: [repoId, other],
-    })
-    expect(offIn(db, 'tracker', project.id)).toBe(false)
-    await turn(['tracker'])
-    expect(offIn(db, 'tracker', project.id)).toBe(true)
-    expect(offIn(db, 'tracker', other)).toBe(false)
-    expect(offIn(db, 'starter', project.id)).toBe(false)
-    expect((await run('repositories')).value).toMatchObject([{ id: other }])
-    await turn([])
-  })
 })
