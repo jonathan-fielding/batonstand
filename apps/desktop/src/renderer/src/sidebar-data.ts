@@ -33,6 +33,7 @@ export function useSidebarChanges() {
       // Review comments too: an agent's DiffComment signals a change.
       for (const queryKey of [
         ['workspaces'],
+        ['changes'],
         ['repos'],
         sectionsKey,
         groupsKey,
@@ -199,7 +200,7 @@ export const useSidebarUi = create<{
  */
 export const useSidebarLayout = (): SidebarLayout => useSetting(SIDEBAR_LAYOUT_SETTING).value
 
-export type GroupBy = 'project' | 'status' | 'none'
+export type GroupBy = 'project' | 'change' | 'status' | 'none'
 export type SortBy = 'updated' | 'created'
 export type ShowWorkspaces = 'active' | 'archived' | 'all'
 
