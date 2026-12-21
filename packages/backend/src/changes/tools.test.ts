@@ -147,4 +147,44 @@ describe('the change tools', () => {
       tools.MessageWorkspace({ workspace: 'docs', message: 'Hi' }, caller),
     ).rejects.toThrow('No workspace “docs” in this change. Its workspaces: api, web.')
   })
+
+  it('record a part that can’t work alone, once, until the user clears it', async () => {
+    const { tools } = setup()
+    const own = { sessionId: 's', changeId, workspaceId: web, role: 'workspace' as const }
+    const said = await tools.ReportBreakingChange(
+      { reason: 'It calls /invoices', releaseFirst: 'api' },
+      own,
+    )
+    expect(said).toContain(
+      "The user is told that web can't work alone and that api must be released first",
+    )
+    expect(said).toContain('maintenance mode')
+    await tools.ReportBreakingChange(
+      { reason: 'It calls /invoices, which is new', releaseFirst: 'api' },
+      own,
+    )
+    const notices = () => db.reads.getChange(changeId)?.breaking ?? []
+    expect(notices()).toMatchObject([
+      {
+        workspaceId: web,
+        reason: 'It calls /invoices, which is new',
+        releaseFirstWorkspaceId: api,
+      },
+    ])
+    expect(JSON.parse(await tools.ReadChange({}, own)).workspaces[1]).toMatchObject({
+      cantWorkAlone: true,
+    })
+
+    // An agent reports its own part; the coordinator names one.
+    await expect(
+      tools.ReportBreakingChange({ reason: 'x', workspace: 'api' }, own),
+    ).rejects.toThrow('You can only report your own part.')
+    await expect(
+      tools.ReportBreakingChange({ reason: 'x', releaseFirst: 'web' }, own),
+    ).rejects.toThrow('A part can’t be released before itself.')
+    const notice = notices()[0]
+    if (!notice) throw new Error('Reported above')
+    await db.write('clearBreakingNotice', { changeId, noticeId: notice.id })
+    expect(notices()).toEqual([])
+  })
 })

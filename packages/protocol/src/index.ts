@@ -108,6 +108,7 @@ export {
   type ChangeToolInput,
   type ChangeToolName,
   changeToolInputs,
+  SAFE_RELEASE_APPROACHES,
 } from './change-tools.ts'
 export {
   type ClientEndpoint,
@@ -136,6 +137,7 @@ export {
 } from './control-tools.ts'
 export {
   ArchiveCheck,
+  BreakingNotice,
   Change,
   ChangeRef,
   type CommandDefinition,

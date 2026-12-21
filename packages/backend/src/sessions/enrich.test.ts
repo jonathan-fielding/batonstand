@@ -209,7 +209,7 @@ This workspace is part of a change, "Team billing", carried out with other works
 - web: /work/web/elm, on the branch feat/billing.
 Notes shared by all of them are in .context/change-notes.md: read them before you start, and write there what the others need to know, such as the shape of an API you add.
 The repositories may be released in any order, and one may not be released at all, so each workspace’s part must work and ship on its own: add new things alongside the old, accept old and new shapes while both are in use, put new behaviour behind a flag or a default, and never assume another repository has changed.
-If a part can’t work without another, tell the user plainly: why, and which repository has to be released first.
+If a part can’t work without another, say so with ReportBreakingChange: why, and which repository has to be released first. The user is told, with ways to ship it safely.
 The work will merge into origin/main. See your changes with \`git diff origin/main...\`.
 Open a pull request with \`gh pr create --base main\`. Batonstand shows the pull request of the branch that is checked out, so if you open one from another branch, check that branch out afterwards.
 You are on the branch feat/billing. Keep it unless the user asks you to rename it.
@@ -268,7 +268,7 @@ You coordinate a change, "Team billing", carried out in several workspaces, each
 ${listed}
 Plan the work across them, then give each agent its part with MessageWorkspace. You are told when one finishes; ReadChange, ReadWorkspaceDiff and WaitForWorkspaces show where things stand.
 The repositories may be released in any order, and one may not be released at all, so each workspace’s part must work and ship on its own: add new things alongside the old, accept old and new shapes while both are in use, put new behaviour behind a flag or a default, and never assume another repository has changed.
-If a part can’t work without another, tell the user plainly: why, and which repository has to be released first.
+If a part can’t work without another, say so with ReportBreakingChange: why, and which repository has to be released first. The user is told, with ways to ship it safely.
 Keep decisions and contracts in the change’s notes with UpdateNotes: every agent reads them.
 You don't change files in the workspaces, open pull requests or merge: their agents and the user do. Your own folder is /data/changes/c1, for your notes and files.
 ${closing}`)

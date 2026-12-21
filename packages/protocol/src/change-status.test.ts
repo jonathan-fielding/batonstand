@@ -44,6 +44,12 @@ describe('what in a change needs the user', () => {
     ])
   })
 
+  it('names a workspace that couldn’t be set up', () => {
+    expect(
+      changeAttention('c', [{ ...quiet('api', []), setupFailed: true }, quiet('web')]),
+    ).toEqual([{ changeId: 'c', workspaceId: 'api', reason: 'setupFailed' }])
+  })
+
   it('is ready to merge once every pull request is open, passing and approved', () => {
     expect(changeAttention('c', [quiet('api'), quiet('web')])).toEqual([
       { changeId: 'c', workspaceId: null, reason: 'readyToMerge' },

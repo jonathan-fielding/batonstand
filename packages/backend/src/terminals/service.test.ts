@@ -345,6 +345,28 @@ describe('the run script and actions', () => {
     await until(() => !alive(pid))
   })
 
+  it('stops every action running in a workspace, and says how many', async () => {
+    await configure({
+      runScript: server(),
+      actions: [{ id: 'docs', name: 'Docs', command: 'sleep 30' }],
+    })
+    const other = await another()
+    const a = await terminals.start(workspaceId, 'run', size)
+    const b = await terminals.start(workspaceId, 'docs', size)
+    const c = await terminals.start(other.id, 'run', size)
+    await watch(a.id).shows('serving')
+    await watch(c.id).shows('serving')
+    expect(await terminals.stopActions(workspaceId)).toBe(2)
+    expect(terminals.list(workspaceId).map((tab) => tab.action?.state)).toEqual([
+      'stopped',
+      'stopped',
+    ])
+    // The other workspace's run is its own.
+    expect(terminals.list(other.id)[0]?.action?.state).toBe('running')
+    expect(await terminals.stopActions(workspaceId)).toBe(0)
+    expect(b.workspaceId).toBe(workspaceId)
+  })
+
   it('runs one workspace at a time in non-concurrent mode', async () => {
     await configure({ runScript: server(), runMode: 'nonconcurrent' })
     const first = `oak${count}`

@@ -18,6 +18,8 @@ export const SIDEBAR_WRITES = new Set([
   'deleteEmptyChange',
   'detachWorkspace',
   'reorderChange',
+  'addBreakingNotice',
+  'clearBreakingNotice',
   'addChangeRefs',
   'createWorkspace',
   'insertWorkspace',

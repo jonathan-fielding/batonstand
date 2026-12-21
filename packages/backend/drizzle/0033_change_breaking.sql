@@ -1,0 +1,1 @@
+ALTER TABLE `changes` ADD `breaking` text DEFAULT '[]' NOT NULL;

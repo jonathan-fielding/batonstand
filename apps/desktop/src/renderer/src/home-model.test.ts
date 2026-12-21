@@ -10,6 +10,7 @@ const workspace = (name: string, values: Partial<Workspace> = {}): Workspace => 
   changeId: name,
   changePosition: 0,
   dependsOn: null,
+  setupWaiting: false,
   name,
   renamed: false,
   branch: `me/${name}`,

@@ -232,6 +232,13 @@
       "when": 1797849555241,
       "tag": "0032_change_coordinator",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1797863784257,
+      "tag": "0033_change_breaking",
+      "breakpoints": true
     }
   ]
 }

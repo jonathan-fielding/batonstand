@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Database, openDatabase } from '../db/index.ts'
@@ -5,6 +6,7 @@ import { inspectRepository } from '../git/repository.ts'
 import { fixtureDir, initRepo, runGit } from '../git/test-repos.ts'
 import { createCommandHandlers } from '../handlers.ts'
 import type { Secrets } from '../secrets.ts'
+import { createTerminalService, type TerminalService } from '../terminals/service.ts'
 import { createArchiver, type WorkspaceUsers } from '../workspaces/archive.ts'
 import type { WorkspacePaths } from '../workspaces/create.ts'
 
@@ -18,6 +20,7 @@ const users: WorkspaceUsers = {
 }
 let db: Database
 let commands: ReturnType<typeof createCommandHandlers>
+let terminals: TerminalService
 let api: string
 let web: string
 
@@ -34,11 +37,32 @@ beforeAll(async () => {
     draftsDir: dir.path('drafts'),
   }
   const archiver = createArchiver({ db, paths, users, shellEnv })
-  commands = createCommandHandlers({ db, secrets: {} as Secrets, paths, archiver, shellEnv })
+  const env = {
+    HOME: dir.root,
+    PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+    SHELL: '/bin/zsh',
+    USER: 'test',
+  }
+  terminals = createTerminalService({
+    db,
+    dataDir: dir.path('data'),
+    env,
+    actionEnv: async () => env,
+    killAfterMs: 300,
+  })
+  commands = createCommandHandlers({
+    db,
+    secrets: {} as Secrets,
+    paths,
+    archiver,
+    shellEnv,
+    terminals,
+  })
   api = (await db.write('addRepo', await inspectRepository(initRepo(dir.path('api'))))).repo.id
   web = (await db.write('addRepo', await inspectRepository(initRepo(dir.path('web'))))).repo.id
 })
 afterAll(async () => {
+  await terminals.closeAll()
   await db.close()
   dir.cleanup()
 })
@@ -124,5 +148,64 @@ describe('a change in several repositories', { timeout: 30_000 }, () => {
     expect(restored.failed).toEqual([])
     expect(restored.change.archivedAt).toBeNull()
     await ready(first.id)
+  })
+
+  it('pulls the latest into each workspace, a conflict stopping only its own', async () => {
+    const { workspaces } = await commands['changes.create']({
+      branch: 'feat/pull',
+      workspaces: [{ repoId: api }, { repoId: web }],
+    })
+    const [one, two] = workspaces
+    if (!one || !two) throw new Error('Both should be made')
+    await ready(one.id)
+    await ready(two.id)
+    // The first repository moves on; the second moves on in the same line the workspace edits.
+    const commit = (cwd: string, file: string, text: string) => {
+      writeFileSync(join(cwd, file), text)
+      runGit(cwd, 'add', '.')
+      runGit(cwd, '-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-qm', text)
+    }
+    commit(dir.path('api'), 'other.txt', 'upstream\n')
+    commit(two.directoryPath, 'README.md', 'mine\n')
+    commit(dir.path('web'), 'README.md', 'theirs\n')
+
+    const before = (await commands['changes.branchStatus']({ id: one.changeId })).workspaces
+    expect(before.map((w) => [w.workspaceId, w.status?.behindTarget])).toEqual([
+      [one.id, 1],
+      [two.id, 1],
+    ])
+    const pulled = (await commands['changes.pullLatest']({ id: one.changeId })).workspaces
+    expect(pulled).toEqual([
+      { workspaceId: one.id, result: expect.objectContaining({ result: 'updated' }) },
+      { workspaceId: two.id, result: expect.objectContaining({ result: 'conflict' }) },
+    ])
+    // The conflict is left in place, in its own workspace.
+    expect(runGit(two.directoryPath, 'status', '--porcelain')).toContain('README.md')
+    expect(runGit(one.directoryPath, 'log', '--format=%s', '-1')).toBe('upstream')
+  })
+
+  it('runs every workspace’s run script together, and stops them all', async () => {
+    await db.write('updateRepo', { id: api, runScript: 'echo api; sleep 30' })
+    // This repository has nothing to run.
+    await db.write('updateRepo', { id: web, runScript: null, actions: [] })
+    const docs = (await db.write('addRepo', await inspectRepository(initRepo(dir.path('docs')))))
+      .repo.id
+    await db.write('updateRepo', { id: docs, runScript: 'echo docs; sleep 30' })
+    const { workspaces } = await commands['changes.create']({
+      branch: 'feat/run',
+      workspaces: [{ repoId: api }, { repoId: web }, { repoId: docs }],
+    })
+    for (const workspace of workspaces) await ready(workspace.id)
+    const changeId = workspaces[0]?.changeId ?? ''
+    const started = (await commands['changes.run']({ id: changeId })).workspaces
+    expect(started).toEqual([
+      { workspaceId: workspaces[0]?.id, action: 'Run script' },
+      { workspaceId: workspaces[1]?.id },
+      { workspaceId: workspaces[2]?.id, action: 'Run script' },
+    ])
+    const running = () => workspaces.filter((w) => terminals.actionsRunning(w.id)).length
+    expect(running()).toBe(2)
+    expect((await commands['changes.stopRun']({ id: changeId })).stopped).toBe(2)
+    expect(running()).toBe(0)
   })
 })

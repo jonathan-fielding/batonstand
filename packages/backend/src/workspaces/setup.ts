@@ -106,6 +106,8 @@ export function spawnScript(script: string, cwd: string, env: Env, log: NodeJS.W
 
 interface Job {
   cancelled: boolean
+  /** Set while it waits for a free place; ends the wait without a place. */
+  stopWaiting?: () => void
   stop?: () => void
   close?: () => Promise<void>
   /** Settles once the workspace's state says how it ended. */
@@ -113,6 +115,50 @@ interface Job {
 }
 
 const running = new Map<string, Job>()
+
+/** How many setup scripts run at once: several installs together can swamp a Mac. */
+let maxRunning = 3
+let active = 0
+const waiting: { job: Job; grant: () => void }[] = []
+
+/** For tests: how many setup scripts may run at once. */
+export function setMaxConcurrentSetups(max: number) {
+  maxRunning = max
+}
+
+/** Whether a workspace's setup is waiting for another to finish. */
+export const isSetupWaiting = (workspaceId: string) =>
+  waiting.some((entry) => running.get(workspaceId) === entry.job)
+
+/** Waits for a place to run in; false if the setup was cancelled while it waited. */
+function takePlace(job: Job): Promise<boolean> {
+  if (job.cancelled) return Promise.resolve(false)
+  if (active < maxRunning) {
+    active++
+    return Promise.resolve(true)
+  }
+  return new Promise((resolve) => {
+    const entry = { job, grant: () => resolve(true) }
+    waiting.push(entry)
+    job.stopWaiting = () => {
+      const at = waiting.indexOf(entry)
+      if (at >= 0) waiting.splice(at, 1)
+      job.stopWaiting = undefined
+      resolve(false)
+    }
+  })
+}
+
+/** Gives the place back, to the setup that has waited longest. */
+function givePlace() {
+  active--
+  const next = waiting.shift()
+  if (next) {
+    active++
+    next.job.stopWaiting = undefined
+    next.grant()
+  }
+}
 /** Set once the backend is stopping: no script starts after that. */
 let closing = false
 
@@ -183,7 +229,10 @@ export async function runSetupScript(
   const ended = Promise.withResolvers<void>()
   const job: Job = { cancelled: closing, ended: ended.promise }
   running.set(workspace.id, job)
+  let held = false
   try {
+    // Waits its turn: the workspace keeps the state it had until it can start.
+    held = await takePlace(job)
     const logDir = join(logsDir, 'workspaces', workspace.id)
     await mkdir(logDir, { recursive: true })
     const logPath = join(logDir, 'setup.log')
@@ -221,6 +270,7 @@ export async function runSetupScript(
       ? update({ state: 'ready', error: null })
       : update({ state: 'failed', error }))
   } finally {
+    if (held) givePlace()
     // Another setup may have started once this one stopped counting as running.
     if (running.get(workspace.id) === job) running.delete(workspace.id)
     ended.resolve()
@@ -236,6 +286,7 @@ export function cancelSetupScript(workspaceId: string): boolean {
   const job = running.get(workspaceId)
   if (!job) return false
   job.cancelled = true
+  job.stopWaiting?.()
   job.stop?.()
   return true
 }
@@ -254,6 +305,7 @@ export async function closeSetupScripts(): Promise<void> {
   await Promise.all(
     [...running.values()].map(async (job) => {
       job.cancelled = true
+      job.stopWaiting?.()
       await job.close?.()
       await job.ended
     }),

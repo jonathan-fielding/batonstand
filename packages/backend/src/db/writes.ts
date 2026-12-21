@@ -280,6 +280,44 @@ export const writeOps = {
       .run()
   },
 
+  /** Records that a part of a change can't work alone; the same part is told of once. */
+  addBreakingNotice(
+    db: Db,
+    {
+      changeId,
+      workspaceId,
+      reason,
+      releaseFirstWorkspaceId,
+    }: {
+      changeId: string
+      workspaceId: string
+      reason: string
+      releaseFirstWorkspaceId: string | null
+    },
+  ) {
+    const change = db.select().from(changes).where(eq(changes.id, changeId)).get()
+    if (!change) return undefined
+    const notice = {
+      id: crypto.randomUUID(),
+      workspaceId,
+      reason,
+      releaseFirstWorkspaceId,
+      at: Date.now(),
+    }
+    // A newer report of the same part replaces the older one.
+    const breaking = [...change.breaking.filter((one) => one.workspaceId !== workspaceId), notice]
+    db.update(changes).set({ breaking }).where(eq(changes.id, changeId)).run()
+    return notice
+  },
+
+  /** The user has dealt with a notice. */
+  clearBreakingNotice(db: Db, { changeId, noticeId }: { changeId: string; noticeId: string }) {
+    const change = db.select().from(changes).where(eq(changes.id, changeId)).get()
+    if (!change) return
+    const breaking = change.breaking.filter((one) => one.id !== noticeId)
+    db.update(changes).set({ breaking }).where(eq(changes.id, changeId)).run()
+  },
+
   /** A change with no workspaces yet: they join it as they're made. */
   createChange(
     db: Db,
