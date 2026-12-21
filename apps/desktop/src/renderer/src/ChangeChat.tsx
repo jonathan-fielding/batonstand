@@ -198,11 +198,14 @@ function Replies({ changeId }: { changeId: string }) {
   const said = (replies.data ?? []).filter((r) => r.text)
   if (said.length === 0) return null
   return (
-    <ul aria-label="Latest from each agent" className="flex flex-col gap-1 text-xs">
+    <ul
+      aria-label="Latest from each agent"
+      className="flex flex-col divide-y divide-border rounded-lg border border-border bg-bg-elevated text-xs"
+    >
       {said.map((r) => (
-        <li key={r.workspaceId} className="rounded-md border border-border px-2 py-1">
-          <b>{r.repo}</b>
-          <span className="line-clamp-2 whitespace-pre-wrap text-fg-muted">{r.text}</span>
+        <li key={r.workspaceId} className="flex items-baseline gap-3 px-3 py-1.5">
+          <b className="w-20 shrink-0 truncate font-medium">{r.repo}</b>
+          <span className="line-clamp-1 min-w-0 flex-1 text-fg-muted">{r.text}</span>
         </li>
       ))}
     </ul>
@@ -267,6 +270,12 @@ function Chat({
   })
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2" data-testid="change-chat">
+      {!coordinator && (
+        <p className="border-b border-border py-2 text-xs text-fg-muted">
+          Has the context of this change: the shared notes, the diffs in all its workspaces and the
+          coordinator’s chat. Nothing you say here goes to the agents.
+        </p>
+      )}
       <section
         ref={(element) => {
           transcript.current = element
@@ -277,34 +286,36 @@ function Chat({
         data-status={feed.status}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region has to be reachable
         tabIndex={0}
-        className="min-h-48 flex-1 overflow-y-auto rounded-lg border border-border p-3"
+        className="flex min-h-48 flex-1 flex-col overflow-y-auto pt-3 select-text"
       >
-        <div>
-          {feed.events.length === 0 && (
+        {feed.events.length === 0 ? (
+          <div className="m-auto flex max-w-xl flex-col items-center gap-3 py-6 text-center">
             <p className="text-sm text-fg-muted">
-              The coordinator sees every workspace of this change. Ask it to plan the work, check
-              how the parts fit, or tell an agent something.
+              {coordinator
+                ? 'Say something to start. The coordinator sees every workspace of this change: ask it to plan the work, check how the parts fit, or tell an agent something.'
+                : 'Ask about the change as a whole, for example “what is left before we can open the pull requests?”'}
             </p>
-          )}
+            {coordinator && (
+              <ul className="flex flex-wrap justify-center gap-1.5" aria-label="Suggestions">
+                {SUGGESTIONS.map((text) => (
+                  <li key={text}>
+                    <button
+                      type="button"
+                      disabled={send.isPending}
+                      onClick={() => send.mutate(text)}
+                      className="rounded-full border border-border px-3 py-1 text-xs text-fg-muted hover:border-accent hover:text-accent"
+                    >
+                      {text}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ) : (
           <Transcript events={feed.events} forkShortcut="" />
-        </div>
+        )}
       </section>
-      {coordinator && feed.events.length === 0 && (
-        <ul className="flex flex-wrap gap-1.5" aria-label="Suggestions">
-          {SUGGESTIONS.map((text) => (
-            <li key={text}>
-              <button
-                type="button"
-                disabled={send.isPending}
-                onClick={() => send.mutate(text)}
-                className="rounded-md border border-border px-2 py-1 text-left text-xs hover:bg-fg/5"
-              >
-                {text}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
       {coordinator && <Replies changeId={changeId} />}
       {feed.approvals.map((request) => (
         <ApprovalCard
@@ -320,23 +331,27 @@ function Chat({
           {error}
         </p>
       )}
-      {targets.length > 0 && (
-        <label className="flex items-center gap-2 text-xs text-fg-muted">
-          To:
-          <select
-            aria-label="Send to"
-            value={to}
-            onChange={(event) => setTo(event.target.value)}
-            className="rounded-md border border-border bg-bg-elevated px-1 py-0.5 text-fg"
-          >
-            <option value="">Coordinator</option>
-            {targets.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}’s agent
-              </option>
-            ))}
-          </select>
-        </label>
+      {coordinator && targets.length > 0 && (
+        <fieldset className="flex flex-wrap items-center gap-1 text-xs">
+          <legend className="sr-only">Send to</legend>
+          <span className="text-fg-muted" aria-hidden>
+            To:
+          </span>
+          {[
+            { id: '', name: 'Coordinator' },
+            ...targets.map((t) => ({ id: t.id, name: `${t.name}’s agent` })),
+          ].map((who) => (
+            <button
+              key={who.id || 'coordinator'}
+              type="button"
+              aria-pressed={to === who.id}
+              onClick={() => setTo(who.id)}
+              className="rounded-full border border-border px-2 py-px text-fg-muted hover:bg-fg/5 aria-pressed:border-accent aria-pressed:text-accent"
+            >
+              {who.name}
+            </button>
+          ))}
+        </fieldset>
       )}
       <Composer
         initialDraft={useComposerState.getState().drafts[session.id] ?? ''}

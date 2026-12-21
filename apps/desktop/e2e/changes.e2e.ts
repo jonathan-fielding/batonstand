@@ -102,7 +102,7 @@ describe('changes', () => {
     // The coordinator and the other chats are tabs beside the Overview.
     await changePage.getByRole('tab', { name: 'Coordinator', exact: true }).click()
     await changePage.getByTestId('change-chat').waitFor()
-    await changePage.getByLabel('Send to').waitFor()
+    await changePage.getByRole('group', { name: 'Send to' }).waitFor()
     await changePage.getByRole('button', { name: 'New chat in this change' }).click()
     await changePage.getByRole('tab', { name: 'Chat 1' }).waitFor()
     await changePage.getByRole('button', { name: 'Close chat' }).click()
