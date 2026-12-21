@@ -25,6 +25,8 @@ export interface ActionContext {
   preferences?: string
   /** The repository's own instructions for this action, added after the app's wording. */
   instructions?: string
+  /** Create pull request: what to say about the change it is part of (several workspaces). */
+  change?: string
   /** A project's workspace, one of its checkouts: where the work is to be done. */
   folder?: string
   /** A project's workspace as a whole: every checkout. */
@@ -119,6 +121,7 @@ export function createPullRequestPrompt(context: ActionContext): string {
     `5. Create it with \`gh pr create --base ${targetBranch}${draft ? ' --draft' : ''}\`.`,
     '6. Reply with the pull request’s URL.',
     '',
+    ...(context.change ? [context.change, ''] : []),
     ...words,
   ].join('\n')
 }

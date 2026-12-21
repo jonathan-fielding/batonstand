@@ -564,6 +564,16 @@ export const commands = {
       ),
     }),
   }),
+  /**
+   * Asks each live workspace's agent, one after another, to open its pull request, each told
+   * about the change, its tickets and the release order. Nothing is merged.
+   */
+  'changes.openPullRequests': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({
+      asked: z.array(z.object({ workspaceId: z.string(), error: z.string().optional() })),
+    }),
+  }),
   /** A change's shared notes: Markdown its workspaces' agents read and write. */
   'changes.notes': defineCommand({
     input: z.object({ id: z.string() }),
