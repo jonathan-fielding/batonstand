@@ -34,6 +34,7 @@ import {
 import type { ArtifactService } from './artifacts/service.ts'
 import { createAttachmentService } from './attachments/service.ts'
 import { changeMapper } from './changes/mapper.ts'
+import { readNotes, writeNotes } from './changes/notes.ts'
 import type { Database } from './db/index.ts'
 import { settingWrite } from './db/writes.ts'
 import { createDiffService } from './diff/service.ts'
@@ -115,6 +116,8 @@ export interface HandlerContext {
   paths?: WorkspacePaths
   /** Chat sessions; without it, session commands fail (some tests). */
   sessions?: SessionService
+  /** The folder a change's chats and notes are kept in. */
+  changeFolder?: (changeId: string) => string
   /** Sidebar change notifications; without it, `sidebar.updated` only sends its first item. */
   sidebarUpdates?: SidebarUpdates
   /** Terminals; without it, terminal commands fail (some tests). */
@@ -377,6 +380,7 @@ export function createCommandHandlers({
   paths,
   sessions,
   sidebarUpdates,
+  changeFolder,
   terminals,
   signInCommand,
   spotlight,
@@ -1085,6 +1089,16 @@ export function createCommandHandlers({
         }
       }
       return { change: requireChange(id), failed }
+    },
+    'changes.notes': async ({ id }) => {
+      requireChange(id)
+      return { text: changeFolder ? readNotes(changeFolder(id)) : '' }
+    },
+    'changes.setNotes': async ({ id, text }) => {
+      requireChange(id)
+      if (!changeFolder) throw new ProtocolError('internal', 'No folder is set for changes.')
+      writeNotes(changeFolder(id), text)
+      return {}
     },
     'changes.createChat': async ({ changeId, agent }) => ({
       session: await requireSessions(sessions).createChat(changeId, { agent }),

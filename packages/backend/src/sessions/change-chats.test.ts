@@ -1,8 +1,9 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ClaudeRunner, type RecordedTurn, recordedQuery } from '@batonstand/agent-claude'
 import type { SessionStreamItem } from '@batonstand/protocol'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { readNotes } from '../changes/notes.ts'
 import { type Database, openDatabase } from '../db/index.ts'
 import { fixtureDir } from '../git/test-repos.ts'
 import { createSessionLog, type SessionLog } from './log.ts'
@@ -138,5 +139,26 @@ describe('a chat about a whole change', () => {
     } finally {
       await db.write('updateChange', { id: changeId, archivedAt: null })
     }
+  })
+
+  it('tells a workspace’s agent of the others, with the notes they share linked in', async () => {
+    const { sessions, prompts } = service()
+    const second = db.reads.listChangeWorkspaces(changeId)[1]
+    if (!second) throw new Error('The change has two workspaces')
+    await db.write('updateWorkspace', { id: workspaceId, state: 'ready' })
+    const chat = await sessions.create(workspaceId)
+    const idle = untilIdle(sessions, chat.id)
+    await sessions.send(chat.id, { message: 'Add the endpoint' })
+    await idle
+    expect(prompts[0]).toContain('This workspace is part of a change, "Team billing"')
+    expect(prompts[0]).toContain(`- web: ${dir.path('web-elm')}, on the branch feat/billing.`)
+    expect(prompts[0]).toContain('Notes shared by all of them are in .context/change-notes.md')
+
+    const folder = dir.path(`changes/${changeId}`)
+    const link = join(dir.path('api-oak'), '.context/change-notes.md')
+    expect(realpathSync(link)).toBe(realpathSync(join(folder, 'NOTES.md')))
+    expect(readNotes(folder)).toBe('# Team billing\n\nTeams pay\n\n')
+    writeFileSync(link, 'Amounts are in cents.')
+    expect(readNotes(folder)).toBe('Amounts are in cents.')
   })
 })

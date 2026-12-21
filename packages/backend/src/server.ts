@@ -73,6 +73,8 @@ export interface StartBackendOptions {
   onDisconnect?: () => void
   /** Where workspaces and their logs go. */
   paths?: WorkspacePaths
+  /** The folder a change's chats and notes are kept in. */
+  changeFolder?: (changeId: string) => string
   /** Chat sessions and their agents. */
   sessions?: SessionService
   /** Sidebar change notifications for the `sidebar.updated` stream. */
@@ -253,6 +255,7 @@ export function startBackend(transport: Transport, options: StartBackendOptions)
       paths: options.paths,
       sessions: options.sessions,
       sidebarUpdates: options.sidebarUpdates,
+      changeFolder: options.changeFolder,
       terminals: options.terminals,
       signInCommand: options.signInCommand,
       spotlight: options.spotlight,

@@ -30,6 +30,22 @@ export interface WorkspaceContext {
   githubRepo?: string
   /** A project's workspace: its checkouts. `directory` then holds them and isn't one. */
   checkouts?: readonly CheckoutContext[]
+  /** The change it is part of, when other workspaces are in it too. */
+  change?: {
+    title: string
+    /** The shared notes, relative to the workspace. */
+    notes: string
+    others: readonly { repo: string; directory: string; branch: string }[]
+  }
+}
+
+/** What a workspace in a change of several is told of the others and the shared notes. */
+function changeLines(change: NonNullable<WorkspaceContext['change']>): string[] {
+  return [
+    `This workspace is part of a change, "${change.title}", carried out with other workspaces, each with an agent of its own:`,
+    ...change.others.map((o) => `- ${o.repo}: ${o.directory}, on the branch ${o.branch}.`),
+    `Notes shared by all of them are in ${change.notes}: read them before you start, and write there what the others need to know, such as the shape of an API you add.`,
+  ]
 }
 
 /** A chat about a whole change: its own folder, and the change's workspaces. */
@@ -304,7 +320,7 @@ function changeBlock({ directory, change }: ChangeChatContext): string {
 
 /** The block before a session's first message. */
 export function workspaceBlock(workspace: ChatContext): string {
-  if ('change' in workspace) return changeBlock(workspace)
+  if (!('repoRoot' in workspace)) return changeBlock(workspace)
   if (workspace.checkouts) return projectBlock(workspace, workspace.checkouts)
   const target = workspace.remote
     ? `${workspace.remote}/${workspace.targetBranch}`
@@ -313,6 +329,7 @@ export function workspaceBlock(workspace: ChatContext): string {
     'You are working in Batonstand, a Mac app that runs coding agents side by side, each in its own git worktree.',
     `Your workspace is ${workspace.directory}, a worktree set up for this task. Work only there; don't change the user's own checkout at ${workspace.repoRoot}.`,
     `${workspace.directory}/.context is ignored by git: use it for notes, screenshots and files to share with other agents.`,
+    ...(workspace.change ? changeLines(workspace.change) : []),
     `The work will merge into ${target}. See your changes with \`git diff ${target}...\`.`,
   ]
   if (workspace.remote) {

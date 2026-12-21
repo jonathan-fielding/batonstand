@@ -21,7 +21,11 @@ beforeAll(async () => {
     delete: async () => {},
     status: async () => 'unset' as const,
   }
-  commands = createCommandHandlers({ db, secrets })
+  commands = createCommandHandlers({
+    db,
+    secrets,
+    changeFolder: (id) => dir.path(`changes/${id}`),
+  })
   repoId = (await db.write('createRepo', { name: 'web', rootPath: dir.path('web') })).id
 })
 afterAll(async () => {
@@ -117,5 +121,12 @@ describe('changes', () => {
     await workspace('hazel', ash.id)
     await db.write('updateWorkspace', { id: ash.id, branch: 'fix/login' })
     expect(db.reads.getChange(ash.id)?.branch).toBe('fix/login-redirect')
+  })
+
+  it('keeps notes the change’s workspaces share', async () => {
+    const yew = await workspace('alder')
+    expect((await commands['changes.notes']({ id: yew.id })).text).toBe('')
+    await commands['changes.setNotes']({ id: yew.id, text: 'Amounts are in cents.' })
+    expect((await commands['changes.notes']({ id: yew.id })).text).toBe('Amounts are in cents.')
   })
 })

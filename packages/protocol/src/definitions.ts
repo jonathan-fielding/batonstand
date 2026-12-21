@@ -498,6 +498,15 @@ export const commands = {
       failed: z.array(z.object({ workspaceId: z.string(), message: z.string() })),
     }),
   }),
+  /** A change's shared notes: Markdown its workspaces' agents read and write. */
+  'changes.notes': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({ text: z.string() }),
+  }),
+  'changes.setNotes': defineCommand({
+    input: z.object({ id: z.string(), text: z.string().max(1024 * 1024) }),
+    output: z.object({}),
+  }),
   /** Changes, oldest first; archived ones instead, latest first, with `archived`. */
   'changes.list': defineCommand({
     input: z.object({ archived: z.boolean().optional() }),
