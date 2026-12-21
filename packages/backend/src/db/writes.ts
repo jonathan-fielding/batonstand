@@ -280,6 +280,50 @@ export const writeOps = {
       .run()
   },
 
+  /** A change with no workspaces yet: they join it as they're made. */
+  createChange(
+    db: Db,
+    values: { title?: string | null; goal?: string | null; branch?: string | null },
+  ) {
+    return db.insert(changes).values(values).returning().get()
+  },
+
+  /** Deletes a change none of whose workspaces were made; one with workspaces is kept. */
+  deleteEmptyChange(db: Db, { id }: { id: string }) {
+    const member = db
+      .select({ id: workspaces.id })
+      .from(workspaces)
+      .where(eq(workspaces.changeId, id))
+      .get()
+    if (member) return false
+    db.delete(changes).where(eq(changes.id, id)).run()
+    return true
+  },
+
+  /** Moves a workspace out of its change into a change of its own, on its branch. */
+  detachWorkspace(db: Db, { workspaceId }: { workspaceId: string }) {
+    const workspace = db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).get()
+    if (!workspace) return undefined
+    const own = db
+      .insert(changes)
+      .values({ branch: workspace.branch, archivedAt: workspace.archivedAt })
+      .returning()
+      .get()
+    // Nothing else in the change waits on it any more.
+    db.update(workspaces)
+      .set({ dependsOn: null })
+      .where(
+        and(eq(workspaces.changeId, workspace.changeId), eq(workspaces.dependsOn, workspaceId)),
+      )
+      .run()
+    return db
+      .update(workspaces)
+      .set({ changeId: own.id, changePosition: 0, dependsOn: null })
+      .where(eq(workspaces.id, workspaceId))
+      .returning()
+      .get()
+  },
+
   /** Names a change, says what it is for, or archives or restores it (`archivedAt`). */
   updateChange(
     db: Db,
