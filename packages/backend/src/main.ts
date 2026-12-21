@@ -82,6 +82,8 @@ const argument = (name: string): string => {
 waitForTools(adoptLoginPath())
 
 const dataDir = argument('data-dir')
+/** Each change's own folder: its notes, and where its chats work. */
+const changeFolder = (changeId: string) => join(dataDir, 'changes', changeId)
 const logsDir = argument('logs-dir')
 const workspacesDir = argument('workspaces-dir')
 /** Debug builds' end-to-end tests: replay a recorded agent session instead of Claude Code. */
@@ -224,7 +226,7 @@ const sessions = createSessionService({
   probeDefaultModel: claudeDefaultModel(agentOptions),
   probeCopilotModels: copilotModelLister(agentOptions),
   probeCommands: claudeCommandLister(agentOptions),
-  changeFolder: (changeId) => join(dataDir, 'changes', changeId),
+  changeFolder,
   artifactTemplate: (id) => artifacts.mentioned(id),
   extensionMention: async (workspaceId, mention, typed) => {
     if (!extensions) throw new Error('Extensions aren’t available.')
@@ -284,6 +286,7 @@ const backend = startBackend(transportFromPort(connected), {
   db,
   agentLog,
   paths,
+  changeFolder,
   sessions,
   sidebarUpdates,
   terminals,

@@ -48,6 +48,7 @@ import {
   usageLimitOf,
 } from '@batonstand/protocol'
 import type { AttentionEvent } from '../attention.ts'
+import { ensureNotes, linkNotes, NOTES_LINK } from '../changes/notes.ts'
 import {
   CheckpointError,
   checkpointTree,
@@ -116,6 +117,7 @@ async function workspaceContext(
   db: Database,
   workspace: WorkspaceRow,
   repo: RepoRow,
+  changeFolder?: (changeId: string) => string,
 ): Promise<WorkspaceContext> {
   if (repo.kind === 'project') {
     const checkouts = await Promise.all(
@@ -142,6 +144,7 @@ async function workspaceContext(
     }
   }
   const remote = await findRemote(repo.rootPath)
+  const change = changeFolder && inChange(db, workspace, changeFolder)
   return {
     directory: workspace.directoryPath,
     repoRoot: repo.rootPath,
@@ -150,6 +153,38 @@ async function workspaceContext(
     targetBranch: workspace.targetBranch,
     remote: remote?.remote,
     githubRepo: githubRepo(remote?.url),
+    ...(change && { change }),
+  }
+}
+
+/**
+ * The change a workspace shares with others, with its notes linked in; undefined while it's the
+ * only live workspace in its change.
+ */
+function inChange(
+  db: Database,
+  workspace: WorkspaceRow,
+  changeFolder: (changeId: string) => string,
+): WorkspaceContext['change'] {
+  const change = db.reads.getChange(workspace.changeId)
+  const live = db.reads
+    .listChangeWorkspaces(workspace.changeId)
+    .filter((w) => w.archivedAt === null)
+  if (!change || live.length < 2) return undefined
+  const first = live[0]
+  const title = change.title ?? (first ? shownName(first) : workspace.branch)
+  const file = ensureNotes(changeFolder(change.id), title, change.goal)
+  linkNotes(workspace.directoryPath, file)
+  return {
+    title,
+    notes: NOTES_LINK,
+    others: live
+      .filter((w) => w.id !== workspace.id)
+      .map((w) => ({
+        repo: db.reads.getRepo(w.repoId)?.name ?? 'unknown',
+        directory: w.directoryPath,
+        branch: w.branch,
+      })),
   }
 }
 
@@ -769,7 +804,7 @@ export function createSessionService({
   /** What the first-message block and mentions are worked out from. */
   async function chatContext(home: Home): Promise<ChatContext> {
     return home.workspace
-      ? workspaceContext(db, home.workspace, home.repo)
+      ? workspaceContext(db, home.workspace, home.repo, changeFolder)
       : changeChatContext(db, home.change, home.cwd)
   }
 

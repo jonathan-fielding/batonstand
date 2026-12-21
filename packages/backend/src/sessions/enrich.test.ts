@@ -182,6 +182,46 @@ Use British spelling.
   })
 })
 
+describe('a workspace in a change of several', () => {
+  it('is told of the others and the shared notes, in this exact text', async () => {
+    const text = await enrichMessage(
+      {
+        message: 'Add the invoices endpoint',
+        first: true,
+        workspace: {
+          ...workspace,
+          placeholderBranch: false,
+          branch: 'feat/billing',
+          change: {
+            title: 'Team billing',
+            notes: '.context/change-notes.md',
+            others: [{ repo: 'web', directory: '/work/web/elm', branch: 'feat/billing' }],
+          },
+        },
+      },
+      fakeIo().io,
+    )
+    expect(text).toBe(`<system_instruction>
+You are working in Batonstand, a Mac app that runs coding agents side by side, each in its own git worktree.
+Your workspace is /work/demo/oak, a worktree set up for this task. Work only there; don't change the user's own checkout at /code/demo.
+/work/demo/oak/.context is ignored by git: use it for notes, screenshots and files to share with other agents.
+This workspace is part of a change, "Team billing", carried out with other workspaces, each with an agent of its own:
+- web: /work/web/elm, on the branch feat/billing.
+Notes shared by all of them are in .context/change-notes.md: read them before you start, and write there what the others need to know, such as the shape of an API you add.
+The work will merge into origin/main. See your changes with \`git diff origin/main...\`.
+Open a pull request with \`gh pr create --base main\`. Batonstand shows the pull request of the branch that is checked out, so if you open one from another branch, check that branch out afterwards.
+You are on the branch feat/billing. Keep it unless the user asks you to rename it.
+
+The user usually reads only your last message, so make it complete on its own.
+Save screenshots under .context and show them with Markdown image syntax.
+If the user asks for something unrelated to this task, suggest doing it in a new workspace.
+If a message looks like it was meant for a different chat, ask before acting on it.
+</system_instruction>
+
+Add the invoices endpoint`)
+  })
+})
+
 describe('a chat about a whole change', () => {
   it('gives the agent this exact text before its first message', async () => {
     const text = await enrichMessage(
