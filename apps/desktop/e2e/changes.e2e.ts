@@ -88,6 +88,13 @@ describe('changes', () => {
     await changePage.getByRole('textbox', { name: 'Change notes' }).fill('Use the new invoice API')
     await changePage.getByRole('heading', { name: 'Coordinator' }).waitFor()
     await changePage.getByTestId('change-chat').waitFor()
+    await changePage.getByRole('tablist', { name: 'Repositories in the diff' }).waitFor()
+    await changePage.getByLabel('Send to').waitFor()
+    await changePage
+      .getByRole('region', { name: 'Usage' })
+      .or(changePage.getByLabel('Notes'))
+      .first()
+      .waitFor()
     // Another workspace joins the change from its page.
     await changePage.getByLabel('Repository to add').selectOption({ label: 'shop' })
     await changePage.getByRole('button', { name: 'Add', exact: true }).click()

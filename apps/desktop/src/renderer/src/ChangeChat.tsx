@@ -13,7 +13,14 @@ import { useNewChatChoice } from './settings.ts'
  * A chat about a whole change: its coordinator, which reads every workspace and messages their
  * agents. It shows as any chat does, but belongs to no workspace, so has no files to attach.
  */
-export function ChangeChat({ changeId }: { changeId: string }) {
+export function ChangeChat({
+  changeId,
+  targets = [],
+}: {
+  changeId: string
+  /** The change's workspaces, which a message can go to instead of the coordinator. */
+  targets?: { id: string; name: string }[]
+}) {
   const coordinator = useQuery({
     queryKey: ['changes', 'coordinator', changeId],
     queryFn: async () => unwrap(await window.api.invoke('changes.coordinator', { id: changeId })),
@@ -28,10 +35,12 @@ export function ChangeChat({ changeId }: { changeId: string }) {
     )
   }
   if (!session) return <p className="text-sm text-fg-muted">Starting the coordinator…</p>
-  return <Chat key={session.id} session={session} />
+  return <Chat key={session.id} session={session} targets={targets} />
 }
 
-function Chat({ session }: { session: Session }) {
+function Chat({ session, targets }: { session: Session; targets: { id: string; name: string }[] }) {
+  /** Who the next message is for: the coordinator, or one workspace's agent. */
+  const [to, setTo] = useState('')
   useSessionStream(session.id)
   const feed = useSessionFeed(session.id)
   const interrupt = useInterrupt()
@@ -47,6 +56,17 @@ function Chat({ session }: { session: Session }) {
   const [error, setError] = useState<string>()
   const send = useMutation<void, Error, string>({
     mutationFn: async (message) => {
+      if (to) {
+        // Straight to that workspace's own chat, as the coordinator would send it.
+        const listed = unwrap(
+          await window.api.invoke('sessions.list', { workspaceId: to }),
+        ).sessions
+        const chat =
+          listed.find((s) => s.closedAt === null) ??
+          unwrap(await window.api.invoke('sessions.create', { workspaceId: to })).session
+        unwrap(await window.api.invoke('sessions.send', { sessionId: chat.id, message, ...choice }))
+        return
+      }
       const result = await window.api.invoke('sessions.send', {
         sessionId: session.id,
         message,
@@ -95,10 +115,28 @@ function Chat({ session }: { session: Session }) {
           {error}
         </p>
       )}
+      {targets.length > 0 && (
+        <label className="flex items-center gap-2 text-xs text-fg-muted">
+          To:
+          <select
+            aria-label="Send to"
+            value={to}
+            onChange={(event) => setTo(event.target.value)}
+            className="rounded-md border border-border bg-bg-elevated px-1 py-0.5 text-fg"
+          >
+            <option value="">Coordinator</option>
+            {targets.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}’s agent
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <Composer
         initialDraft={useComposerState.getState().drafts[session.id] ?? ''}
         onDraftChange={(text) => setDraft(session.id, text)}
-        placeholder="Ask the coordinator…"
+        placeholder={to ? 'Message that agent…' : 'Ask the coordinator…'}
         running={running}
         onStop={() => interrupt.mutate(session.id)}
         choice={choice}
