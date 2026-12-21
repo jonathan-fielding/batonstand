@@ -10,6 +10,7 @@ import {
   CLAUDE_EXECUTABLE_SETTING,
   CLAUDE_TOOL_APPROVALS_SETTING,
   type CommandInput,
+  changeAttention,
   DISABLE_EXTENSIONS_SETTING,
   derivedStatus,
   describeZodError,
@@ -310,6 +311,14 @@ function inWorkspace(session: { workspaceId: string | null }, what: string): str
   throw new ProtocolError('invalid_input', `${what} works only in a workspace’s chat.`)
 }
 
+/** Changes as the window sees them, with their workspaces' statuses. */
+function changeViews(db: Database) {
+  const toWorkspace = workspaceMapper(db)
+  const rows = [...db.reads.listWorkspaces(), ...db.reads.listArchivedWorkspaces()]
+  const statuses = new Map(rows.map((row) => [row.id, toWorkspace(row).status]))
+  return changeMapper(db, (id) => statuses.get(id))
+}
+
 /** Workspaces as the window sees them, with their chats' status. */
 function workspaceMapper(db: Database) {
   const byWorkspace = new Map<string, { ids: string[]; statuses: SessionStatus[] }>()
@@ -577,7 +586,7 @@ export function createCommandHandlers({
   const requireChange = (id: string) => {
     const row = db.reads.getChange(id)
     if (!row) throw new ProtocolError('not_found', 'That change no longer exists.')
-    return changeMapper(db)(row)
+    return changeViews(db)(row)
   }
 
   /** Makes a workspace, in a change of its own or joining `changeId`, with its first chat. */
@@ -993,7 +1002,7 @@ export function createCommandHandlers({
       return { repo: repoMapper(db)(repo) }
     },
     'changes.list': ({ archived }) => ({
-      changes: db.reads.listChanges({ archived }).map(changeMapper(db)),
+      changes: db.reads.listChanges({ archived }).map(changeViews(db)),
     }),
     'changes.get': async ({ id }) => ({ change: requireChange(id) }),
     'changes.create': async ({ title, goal, branch, workspaces: wanted, refs, ...first }) => {
@@ -1129,6 +1138,38 @@ export function createCommandHandlers({
       const updated = await db.write('updateWorkspace', { id: workspaceId, dependsOn })
       if (!updated) throw new ProtocolError('not_found', 'That workspace no longer exists.')
       return { workspace: workspaceMapper(db)(updated) }
+    },
+    'changes.setStatus': async ({ id, status }) => {
+      const row = db.reads.getChange(id)
+      if (!row) throw new ProtocolError('not_found', 'That change no longer exists.')
+      const usual = changeViews(db)({ ...row, manualStatus: null }).status
+      await db.write('updateChange', { id, manualStatus: status === usual ? null : status })
+      return { change: requireChange(id) }
+    },
+    'changes.attention': async () => {
+      const toWorkspace = workspaceMapper(db)
+      const byChange = new Map<string, Workspace[]>()
+      for (const workspace of db.reads.listWorkspaces().map(toWorkspace)) {
+        byChange.set(workspace.changeId, [...(byChange.get(workspace.changeId) ?? []), workspace])
+      }
+      const items = db.reads.listChanges().flatMap((change) =>
+        changeAttention(
+          change.id,
+          (byChange.get(change.id) ?? []).map((workspace) => ({
+            id: workspace.id,
+            activity: workspace.activity,
+            pullRequests: db.reads
+              .listPullRequests(workspace.id)
+              .filter((pr) => pr.state === 'open')
+              .map((pr) => ({
+                checksState: pr.status?.checksState ?? null,
+                reviewDecision: pr.status?.reviewDecision ?? null,
+                mergeable: pr.status?.mergeable ?? null,
+              })),
+          })),
+        ),
+      )
+      return { items }
     },
     'changes.notes': async ({ id }) => {
       requireChange(id)
