@@ -1,12 +1,19 @@
 import type { Change, Repo, Workspace } from '@batonstand/protocol'
 import { type ProtocolError, unwrap } from '@batonstand/protocol'
+import { formatCost, formatTokens } from '@batonstand/ui/transcript'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useArchiveChange } from './ArchiveChangeDialog.tsx'
 import { useArchiveRequests } from './archive-requests.ts'
 import { ChangeChat } from './ChangeChat.tsx'
 import { ChangeMerge } from './ChangeMerge.tsx'
-import { useBranchStatus, useChangeCommand, useChangeNotes, useUpdateChange } from './changes.ts'
+import {
+  useBranchStatus,
+  useChangeCommand,
+  useChangeNotes,
+  useChangeUsage,
+  useUpdateChange,
+} from './changes.ts'
 import { useSelection } from './selection.ts'
 import { rowStatus } from './sidebar-model.ts'
 import { PAGE_TITLE } from './ui.tsx'
@@ -105,6 +112,34 @@ function AddWorkspace({ change, repos }: { change: Change; repos: Repo[] }) {
         </p>
       )}
     </div>
+  )
+}
+
+/** Tokens and estimated cost over all the change's chats. */
+function Usage({ id }: { id: string }) {
+  const usage = useChangeUsage(id)
+  const parts = usage.data ?? []
+  if (parts.length === 0) return null
+  const tokens = parts.reduce((n, p) => n + p.tokens, 0)
+  const priced = parts.some((p) => p.costUsd !== null)
+  const cost = parts.reduce((n, p) => n + (p.costUsd ?? 0), 0)
+  const partial = parts.some((p) => p.withoutCost > 0)
+  return (
+    <section aria-label="Usage" className="flex flex-col gap-1 text-sm">
+      <h2 className="font-medium">Usage</h2>
+      <p data-testid="change-usage" className="text-fg-muted">
+        {formatTokens(tokens)} tokens
+        {priced && ` · ${partial ? 'at least ' : ''}${formatCost(cost)} estimated`}
+      </p>
+      <ul className="text-xs text-fg-muted">
+        {parts.map((p) => (
+          <li key={p.label}>
+            {p.label}: {formatTokens(p.tokens)}
+            {p.costUsd !== null && ` · ${formatCost(p.costUsd)}`}
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -334,6 +369,8 @@ export function ChangeView({
       </section>
 
       <ChangeMerge change={change} members={members} repoName={repoName} />
+
+      <Usage id={change.id} />
 
       <Notes id={change.id} />
 

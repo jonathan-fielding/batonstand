@@ -55,6 +55,23 @@ afterAll(async () => {
 })
 
 describe('changes', () => {
+  it('has the Repositories page and a note about changes on the Dashboard', async () => {
+    await page.getByRole('button', { name: 'Repositories', exact: true }).click()
+    const list = page.getByRole('region', { name: 'Repositories' })
+    await list.waitFor()
+    await expect.poll(() => list.locator('li[data-repo-row]').count()).toBe(2)
+    await page.getByRole('button', { name: 'Dashboard', exact: true }).click()
+    const note = page.getByLabel('About changes')
+    await note.waitFor()
+    await note.getByRole('button', { name: 'How it works' }).click()
+    await page
+      .getByRole('dialog', { name: "What's a change?" })
+      .getByRole('button', { name: 'Cancel' })
+      .click()
+    await note.getByRole('button', { name: 'Dismiss' }).click()
+    await note.waitFor({ state: 'detached' })
+  })
+
   it('starts a change in two repositories and groups them in the sidebar', async () => {
     await page.getByRole('button', { name: 'New change' }).click()
     const dialog = page.getByRole('dialog', { name: 'New change' })

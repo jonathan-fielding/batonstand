@@ -574,6 +574,25 @@ export const commands = {
       asked: z.array(z.object({ workspaceId: z.string(), error: z.string().optional() })),
     }),
   }),
+  /**
+   * What a change's chats have used: tokens and estimated cost, summed over all of them
+   * (workspaces', archived ones included, the coordinator and other chats), worked out on read.
+   */
+  'changes.usage': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({
+      parts: z.array(
+        z.object({
+          /** A repository's name, `Coordinator` or `Other chats`. */
+          label: z.string(),
+          tokens: z.int(),
+          costUsd: z.number().nullable(),
+          /** Chats that reported tokens but no cost (Copilot's). */
+          withoutCost: z.int(),
+        }),
+      ),
+    }),
+  }),
   /** A change's shared notes: Markdown its workspaces' agents read and write. */
   'changes.notes': defineCommand({
     input: z.object({ id: z.string() }),

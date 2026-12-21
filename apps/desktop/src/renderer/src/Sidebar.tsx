@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  FolderGit2,
   FolderPlus,
   GitBranchPlus,
   ListFilter,
@@ -388,7 +389,11 @@ function ChangeList({
               </>
             }
           >
-            <span className="truncate">{change.title}</span>
+            <span
+              className={`truncate ${members.some((w) => w.unread) ? 'font-semibold text-fg' : ''}`}
+            >
+              {change.title}
+            </span>
             {members.length > 1 &&
               ` · ${members.filter((w) => w.status === 'in-review' || w.status === 'done').length}/${members.length}`}
           </GroupHeader>
@@ -675,6 +680,7 @@ export function Sidebar({
     ...(
       [
         ['dashboard', SquareKanban, 'Dashboard'],
+        ['repositories', FolderGit2, 'Repositories'],
         ...(artifactsOn ? ([['artifacts', Shapes, 'Artifacts']] as const) : []),
       ] as const
     ).map(([kind, Icon, title]) => ({

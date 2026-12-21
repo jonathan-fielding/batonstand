@@ -9,6 +9,7 @@ import {
 } from '@batonstand/protocol'
 import * as ContextMenu from '@radix-ui/react-context-menu'
 import { useArchiveRequests } from './archive-requests.ts'
+import { ChangeNote } from './ChangeIntro.tsx'
 import { useChangeAttention, useChangeCommand, useChanges } from './changes.ts'
 import { useHomeView } from './home-view.ts'
 import { draggableCard, KanbanColumn } from './Kanban.tsx'
@@ -230,6 +231,7 @@ export function DashboardView({
           </p>
         )}
       </header>
+      <ChangeNote />
       <NeedsYou changes={changes} />
       {cards.length === 0 ? (
         <div className="grid flex-1 place-content-center justify-items-center gap-3 text-sm text-fg-muted">
