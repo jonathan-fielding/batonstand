@@ -42,6 +42,87 @@ export function createWork(ctx: ExtensionContext, connection: Connection, status
     if (field && option) await github.setOption(project.id, link.itemId, field.id, option)
   }
 
+  /** The items a change is for. */
+  const linksOf = async (changeId: string) =>
+    (await ctx.storage.kv.get<Link[]>(`links:${changeId}`)) ?? []
+
+  /** Starts a change from the item in the app's dialog, and remembers what it made. */
+  async function startChange(
+    github: GitHub,
+    project: Project,
+    itemId: string,
+    what: {
+      reference?: string
+      file: { name: string; contents: string; title: string; subject?: string }
+      matched?: string
+      message: string
+    },
+  ): Promise<void> {
+    const { reference, file } = what
+    // The first time in a project, where its items move is asked too.
+    const workflow = await statuses.movesOf(project)
+    if (on('moveItems') && !workflow.chosen && workflow.field) {
+      // Giving up on it still starts the work, with the usual moves.
+      await statuses.ask(project)
+    }
+    const last = await ctx.storage.kv.get<string>('repository')
+    const known = await ctx.storage.kv.get<string>(`change:${itemId}`)
+    const [existing] = known ? await ctx.changes.get([known]) : []
+    const repositoryId = what.matched ?? last
+    const made = await ctx.changes.start({
+      title: (reference ? `${reference}: ${file.title}` : file.title).slice(0, 200),
+      goal: file.title,
+      ...(reference && {
+        refs: [
+          {
+            kind: 'github',
+            key: reference,
+            url: `https://github.com/${reference.replace('#', '/issues/')}`,
+            title: file.title,
+          },
+        ],
+      }),
+      ...(repositoryId && { repositoryIds: [repositoryId] }),
+      ...(existing && !existing.archived && { changeId: existing.id }),
+      firstMessage: { message: what.message },
+      files: [{ path: file.name, contents: file.contents }],
+    })
+    if (!made) return
+    const [first] = made.workspaces
+    if (!first) throw new Error(made.failed[0]?.message ?? 'No workspace could be started.')
+    const id = made.change.id
+    const link: Link = {
+      projectId: project.id,
+      itemId,
+      ...(reference ? { reference } : {}),
+      ...(file.subject ? { subject: file.subject } : {}),
+    }
+    await ctx.storage.kv.set(`item:${itemId}`, first.id)
+    await ctx.storage.kv.set(`change:${itemId}`, id)
+    const links = await linksOf(id)
+    if (!links.some((one) => one.itemId === itemId)) {
+      await ctx.storage.kv.set(`links:${id}`, [...links, link])
+    }
+    await ctx.storage.kv.delete(`stage:${id}`)
+    const repository = made.workspaces.at(-1)?.repositoryId
+    if (repository) await ctx.storage.kv.set('repository', repository)
+    changed()
+    await attempt(
+      `Started ${reference ?? file.title}, but not all of it reached GitHub.`,
+      () => moveTo(github, link, 'start'),
+      async () => {
+        if (!on('comment') || !link.subject) return
+        const names = made.workspaces.map((w) => w.name).join(', ')
+        await github.comment(
+          link.subject,
+          `Work started in Batonstand, in the change ${made.change.title}: ${names}.`,
+        )
+      },
+    )
+    if (made.failed.length > 0) await warn(made.failed.map((f) => f.message).join(' '))
+    changed()
+  }
+
   /** Does each, and says which couldn't be done. */
   async function attempt(about: string, ...steps: (() => Promise<unknown>)[]): Promise<boolean> {
     const failed: string[] = []
@@ -52,7 +133,7 @@ export function createWork(ctx: ExtensionContext, connection: Connection, status
     return failed.length === 0
   }
 
-  return {
+  const api = {
     onChange(listener: () => void) {
       changed = listener
     },
@@ -117,6 +198,19 @@ export function createWork(ctx: ExtensionContext, connection: Connection, status
       const what = reference
         ? `the GitHub issue ${reference}`
         : `a draft issue of the project ${project.title}`
+      if (typeof ctx.changes?.start === 'function') {
+        // Each repository's pull request settles its own issue: the one that is in the
+        // repository the issue is in closes it, and the others only refer to it.
+        const links = reference
+          ? ` If your repository is ${own}, write “Closes ${reference}” in your pull request’s description; in any other, write “Part of ${reference}”.`
+          : ''
+        return startChange(github, project, itemId, {
+          ...(reference && { reference }),
+          file,
+          ...(matched && { matched: matched.id }),
+          message: `Read ${ctx.workspaceContext.directory}/${file.name}, ${what}, and implement it.${links}`,
+        })
+      }
       // The first time in a project, where its items move is asked too, from its own statuses.
       const workflow = await statuses.movesOf(project)
       const askMoves = on('moveItems') && !workflow.chosen && !!workflow.field
@@ -204,6 +298,46 @@ export function createWork(ctx: ExtensionContext, connection: Connection, status
       changed()
     },
 
+    /** Moves the items of a change as the change reaches each stage. */
+    async changePullRequests(event: { changeId: string; state: 'open' | 'passing' | 'merged' }) {
+      if (event.state === 'passing') return
+      const links = await linksOf(event.changeId)
+      if (links.length === 0) return
+      const github = await connection.github()
+      if (!github) return
+      await ctx.storage.kv.set(`stage:${event.changeId}`, event.state)
+      for (const link of links) {
+        // Each is passed on once per stage, however often it's heard.
+        const done = `told:${event.state}:${event.changeId}:${link.itemId}`
+        if (await ctx.storage.kv.get(done)) continue
+        const told = await attempt(
+          `${link.reference ?? 'The draft'}’s change has ${event.state === 'open' ? 'open' : 'merged'} pull requests, but not all of it reached GitHub.`,
+          () => moveTo(github, link, event.state === 'open' ? 'review' : 'done'),
+        )
+        if (told) await ctx.storage.kv.set(done, true)
+      }
+      changed()
+    },
+
+    /** A workspace joining a change that was in review or done puts its items back to work. */
+    async workspaceAdded(event: { changeId: string }) {
+      const stage = await ctx.storage.kv.get<string>(`stage:${event.changeId}`)
+      if (stage !== 'open' && stage !== 'merged') return
+      const links = await linksOf(event.changeId)
+      const github = links.length > 0 ? await connection.github() : undefined
+      if (!github) return
+      await ctx.storage.kv.delete(`stage:${event.changeId}`)
+      for (const link of links) {
+        await ctx.storage.kv.delete(`told:open:${event.changeId}:${link.itemId}`)
+        await ctx.storage.kv.delete(`told:merged:${event.changeId}:${link.itemId}`)
+        await attempt(
+          `${link.reference ?? 'The draft'} has more work, but not all of it reached GitHub.`,
+          () => moveTo(github, link, 'start'),
+        )
+      }
+      changed()
+    },
+
     /** Moves the item of a workspace whose pull request was opened or merged. */
     async pullRequest(what: 'opened' | 'merged', event: PullRequestEvent): Promise<void> {
       const link = await ctx.storage.kv.get<Link>(`workspace:${event.workspaceId}`)
@@ -226,6 +360,7 @@ export function createWork(ctx: ExtensionContext, connection: Connection, status
       changed()
     },
   }
+  return api
 }
 
 export type Work = ReturnType<typeof createWork>

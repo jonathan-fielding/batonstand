@@ -15,7 +15,7 @@
     "directory": "plugins/github-projects"
   },
   "engines": {
-    "batonstand": "^1.4.0"
+    "batonstand": "^1.6.0"
   },
   "files": [
     "dist/host.js",
@@ -55,11 +55,17 @@
       ],
       "events": [
         "pullRequest.opened",
-        "pullRequest.merged"
+        "pullRequest.merged",
+        "change.pullRequests",
+        "change.workspace.added"
       ],
       "workspaceContext": true,
       "agentTools": true,
-      "claude": true
+      "claude": true,
+      "changes": [
+        "read",
+        "create"
+      ]
     },
     "contributes": {
       "pages": [
