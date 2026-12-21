@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { useArchiveChange } from './ArchiveChangeDialog.tsx'
 import { useArchiveRequests } from './archive-requests.ts'
 import { ChangeChat } from './ChangeChat.tsx'
+import { ChangeActivity, ChangeDiff } from './ChangeDiff.tsx'
 import { ChangeMerge } from './ChangeMerge.tsx'
 import {
   useBranchStatus,
@@ -15,7 +16,7 @@ import {
   useUpdateChange,
 } from './changes.ts'
 import { useSelection } from './selection.ts'
-import { rowStatus } from './sidebar-model.ts'
+import { rowStatus, timeAgo } from './sidebar-model.ts'
 import { PAGE_TITLE } from './ui.tsx'
 import { StatusIcon } from './workspace-bits.tsx'
 
@@ -368,6 +369,13 @@ export function ChangeView({
         <AddWorkspace change={change} repos={repos} />
       </section>
 
+      <ChangeDiff members={members} repoName={repoName} />
+      <ChangeActivity
+        members={members}
+        repoName={repoName}
+        timeAgo={(at) => timeAgo(at, Date.now())}
+      />
+
       <ChangeMerge change={change} members={members} repoName={repoName} />
 
       <Usage id={change.id} />
@@ -376,7 +384,10 @@ export function ChangeView({
 
       <section aria-label="Coordinator" className="flex min-h-96 flex-col gap-1">
         <h2 className="text-sm font-medium">Coordinator</h2>
-        <ChangeChat changeId={change.id} />
+        <ChangeChat
+          changeId={change.id}
+          targets={members.map((w) => ({ id: w.id, name: repoName(w) }))}
+        />
       </section>
     </section>
   )

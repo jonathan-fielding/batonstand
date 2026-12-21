@@ -357,6 +357,11 @@ function ChangeList({
     .filter((g) => g.members.length > 0)
   const known = new Set(changes.map((c) => c.id))
   const loose = workspaces.filter((w) => !known.has(w.changeId))
+  if (groups.length === 0 && loose.length === 0) {
+    return (
+      <p className="px-3 pt-2 text-sm text-fg-muted">No changes yet. Start one with New change.</p>
+    )
+  }
   return (
     <ul className="flex flex-col gap-1">
       {groups.map(({ change, members }) => (
@@ -590,7 +595,7 @@ function ViewMenu({ repos, groupBy = true }: { repos: Repo[]; groupBy?: boolean 
                 {radio('project', 'Repository')}
                 {radio('change', 'Change')}
                 {radio('status', 'Status')}
-                {radio('none', 'None')}
+                {radio('none', 'Ungrouped')}
               </Menu.RadioGroup>
               <Menu.Separator className="my-1 h-px bg-border" />
             </>
