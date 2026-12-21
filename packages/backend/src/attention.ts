@@ -73,10 +73,16 @@ export function createAttention({
       const repo = workspace && db.reads.getRepo(workspace.repoId)
       if (!workspace || !repo) return
       const sound = db.reads.getSetting(SOUND_SETTING)
+      // In a change of several, the notice names the change first.
+      const change = db.reads.getChange(workspace.changeId)
+      const siblings = db.reads
+        .listChangeWorkspaces(workspace.changeId)
+        .filter((w) => w.archivedAt === null).length
+      const named = change?.title && siblings > 1 ? `${change.title} · ${repo.name}` : undefined
       const input: HostCallInput<'attention.notify'> = {
         workspaceId: workspace.id,
         sessionId: event.sessionId,
-        title: `${repo.name} · ${shownName(workspace)}`.slice(0, 200),
+        title: (named ?? `${repo.name} · ${shownName(workspace)}`).slice(0, 200),
         body: describe(event),
         notification: db.reads.getSetting(NOTIFICATIONS_SETTING),
         sound,

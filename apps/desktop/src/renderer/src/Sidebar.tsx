@@ -33,6 +33,7 @@ import { useInstalledPlugins } from './plugins.ts'
 import { removeLabel, useRemoveRequest } from './RemoveRepository.tsx'
 import type { useAddRepository } from './repositories.ts'
 import { useSelection } from './selection.ts'
+import { setupLabel } from './setup-label.ts'
 import { useShortcuts } from './shortcuts.ts'
 import { type GroupBy, type ShowWorkspaces, useSidebarView } from './sidebar-data.ts'
 import { moveNav, orderNav, type RowStatus, rowStatus, timeAgo } from './sidebar-model.ts'
@@ -401,6 +402,7 @@ function ChangeList({
             </span>
             {members.length > 1 &&
               ` · ${members.filter((w) => w.status === 'in-review' || w.status === 'done').length}/${members.length}`}
+            {setupLabel(members) && ` · ${setupLabel(members)}`}
           </GroupHeader>
           {!collapsed[change.id] && (
             <ul aria-label={`Workspaces in ${change.title}`} className="flex flex-col gap-0.5">

@@ -16,6 +16,7 @@ import {
   useUpdateChange,
 } from './changes.ts'
 import { useSelection } from './selection.ts'
+import { setupLabel } from './setup-label.ts'
 import { rowStatus, timeAgo } from './sidebar-model.ts'
 import { PAGE_TITLE } from './ui.tsx'
 import { StatusIcon } from './workspace-bits.tsx'
@@ -273,6 +274,9 @@ export function ChangeView({
             Archive change
           </button>
         </div>
+        {setupLabel(members) && (
+          <p className="px-1 pt-1 text-sm text-fg-muted">{setupLabel(members)}</p>
+        )}
         {message && (
           <p role="status" className="px-1 pt-1 text-sm whitespace-pre-wrap text-fg-muted">
             {message}

@@ -6,6 +6,7 @@ import { inspectRepository } from '../git/repository.ts'
 import { fixtureDir, initRepo, runGit } from '../git/test-repos.ts'
 import { createCommandHandlers } from '../handlers.ts'
 import type { Secrets } from '../secrets.ts'
+import { createSessionLog } from '../sessions/log.ts'
 import { createTerminalService, type TerminalService } from '../terminals/service.ts'
 import { createArchiver, type WorkspaceUsers } from '../workspaces/archive.ts'
 import type { WorkspacePaths } from '../workspaces/create.ts'
@@ -68,6 +69,60 @@ afterAll(async () => {
 })
 
 const ready = (id: string) => expect.poll(() => db.reads.getWorkspace(id)?.state).toBe('ready')
+
+describe('grouping workspaces into a change', { timeout: 30_000 }, () => {
+  it('puts workspaces of their own changes together, and drops the changes left empty', async () => {
+    const one = (await commands['workspaces.create']({ repoId: api })).workspace
+    const two = (await commands['workspaces.create']({ repoId: web })).workspace
+    const before = [one.changeId, two.changeId]
+    const { change } = await commands['changes.group']({
+      workspaceIds: [one.id, two.id],
+      title: 'Both',
+    })
+    expect(change).toMatchObject({ title: 'Both', workspaceIds: [one.id, two.id] })
+    for (const id of before) expect(db.reads.getChange(id)).toBeUndefined()
+    await expect(commands['changes.group']({ workspaceIds: [one.id, two.id] })).rejects.toThrow(
+      'same change',
+    )
+  })
+})
+
+describe('what a change has used', { timeout: 30_000 }, () => {
+  it('adds up its chats by workspace, with the coordinator on its own', async () => {
+    const { change, workspaces } = await commands['changes.create']({
+      title: 'Usage',
+      workspaces: [{ repoId: api }, { repoId: web }],
+    })
+    const log = createSessionLog(db)
+    const result = (cost: number | undefined) => ({
+      type: 'agent' as const,
+      eventId: `r-${Math.random()}`,
+      turnId: 't1',
+      rawPayload: {
+        type: 'result',
+        usage: { input_tokens: 100, output_tokens: 50 },
+        ...(cost !== undefined && { total_cost_usd: cost }),
+      },
+    })
+    const chat = await db.write('createSession', {
+      workspaceId: workspaces[0]?.id as string,
+      agentType: 'claude',
+    })
+    await log.append(chat.id, [result(0.5)])
+    const coordinator = await db.write('createSession', {
+      workspaceId: null,
+      changeId: change.id,
+      agentType: 'claude',
+    } as never)
+    await db.write('updateChange', { id: change.id, coordinatorSessionId: coordinator.id })
+    await log.append(coordinator.id, [result(undefined)])
+    const { parts } = await commands['changes.usage']({ id: change.id })
+    expect(parts).toEqual([
+      { label: 'api', tokens: 150, costUsd: 0.5, withoutCost: 0 },
+      { label: 'Coordinator', tokens: 150, costUsd: null, withoutCost: 1 },
+    ])
+  })
+})
 
 describe('a change in several repositories', { timeout: 30_000 }, () => {
   it('starts a workspace in each, in order, on the change’s branch', async () => {

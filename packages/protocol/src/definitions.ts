@@ -460,6 +460,14 @@ export const commands = {
     }),
     output: z.object({ change: Change }),
   }),
+  /** Puts workspaces, each in a change of its own now, together into one change. */
+  'changes.group': defineCommand({
+    input: z.object({
+      workspaceIds: z.array(z.string()).min(2).max(20),
+      title: z.string().min(1).max(200).optional(),
+    }),
+    output: z.object({ change: Change }),
+  }),
   /** Takes a workspace out of its change, into a change of its own. */
   'changes.removeWorkspace': defineCommand({
     input: z.object({ workspaceId: z.string() }),
@@ -470,7 +478,8 @@ export const commands = {
    * agent working, say) is in `failed`, and the change stays until all of them are archived.
    */
   'changes.archive': defineCommand({
-    input: z.object({ id: z.string() }),
+    /** With `workspaceIds`, only those; the change goes once none is left. */
+    input: z.object({ id: z.string(), workspaceIds: z.array(z.string()).optional() }),
     output: z.object({
       change: Change,
       failed: z.array(z.object({ workspaceId: z.string(), message: z.string() })),

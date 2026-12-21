@@ -94,4 +94,36 @@ describe('attention', () => {
     ])
     attention.stop()
   })
+
+  it('names the change first when a workspace is one of several', async () => {
+    const repo = await db.write('createRepo', { name: 'web', rootPath: dir.path('web') })
+    const change = await db.write('createChange', { title: 'Add team billing' })
+    const make = async (name: string) => {
+      const row = await db.write('createWorkspace', {
+        repoId: repo.id,
+        changeId: change.id,
+        name,
+        branch: name,
+        directoryPath: dir.path(name),
+      })
+      return row
+    }
+    const first = await make('billing-a')
+    await make('billing-b')
+    const session = await db.write('createSession', { workspaceId: first.id, agentType: 'claude' })
+    const sent: unknown[] = []
+    const attention = createAttention({
+      db,
+      sidebarUpdates,
+      host: {
+        call: (async (method: string, input: unknown) => {
+          if (method === 'attention.notify') sent.push(input)
+          return {}
+        }) as never,
+      },
+    })
+    attention.notify({ sessionId: session.id, kind: 'needs_input', request: 'plan' })
+    expect(sent).toMatchObject([{ title: 'Add team billing · web' }])
+    attention.stop()
+  })
 })
