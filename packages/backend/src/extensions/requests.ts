@@ -8,6 +8,8 @@ import {
   grantedNetwork,
   networkAllows,
   requestableOrigin,
+  type StartChangeAnswer,
+  type StartChangeRequest,
   storageKey,
   WORKSPACE_STATUSES,
 } from '@batonstand/protocol'
@@ -72,6 +74,8 @@ export interface RequestContext {
     dialog: ExtensionDialog,
     fromApp?: boolean,
   ) => Promise<Record<string, string> | null>
+  /** Shows the start-a-change dialog for the extension's ticket; null if it was cancelled. */
+  askStart: (extension: Asking, request: StartChangeRequest) => Promise<StartChangeAnswer | null>
 }
 
 const GITHUB_API = 'https://api.github.com'
@@ -162,6 +166,14 @@ const Params = {
     repositoryId: id,
     baseBranch: z.string().min(1).max(255).optional(),
     firstMessage,
+    files: z.array(ContextFile).max(20).default([]),
+  }),
+  'changes.start': z.object({
+    title,
+    goal: z.string().max(20_000).default(''),
+    refs: z.array(ref).max(50).default([]),
+    repositoryIds: z.array(id).max(20).default([]),
+    firstMessage: z.object({ message: text.optional(), model }).default({}),
     files: z.array(ContextFile).max(20).default([]),
   }),
   'changes.setNotes': z.object({ changeId: id, text: z.string().max(1024 * 1024) }),
@@ -376,6 +388,61 @@ export function createRequestHandler(context: RequestContext) {
         if (input.files.length > 0) needs('workspaceContext')
         limit(id, 'CreateWorkspace')
         return app().addWorkspace(name, directory, input)
+      },
+      'changes.start': async (input) => {
+        needs('changes:create')
+        if (input.files.length > 0) needs('workspaceContext')
+        const answer = await context.askStart(extension, {
+          ...(input.title && { title: input.title }),
+          goal: input.goal,
+          refs: input.refs,
+          repositoryIds: input.repositoryIds,
+        })
+        if (!answer) return null
+        limit(id, 'CreateWorkspace')
+        // What the user settled on; the first message is the goal they left.
+        const message = input.firstMessage.message ?? (answer.goal.trim() || input.goal.trim())
+        if (message === '') throw new Error('There is nothing to tell the agents.')
+        const firstMessage = {
+          message,
+          ...(input.firstMessage.model && { model: input.firstMessage.model }),
+        }
+        if (answer.changeId) {
+          const added = []
+          const failed = []
+          for (const { repositoryId, baseBranch } of answer.repositories) {
+            try {
+              added.push(
+                (
+                  await app().addWorkspace(name, directory, {
+                    changeId: answer.changeId,
+                    repositoryId,
+                    ...(baseBranch && { baseBranch }),
+                    firstMessage,
+                    files: input.files,
+                  })
+                ).workspace,
+              )
+            } catch (error) {
+              failed.push({
+                repositoryId,
+                message: error instanceof Error ? error.message : String(error),
+              })
+            }
+          }
+          if (input.refs.length > 0) await app().link(name, answer.changeId, input.refs)
+          const change = (await app().changes(name, true)).find((c) => c.id === answer.changeId)
+          if (!change) throw new Error('That change is gone.')
+          return { change, workspaces: added, failed }
+        }
+        return app().createChange(name, directory, {
+          ...((answer.title ?? input.title) && { title: answer.title ?? input.title }),
+          ...(answer.goal.trim() && { goal: answer.goal.trim() }),
+          repositories: answer.repositories,
+          refs: input.refs,
+          firstMessage,
+          files: input.files,
+        })
       },
       'changes.setNotes': async ({ changeId, text }) => {
         needs('changes:update')

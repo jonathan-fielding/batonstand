@@ -178,6 +178,7 @@ export function runExtensionHost(port: MessagePortLike, loadModule: Load = load)
         create: (change) => request('changes.create', change),
         addWorkspace: (changeId, workspace) =>
           request('changes.addWorkspace', { changeId, ...workspace }),
+        start: async (ticket) => (await request('changes.start', ticket)) ?? undefined,
         setNotes: (changeId, text) => done('changes.setNotes', { changeId, text }),
         link: (changeId, refs) => request('changes.link', { changeId, refs }),
       },

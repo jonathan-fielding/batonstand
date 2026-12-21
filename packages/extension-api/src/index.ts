@@ -267,6 +267,29 @@ export interface Changes {
       files?: { path: string; contents: string }[]
     },
   ): Promise<{ workspace: Workspace; sessionId: string }>
+  /**
+   * Needs `changes:create`. Opens the app's own New change dialog filled from a ticket, so the
+   * user picks the repositories and whether it is a new change or one that exists. Resolves
+   * with what was made, or `undefined` if they cancelled. The first message defaults to the
+   * goal as they left it; `files` (needs `workspaceContext`) reach every workspace.
+   */
+  start(ticket: {
+    title?: string
+    /** What the change is for; the user may edit it. */
+    goal?: string
+    refs?: ChangeRef[]
+    /** Repositories ticked to begin with. */
+    repositoryIds?: string[]
+    firstMessage?: { message?: string; model?: string }
+    files?: { path: string; contents: string }[]
+  }): Promise<
+    | {
+        change: Change
+        workspaces: Workspace[]
+        failed: { repositoryId: string; message: string }[]
+      }
+    | undefined
+  >
   /** Needs `changes:update`. Replaces the change's shared notes. */
   setNotes(changeId: string, text: string): Promise<void>
   /** Needs `changes:update`. Adds the tickets the change is for; one already there is kept. */

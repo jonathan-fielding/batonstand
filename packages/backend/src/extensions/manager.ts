@@ -22,6 +22,8 @@ import {
   messagePermission,
   ProtocolError,
   type SettingValue,
+  type StartChangeAnswer,
+  type StartChangeRequest,
   tablePermission,
   toolPermission,
 } from '@batonstand/protocol'
@@ -236,6 +238,35 @@ export function createExtensionManager(options: ExtensionManagerOptions) {
     })
   }
 
+  /** Start-a-change dialogs waiting for the user, by id. */
+  const starts = new Map<
+    string,
+    {
+      extension: Asking
+      request: StartChangeRequest
+      answer: (answer: StartChangeAnswer | null) => void
+    }
+  >()
+
+  function askStart(extension: Asking, request: StartChangeRequest) {
+    if ([...starts.values()].some((open) => open.extension === extension)) {
+      throw new Error('It already has a change being started.')
+    }
+    const id = randomUUID()
+    return new Promise<StartChangeAnswer | null>((resolve) => {
+      starts.set(id, {
+        extension,
+        request,
+        answer: (answer) => {
+          starts.delete(id)
+          emit({ type: 'startChangeClosed', id })
+          resolve(answer)
+        },
+      })
+      emit({ type: 'startChange', id, name: extension.name, request })
+    })
+  }
+
   const handle = createRequestHandler({
     store,
     secrets,
@@ -246,6 +277,7 @@ export function createExtensionManager(options: ExtensionManagerOptions) {
     app: () => options.app?.(),
     emit,
     ask,
+    askStart,
   })
 
   const stale = (extension: Extension) => closed || extensions.get(extension.name) !== extension
@@ -275,6 +307,9 @@ export function createExtensionManager(options: ExtensionManagerOptions) {
       over = true
       clearInterval(heartbeat)
       for (const open of dialogs.values()) {
+        if (open.extension === extension) open.answer(null)
+      }
+      for (const open of starts.values()) {
         if (open.extension === extension) open.answer(null)
       }
       const error = new ProtocolError('extension_failed', reason)
@@ -731,14 +766,26 @@ export function createExtensionManager(options: ExtensionManagerOptions) {
       }
     },
     /** The questions still waiting, for a window that has just arrived. */
-    openDialogs: (): ExtensionEvent[] =>
-      [...dialogs].map(([id, { extension, dialog, fromApp }]) => ({
-        type: 'dialog',
+    openDialogs: (): ExtensionEvent[] => [
+      ...[...dialogs].map(([id, { extension, dialog, fromApp }]) => ({
+        type: 'dialog' as const,
         id,
         name: extension.name,
         dialog,
         ...(fromApp && { fromApp }),
       })),
+      ...[...starts].map(([id, { extension, request }]) => ({
+        type: 'startChange' as const,
+        id,
+        name: extension.name,
+        request,
+      })),
+    ],
+    answerStart(id: string, answer: StartChangeAnswer | null): void {
+      const open = starts.get(id)
+      if (!open) throw new ProtocolError('not_found', 'That question no longer stands.')
+      open.answer(answer)
+    },
     /** What an open dialog's searchable field offers for what's typed. */
     async searchDialog(id: string, field: string, query: string) {
       const open = dialogs.get(id)
