@@ -136,7 +136,29 @@ export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: A
   const update = async (values: Parameters<typeof db.write<'updateWorkspace'>>[1]) => {
     const row = await db.write('updateWorkspace', values)
     if (!row) throw new ProtocolError('not_found', 'That workspace no longer exists.')
+    await followInChange(row, values)
     return row
+  }
+
+  /**
+   * A change goes with its last live workspace, and comes back with the first one restored; one
+   * workspace archived out of several leaves the change going.
+   */
+  async function followInChange(
+    row: { changeId: string },
+    values: { state?: string; archivedAt?: number | null },
+  ) {
+    const change = db.reads.getChange(row.changeId)
+    if (!change) return
+    if (values.state === 'archived' && change.archivedAt === null) {
+      const live = db.reads.listChangeWorkspaces(change.id).some((w) => w.state !== 'archived')
+      if (!live) await db.write('updateChange', { id: change.id, archivedAt: Date.now() })
+    } else if (
+      (values.archivedAt === null || (values.state && values.state !== 'archived')) &&
+      change.archivedAt !== null
+    ) {
+      await db.write('updateChange', { id: change.id, archivedAt: null })
+    }
   }
 
   async function exclusive<T>(id: string, work: () => Promise<T>): Promise<T> {
