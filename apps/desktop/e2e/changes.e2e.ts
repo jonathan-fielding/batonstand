@@ -60,7 +60,10 @@ describe('changes', () => {
     const list = page.getByRole('region', { name: 'Repositories' })
     await list.waitFor()
     await expect.poll(() => list.locator('li[data-repo-row]').count()).toBe(2)
-    await page.getByRole('button', { name: 'Dashboard', exact: true }).click()
+    await page
+      .getByTestId('sidebar')
+      .getByRole('button', { name: 'Dashboard', exact: true })
+      .click()
     const note = page.getByLabel('About changes')
     await note.waitFor()
     await note.getByRole('button', { name: 'How it works' }).click()
@@ -73,7 +76,9 @@ describe('changes', () => {
   })
 
   it('starts a change in two repositories and groups them in the sidebar', async () => {
-    await page.getByRole('button', { name: 'New change' }).click()
+    // The New button's arrow offers a change.
+    await page.getByRole('button', { name: 'More ways to start' }).click()
+    await page.getByRole('menuitem', { name: 'Change…' }).click()
     const dialog = page.getByRole('dialog', { name: 'New change' })
     await dialog.getByRole('textbox').fill('Add team billing')
     await dialog.getByRole('checkbox', { name: 'shop' }).check()
@@ -81,49 +86,63 @@ describe('changes', () => {
     await dialog.getByRole('button', { name: 'Create 2 workspaces' }).click()
     await dialog.waitFor({ state: 'detached' })
 
-    // Two workspaces open on the change's own page, with its coordinator.
+    // Two workspaces open on the change's own page, on its Overview.
     const changePage = page.locator('[data-change-page]')
     await changePage.waitFor()
     await expect.poll(() => changePage.locator('li[data-workspace]').count()).toBe(2)
     await changePage.getByRole('textbox', { name: 'Change notes' }).fill('Use the new invoice API')
-    await changePage.getByRole('tab', { name: 'Coordinator', exact: true }).waitFor()
-    await changePage.getByRole('button', { name: 'New chat in this change' }).click()
-    await changePage.getByRole('tab', { name: 'Chat 1' }).waitFor()
-    await changePage.getByRole('button', { name: 'Close chat' }).click()
-    await changePage.getByRole('tab', { name: 'Chat 1' }).waitFor({ state: 'detached' })
-    await changePage.getByTestId('change-chat').waitFor()
     await changePage.getByRole('tablist', { name: 'Repositories in the diff' }).waitFor()
-    await changePage.getByLabel('Send to').waitFor()
+    await changePage.getByRole('region', { name: 'Order' }).waitFor()
     await changePage
       .getByRole('region', { name: 'Usage' })
       .or(changePage.getByLabel('Notes'))
       .first()
       .waitFor()
-    // Another workspace joins the change from its page.
-    await changePage.getByLabel('Repository to add').selectOption({ label: 'shop' })
-    await changePage.getByRole('button', { name: 'Add', exact: true }).click()
+
+    // The coordinator and the other chats are tabs beside the Overview.
+    await changePage.getByRole('tab', { name: 'Coordinator', exact: true }).click()
+    await changePage.getByTestId('change-chat').waitFor()
+    await changePage.getByLabel('Send to').waitFor()
+    await changePage.getByRole('button', { name: 'New chat in this change' }).click()
+    await changePage.getByRole('tab', { name: 'Chat 1' }).waitFor()
+    await changePage.getByRole('button', { name: 'Close chat' }).click()
+    await changePage.getByRole('tab', { name: 'Chat 1' }).waitFor({ state: 'detached' })
+    await changePage.getByRole('tab', { name: 'Overview', exact: true }).click()
+
+    // Another workspace joins the change from its dialog.
+    await changePage.getByRole('button', { name: 'Add workspace' }).click()
+    const add = page.getByRole('dialog', { name: /^Add a workspace to/ })
+    await add.getByLabel('Repository to add').selectOption({ label: 'shop (already has one)' })
+    await add.getByRole('button', { name: 'Add workspace' }).click()
+    await add.waitFor({ state: 'detached' })
     await expect
       .poll(async () => {
         const listed = await page.evaluate(() => window.api.invoke('changes.list', {}))
         return listed.ok ? listed.value.changes[0]?.workspaceIds.length : 0
       })
       .toBe(3)
+    // Grouped by change, the sidebar has them under the change, with how many are ready.
     await page.getByRole('button', { name: 'View options' }).click()
     await page.getByRole('menuitemradio', { name: 'Change' }).click()
+    await page.keyboard.press('Escape')
     const change = page.locator('[data-change]')
     await change.waitFor()
     expect(await change.count()).toBe(1)
-    await expect.poll(() => change.locator('[data-workspace]').count()).toBe(3)
+    await expect.poll(() => change.locator('li[data-workspace]').count()).toBe(3)
   }, 60_000)
 
   it('shows the change as one card on the Dashboard, which moves as a whole', async () => {
-    await page.getByRole('button', { name: 'Dashboard', exact: true }).click()
+    await page
+      .getByTestId('sidebar')
+      .getByRole('button', { name: 'Dashboard', exact: true })
+      .click()
     const dashboard = page.getByRole('region', { name: 'Dashboard' })
     await dashboard.waitFor()
     const cards = dashboard.locator('li[data-card]')
     await expect.poll(() => cards.count()).toBe(1)
     const card = cards.first()
     expect(await card.getAttribute('data-id')).toMatch(/^change:/)
+    expect(await card.getByRole('progressbar', { name: 'Workspaces ready' }).count()).toBe(1)
     // Dropped as a hand would (the events are sent: the real drag misses a card whose agents are
     // still updating it).
     await page.evaluate(() => {
@@ -149,11 +168,11 @@ describe('changes', () => {
   it('archives the whole change after asking', async () => {
     await page.locator('[data-change] button[aria-label^="Open "]').first().click({ force: true })
     await page.locator('[data-change-page]').waitFor()
-    await page.getByRole('button', { name: 'Archive change' }).click()
+    await page.getByRole('button', { name: 'Archive', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Archive this change?' })
     await dialog.getByRole('button', { name: 'Cancel' }).click()
     await dialog.waitFor({ state: 'detached' })
-    await page.getByRole('button', { name: 'Archive change' }).click()
+    await page.getByRole('button', { name: 'Archive', exact: true }).click()
     await dialog.getByRole('button', { name: 'Archive', exact: true }).click()
     await expect
       .poll(

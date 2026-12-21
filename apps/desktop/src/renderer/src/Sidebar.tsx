@@ -8,7 +8,6 @@ import {
   ChevronRight,
   FolderGit2,
   FolderPlus,
-  GitBranchPlus,
   ListFilter,
   Plus,
   Puzzle,
@@ -19,16 +18,19 @@ import {
   TriangleAlert,
 } from 'lucide-react'
 import { type DragEvent, type KeyboardEvent, type ReactNode, useRef, useState } from 'react'
+import { useAddWorkspace } from './AddWorkspaceDialog.tsx'
 import { useArchiveChange } from './ArchiveChangeDialog.tsx'
 import { useArchiveRequests } from './archive-requests.ts'
 import { useArtifactsEnabled } from './artifacts.ts'
+import { CHANGE_DEFINITION, GroupSuggestion } from './ChangeIntro.tsx'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
+import { readyCount } from './change-state.ts'
 import { useChanges } from './changes.ts'
 import { dispatchCommand } from './commands.ts'
 import { useComposerState } from './composer-state.ts'
 import { extensionPageId, showExtensionPage, useExtensions } from './extensions.ts'
 import { gitHubName } from './GitActions.tsx'
-import { useNewChangeDialog } from './NewChangeDialog.tsx'
+import { NewButton } from './NewButton.tsx'
 import { useInstalledPlugins } from './plugins.ts'
 import { removeLabel, useRemoveRequest } from './RemoveRepository.tsx'
 import type { useAddRepository } from './repositories.ts'
@@ -179,11 +181,14 @@ function openMenuByKey(event: KeyboardEvent<HTMLElement>) {
 function WorkspaceRow({
   workspace,
   repo,
+  partOf,
   now,
 }: {
   workspace: Workspace
   /** Shown when the grouping doesn't already name the repository. */
   repo?: Repo
+  /** The change it shares with other workspaces, where the grouping doesn't name it. */
+  partOf?: string
   now: number
 }) {
   const shortcut = useShortcuts()
@@ -256,6 +261,16 @@ function WorkspaceRow({
             >
               {workspace.name}
             </span>
+            {partOf && (
+              <span
+                role="img"
+                aria-label={`Part of the change ${partOf}`}
+                title={`Part of “${partOf}”. ${CHANGE_DEFINITION}`}
+                className="shrink-0 text-xs text-accent"
+              >
+                ◆
+              </span>
+            )}
             {workspace.state === 'ready' && workspace.warnings.length > 0 && (
               <span className="shrink-0 text-warning group-hover/row:invisible">
                 <TriangleAlert className="size-3.5" role="img" aria-label="Warnings" />
@@ -336,7 +351,7 @@ function RowList({ label, children }: { label: string; children: ReactNode }) {
   return <ul aria-label={label}>{children}</ul>
 }
 
-/** The workspaces under the change each is part of, a header on every change. */
+/** The workspaces under the change each is part of; one on its own is just a workspace. */
 function ChangeList({
   workspaces,
   changes,
@@ -350,73 +365,98 @@ function ChangeList({
   toggle: (key: string) => void
   row: (workspace: Workspace) => ReactNode
 }) {
+  const selectedId = useSelection((state) => state.selection?.id)
   const groups = changes
     .map((change) => ({
       change,
       members: workspaces.filter((w) => w.changeId === change.id),
     }))
-    .filter((g) => g.members.length > 0)
-  const known = new Set(changes.map((c) => c.id))
-  const loose = workspaces.filter((w) => !known.has(w.changeId))
+    .filter((g) => g.members.length > 1)
+  const grouped = new Set(groups.map((g) => g.change.id))
+  const loose = workspaces.filter((w) => !grouped.has(w.changeId))
   if (groups.length === 0 && loose.length === 0) {
-    return (
-      <p className="px-3 pt-2 text-sm text-fg-muted">No changes yet. Start one with New change.</p>
-    )
+    return <p className="px-3 pt-2 text-sm text-fg-muted">No workspaces yet. Start one with New.</p>
   }
   return (
-    <ul className="flex flex-col gap-1">
-      {groups.map(({ change, members }) => (
-        <li
-          key={change.id}
-          data-change={change.id}
-          data-collapsed={collapsed[change.id] ? '' : undefined}
-        >
-          <GroupHeader
-            open={!collapsed[change.id]}
-            onToggle={() => toggle(change.id)}
-            actions={
-              <>
-                {members.length > 1 && (
+    <div className="flex flex-col gap-3 pt-3">
+      {groups.length > 0 && (
+        <ul aria-label="Changes" className="flex flex-col gap-1">
+          {groups.map(({ change, members }) => {
+            const open = !collapsed[change.id]
+            const here = selectedId === change.id
+            return (
+              <li key={change.id} data-change={change.id} data-collapsed={open ? undefined : ''}>
+                <div
+                  className={`group relative flex items-center rounded-lg ${here ? 'bg-accent/15' : 'hover:bg-fg/5'}`}
+                >
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    aria-label={`${open ? 'Hide' : 'Show'} the workspaces of ${change.title}`}
+                    onClick={() => toggle(change.id)}
+                    className="rounded p-1.5 text-fg-muted hover:text-fg"
+                  >
+                    {open ? (
+                      <ChevronDown className="size-3" aria-hidden />
+                    ) : (
+                      <ChevronRight className="size-3" aria-hidden />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Open ${change.title}`}
+                    aria-current={here || undefined}
+                    onClick={() =>
+                      useSelection.getState().select({ kind: 'change', id: change.id })
+                    }
+                    className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pr-3 text-left text-sm"
+                  >
+                    <span className="shrink-0 text-accent" title={CHANGE_DEFINITION}>
+                      ◆
+                    </span>
+                    <span
+                      className={`min-w-0 flex-1 truncate ${members.some((w) => w.unread) ? 'font-semibold' : 'font-medium'}`}
+                    >
+                      {change.title}
+                    </span>
+                    <span className="shrink-0 text-xs text-fg-muted group-hover:invisible">
+                      {setupLabel(members) ?? `${readyCount(members)}/${members.length}`}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Add a workspace to ${change.title}`}
+                    title="Add a workspace"
+                    onClick={() => useAddWorkspace.getState().ask(change.id)}
+                    className="absolute top-1/2 right-8 -translate-y-1/2 rounded p-0.5 text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-fg/10 hover:text-fg focus-visible:opacity-100"
+                  >
+                    <Plus className="size-3.5" aria-hidden />
+                  </button>
                   <button
                     type="button"
                     aria-label={`Archive ${change.title}`}
                     title="Archive change"
                     onClick={() => useArchiveChange.getState().ask(change.id)}
-                    className="rounded p-0.5 text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-fg/10 hover:text-fg focus-visible:opacity-100"
+                    className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-fg/10 hover:text-fg focus-visible:opacity-100"
                   >
                     <Archive className="size-3.5" aria-hidden />
                   </button>
+                </div>
+                {open && (
+                  <ul
+                    aria-label={`Workspaces in ${change.title}`}
+                    className="ml-4 border-l border-border pl-1"
+                  >
+                    {members.map(row)}
+                  </ul>
                 )}
-                <button
-                  type="button"
-                  aria-label={`Open ${change.title}`}
-                  title="Open the change"
-                  onClick={() => useSelection.getState().select({ kind: 'change', id: change.id })}
-                  className="rounded p-0.5 text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-fg/10 hover:text-fg focus-visible:opacity-100"
-                >
-                  <ChevronRight className="size-3.5" aria-hidden />
-                </button>
-              </>
-            }
-          >
-            <span
-              className={`truncate ${members.some((w) => w.unread) ? 'font-semibold text-fg' : ''}`}
-            >
-              {change.title}
-            </span>
-            {members.length > 1 &&
-              ` · ${members.filter((w) => w.status === 'in-review' || w.status === 'done').length}/${members.length}`}
-            {setupLabel(members) && ` · ${setupLabel(members)}`}
-          </GroupHeader>
-          {!collapsed[change.id] && (
-            <ul aria-label={`Workspaces in ${change.title}`} className="flex flex-col gap-0.5">
-              {members.map(row)}
-            </ul>
-          )}
-        </li>
-      ))}
+              </li>
+            )
+          })}
+        </ul>
+      )}
       {loose.length > 0 && <ul aria-label="Workspaces">{loose.map(row)}</ul>}
-    </ul>
+    </div>
   )
 }
 
@@ -727,14 +767,19 @@ export function Sidebar({
       view.sortBy === 'created' ? b.createdAt - a.createdAt : activityTime(b) - activityTime(a),
     )
   const repoOf = (w: Workspace) => repos.find((r) => r.id === w.repoId)
-  const row = (workspace: Workspace, showRepo: boolean) => (
-    <WorkspaceRow
-      key={workspace.id}
-      workspace={workspace}
-      repo={showRepo ? repoOf(workspace) : undefined}
-      now={now}
-    />
-  )
+  const row = (workspace: Workspace, showRepo: boolean) => {
+    const change = changes.find((c) => c.id === workspace.changeId)
+    const shared = change && active.filter((w) => w.changeId === change.id).length > 1
+    return (
+      <WorkspaceRow
+        key={workspace.id}
+        workspace={workspace}
+        repo={showRepo ? repoOf(workspace) : undefined}
+        partOf={shared && view.groupBy !== 'change' ? change?.title : undefined}
+        now={now}
+      />
+    )
+  }
 
   let list: ReactNode
   if (view.groupBy === 'project') {
@@ -786,6 +831,11 @@ export function Sidebar({
   return (
     <>
       <div className="flex flex-col gap-0.5 px-2">
+        <NewButton
+          repos={repos}
+          createWorkspace={createWorkspace}
+          shortcut={shortcut('new-workspace')}
+        />
         <button
           type="button"
           onClick={() => dispatchCommand('command-palette')}
@@ -793,15 +843,6 @@ export function Sidebar({
         >
           <Search className={NAV_ICON} aria-hidden />
           <NavLabel shortcut={shortcut('command-palette')}>Search</NavLabel>
-        </button>
-        <button
-          type="button"
-          data-tour="new-change"
-          onClick={() => useNewChangeDialog.getState().show()}
-          className={`${NAV_ITEM} hover:bg-fg/5`}
-        >
-          <GitBranchPlus className={NAV_ICON} aria-hidden />
-          <NavLabel shortcut="">New change</NavLabel>
         </button>
         <NavEntries entries={navEntries} />
       </div>
@@ -816,6 +857,7 @@ export function Sidebar({
             <ViewMenu repos={repos} />
           </div>
         )}
+        {repos.length > 0 && <GroupSuggestion workspaces={active} />}
         {list}
       </nav>
       <footer className="flex flex-col gap-0.5 border-t border-border p-2">
