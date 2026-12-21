@@ -732,6 +732,8 @@ export const StartChangeRequest = z.object({
     .default([]),
   /** Repositories ticked to begin with. */
   repositoryIds: z.array(z.string().max(100)).max(20).default([]),
+  /** The change the dialog offers to add to, to begin with. */
+  changeId: z.string().max(100).optional(),
 })
 export type StartChangeRequest = z.infer<typeof StartChangeRequest>
 

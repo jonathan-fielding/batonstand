@@ -27,6 +27,11 @@ export const activate: Extension['activate'] = (ctx: ExtensionContext) => {
   registerTools(ctx.agentTools, connection)
   ctx.events.on('pullRequest.opened', (event) => work.pullRequest('opened', event))
   ctx.events.on('pullRequest.merged', (event) => work.pullRequest('merged', event))
+  // Where the app has changes, a ticket moves with its change, not one workspace.
+  if (ctx.changes) {
+    ctx.events.on('change.pullRequests', (event) => work.changePullRequests(event))
+    ctx.events.on('change.workspace.added', (event) => work.workspaceAdded(event))
+  }
 
   ctx.commands.register('jira.connect', () => connection.connect())
   ctx.commands.register('jira.chooseBoard', () => connection.chooseBoard())

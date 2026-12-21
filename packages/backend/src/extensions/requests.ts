@@ -173,6 +173,7 @@ const Params = {
     goal: z.string().max(20_000).default(''),
     refs: z.array(ref).max(50).default([]),
     repositoryIds: z.array(id).max(20).default([]),
+    changeId: id.optional(),
     firstMessage: z.object({ message: text.optional(), model }).default({}),
     files: z.array(ContextFile).max(20).default([]),
   }),
@@ -397,6 +398,7 @@ export function createRequestHandler(context: RequestContext) {
           goal: input.goal,
           refs: input.refs,
           repositoryIds: input.repositoryIds,
+          ...(input.changeId && { changeId: input.changeId }),
         })
         if (!answer) return null
         limit(id, 'CreateWorkspace')
