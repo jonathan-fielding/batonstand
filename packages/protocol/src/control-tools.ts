@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { AGENT_TYPES } from './models.ts'
 import { MAX_PROJECT_REPOS, MIN_PROJECT_REPOS, ProjectName } from './projects.ts'
 import { WORKSPACE_STATUSES } from './workspace-status.ts'
 
@@ -185,7 +186,8 @@ export const controlToolInputs = {
     sectionId: id.optional(),
     firstSession: z.object({
       sessionId: uuid,
-      agent: z.literal('claude').optional(),
+      /** The agent to run; the user's default for new chats when left out. */
+      agent: z.enum(AGENT_TYPES).optional(),
       ...firstMessage,
     }),
   },
@@ -209,7 +211,8 @@ export const controlToolInputs = {
   CreateSession: {
     sessionId: uuid,
     workspaceId: id.optional(),
-    agent: z.literal('claude').optional(),
+    /** The agent to run; the user's default for new chats when left out. */
+    agent: z.enum(AGENT_TYPES).optional(),
     ...firstMessage,
   },
   SendSessionMessage: {

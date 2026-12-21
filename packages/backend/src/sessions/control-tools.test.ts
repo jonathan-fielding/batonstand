@@ -298,6 +298,18 @@ describe('the control tools', { timeout: 30_000 }, () => {
     expect(listed.items.map((s: { id: string }) => s.id)).toContain(sessionId)
   })
 
+  it('CreateSession: on the agent asked for, else the user’s default', async () => {
+    const copilot = randomUUID()
+    const made = await call('CreateSession', {
+      sessionId: copilot,
+      messageId: randomUUID(),
+      message: 'Hello',
+      agent: 'copilot',
+    })
+    expect(made.session.agent).toBe('copilot')
+    expect(db.reads.getSession(copilot)?.agentType).toBe('copilot')
+  })
+
   it('ArchiveSessions: closes other chats, which are listed only when asked for', async () => {
     const sessionId = randomUUID()
     await call('CreateSession', { sessionId, messageId: randomUUID(), message: 'Hello' })

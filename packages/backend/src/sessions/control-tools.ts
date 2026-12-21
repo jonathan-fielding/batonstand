@@ -440,6 +440,7 @@ export function createControlTools({
       const session = await sessions.create(workspace.id, {
         id: firstSession.sessionId,
         title: firstSession.title,
+        ...(firstSession.agent && { agent: firstSession.agent }),
       })
       // Sent once the workspace is set up, like the New workspace dialog's first message.
       const opening = sessions.openingChoice(session.id)
@@ -518,7 +519,11 @@ export function createControlTools({
       const workspaceId = input.workspaceId ?? caller.workspaceId
       if (!db.reads.getSession(sessionId)) {
         await getWorkspace(workspaceId)
-        await sessions.create(workspaceId, { id: sessionId, title: input.title })
+        await sessions.create(workspaceId, {
+          id: sessionId,
+          title: input.title,
+          ...(input.agent && { agent: input.agent }),
+        })
       }
       let messageError: string | null = null
       try {
