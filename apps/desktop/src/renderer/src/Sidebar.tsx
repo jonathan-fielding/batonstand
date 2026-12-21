@@ -371,7 +371,7 @@ function ChangeList({
       change,
       members: workspaces.filter((w) => w.changeId === change.id),
     }))
-    .filter((g) => g.members.length > 1)
+    .filter((g) => g.members.length > 0)
   const grouped = new Set(groups.map((g) => g.change.id))
   const loose = workspaces.filter((w) => !grouped.has(w.changeId))
   if (groups.length === 0 && loose.length === 0) {
@@ -382,6 +382,8 @@ function ChangeList({
       {groups.length > 0 && (
         <ul aria-label="Changes" className="flex flex-col gap-1">
           {groups.map(({ change, members }) => {
+            // A workspace on its own stands for itself: its header opens it.
+            const alone = members.length === 1
             const open = !collapsed[change.id]
             const here = selectedId === change.id
             return (
@@ -419,28 +421,34 @@ function ChangeList({
                     >
                       {change.title}
                     </span>
-                    <span className="shrink-0 text-xs text-fg-muted group-hover:invisible">
-                      {setupLabel(members) ?? `${readyCount(members)}/${members.length}`}
-                    </span>
+                    {!alone && (
+                      <span className="shrink-0 text-xs text-fg-muted group-hover:invisible">
+                        {setupLabel(members) ?? `${readyCount(members)}/${members.length}`}
+                      </span>
+                    )}
                   </button>
-                  <button
-                    type="button"
-                    aria-label={`Add a workspace to ${change.title}`}
-                    title="Add a workspace"
-                    onClick={() => useAddWorkspace.getState().ask(change.id)}
-                    className="absolute top-1/2 right-8 -translate-y-1/2 rounded p-0.5 text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-fg/10 hover:text-fg focus-visible:opacity-100"
-                  >
-                    <Plus className="size-3.5" aria-hidden />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Archive ${change.title}`}
-                    title="Archive change"
-                    onClick={() => useArchiveChange.getState().ask(change.id)}
-                    className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-fg/10 hover:text-fg focus-visible:opacity-100"
-                  >
-                    <Archive className="size-3.5" aria-hidden />
-                  </button>
+                  {!alone && (
+                    <>
+                      <button
+                        type="button"
+                        aria-label={`Add a workspace to ${change.title}`}
+                        title="Add a workspace"
+                        onClick={() => useAddWorkspace.getState().ask(change.id)}
+                        className="absolute top-1/2 right-8 -translate-y-1/2 rounded p-0.5 text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-fg/10 hover:text-fg focus-visible:opacity-100"
+                      >
+                        <Plus className="size-3.5" aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Archive ${change.title}`}
+                        title="Archive change"
+                        onClick={() => useArchiveChange.getState().ask(change.id)}
+                        className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-fg/10 hover:text-fg focus-visible:opacity-100"
+                      >
+                        <Archive className="size-3.5" aria-hidden />
+                      </button>
+                    </>
+                  )}
                 </div>
                 {open && (
                   <ul

@@ -149,13 +149,11 @@ describe('the sidebar, end to end in the packaged app', () => {
     expect(await idle.locator('li[data-workspace]').count()).toBe(2)
   })
 
-  it('groups by change from the view menu: a workspace on its own is just a workspace', async () => {
+  it('groups by change from the view menu: each workspace on its own has a header', async () => {
     await page.getByTestId('sidebar').getByRole('button', { name: 'View options' }).click()
     await page.getByRole('menuitemradio', { name: 'Change' }).click()
     await page.keyboard.press('Escape')
-    await expect
-      .poll(() => page.locator('nav[aria-label="Repositories"] li[data-workspace]').count())
-      .toBe(5)
-    expect(await page.locator('[data-change]').count()).toBe(0)
+    await expect.poll(() => page.locator('[data-change]').count()).toBe(5)
+    expect(await page.locator('[data-change] li[data-workspace]').count()).toBe(5)
   })
 })
