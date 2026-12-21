@@ -403,6 +403,7 @@ export function App() {
         key={selectedChange.id}
         change={selectedChange}
         workspaces={workspaces.data ?? []}
+        archived={archived.data ?? []}
         repos={repos.data ?? []}
       />
     ) : selectedRepo ? (

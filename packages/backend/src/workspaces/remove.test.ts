@@ -117,6 +117,31 @@ describe('removing a repository', () => {
     expect(existsSync(join(workspace.directoryPath, 'file.txt'))).toBe(true)
   })
 
+  it('keeps a change of several going without the repository, and drops one left empty', async () => {
+    const a = await repository()
+    const b = await repository()
+    const change = await db.write('createChange', { title: 'Both' })
+    const inChange = async (repoId: string) =>
+      (await createWorkspace(db, paths, { repoId, changeId: change.id }, { shellEnv })).initialized
+    await inChange(a.repo.id)
+    const joined = await inChange(b.repo.id)
+    const told: string[] = []
+    const withNote = () =>
+      createRepoRemover({
+        db,
+        archiver: createArchiver({ db, paths, users, shellEnv }),
+        changeLost: (id, name) => told.push(`${id}:${name}`),
+      })
+    await withNote().remove(a.repo.id)
+    expect(db.reads.getChange(change.id)).toBeDefined()
+    expect(db.reads.listChangeWorkspaces(change.id).map((w) => w.id)).toEqual([joined.id])
+    expect(told).toHaveLength(1)
+    expect(told[0]).toContain(':')
+
+    await withNote().remove(b.repo.id)
+    expect(db.reads.getChange(change.id)).toBeUndefined()
+  })
+
   it('says when it’s already gone', async () => {
     await expect(remover().remove('nothing')).rejects.toThrow('no longer exists')
   })

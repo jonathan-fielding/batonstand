@@ -402,7 +402,23 @@ export function createCommandHandlers({
   const diffs = createDiffService(db)
   const reviews = createReviewService(db)
   const attachments = createAttachmentService(db, paths?.draftsDir)
-  const remover = createRepoRemover({ db, archiver, spotlight, artifacts })
+  const remover = createRepoRemover({
+    db,
+    archiver,
+    spotlight,
+    artifacts,
+    changeLost: (changeId, repoName) => {
+      const coordinator = db.reads.getChange(changeId)?.coordinatorSessionId
+      if (!coordinator || !sessions) return
+      void sessions
+        .send(coordinator, {
+          ...sessions.openingChoice(coordinator),
+          message: `${repoName} was removed from Batonstand with its repository, so its workspace is gone from this change. The others carry on.`,
+          mode: 'queue',
+        })
+        .catch(() => {})
+    },
+  })
   /** A text setting, unless it's unset or blank. */
   const textSetting = (key: SettingKeyOf<string>) => db.reads.getSetting(key).trim() || undefined
   /** The checkouts of a workspace that has files to work with. */

@@ -136,6 +136,29 @@ const conflictOf = async (id: string) => {
   return 'conflict' in result ? result.conflict.reason : undefined
 }
 
+describe('archiving part of a change', () => {
+  it('keeps the change going until its last workspace is archived, and brings it back with one', async () => {
+    const change = await db.write('createChange', { title: 'Pair' })
+    const member = async () => {
+      const { repo } = await setup()
+      return (
+        await createWorkspace(db, paths, { repoId: repo.id, changeId: change.id }, { shellEnv })
+      ).initialized
+    }
+    const one = { workspace: await member() }
+    const two = { workspace: await member() }
+    const live = () => db.reads.getChange(change.id)?.archivedAt ?? null
+    expect(live()).toBeNull()
+    await (await archiver().archive(one.workspace.id)).finished
+    expect(live()).toBeNull()
+    await (await archiver().archive(two.workspace.id)).finished
+    expect(live()).not.toBeNull()
+    const back = await archiver().restore(one.workspace.id)
+    if ('initialized' in back) await back.initialized
+    expect(live()).toBeNull()
+  })
+})
+
 describe('archiving and restoring a workspace', () => {
   it('gives back the same files, commits and staged changes, and `.context`', async () => {
     const { root, workspace, folder } = await setup()

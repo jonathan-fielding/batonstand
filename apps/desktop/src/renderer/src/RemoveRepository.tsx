@@ -2,6 +2,7 @@ import { type ProtocolError, type Repo, unwrap, type Workspace } from '@batonsta
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { create } from 'zustand'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
+import { useChanges } from './changes.ts'
 import { useSelection } from './selection.ts'
 import { useSidebarView } from './sidebar-data.ts'
 
@@ -25,6 +26,12 @@ function Confirm({ repo, workspaces }: { repo: Repo; workspaces: Workspace[] }) 
   const close = () => useRemoveRequest.getState().done()
   const own = workspaces.filter((w) => w.repoId === repo.id)
   const open = own.filter((w) => w.state !== 'archived').length
+  const changes = useChanges().data ?? []
+  // Changes of several workspaces that lose one, which carry on without it.
+  const shared = changes.filter(
+    (c) => c.workspaceIds.length > 1 && own.some((w) => w.changeId === c.id),
+  )
+  const pulls = own.reduce((n, w) => n + w.pullRequestNumbers.length, 0)
   const working = own.some((w) => w.activity === 'working' || w.activity === 'waiting')
   const remove = useMutation<void, ProtocolError>({
     mutationFn: async () => {
@@ -64,6 +71,18 @@ function Confirm({ repo, workspaces }: { repo: Repo; workspaces: Workspace[] }) 
         Batonstand. Its settings{own.length > 0 && ', chats, review comments and artifacts'} are
         deleted for good.
       </p>
+      {shared.length > 0 && (
+        <p>
+          It is part of {shared.map((c) => `“${c.title}”`).join(', ')}. Their other workspaces carry
+          on, and the coordinator is told.
+        </p>
+      )}
+      {pulls > 0 && (
+        <p>
+          Its {pulls === 1 ? 'pull request stays' : `${pulls} pull requests stay`} open on GitHub;
+          they are not closed.
+        </p>
+      )}
       {working && <p>Agents are still running. Removing will stop them.</p>}
       {open > 0 && (
         <p>

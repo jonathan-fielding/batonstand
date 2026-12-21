@@ -3,6 +3,7 @@ import { type ProtocolError, unwrap } from '@batonstand/protocol'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useArchiveChange } from './ArchiveChangeDialog.tsx'
+import { useArchiveRequests } from './archive-requests.ts'
 import { ChangeChat } from './ChangeChat.tsx'
 import { ChangeMerge } from './ChangeMerge.tsx'
 import { useBranchStatus, useChangeCommand, useChangeNotes, useUpdateChange } from './changes.ts'
@@ -111,16 +112,20 @@ function AddWorkspace({ change, repos }: { change: Change; repos: Repo[] }) {
 export function ChangeView({
   change,
   workspaces,
+  archived,
   repos,
 }: {
   change: Change
   workspaces: Workspace[]
+  archived: Workspace[]
   repos: Repo[]
 }) {
   const select = useSelection((state) => state.select)
   const members = change.workspaceIds
     .map((id) => workspaces.find((w) => w.id === id))
     .filter((w): w is Workspace => w !== undefined)
+  const gone = archived.filter((w) => w.changeId === change.id)
+  const requests = useArchiveRequests.getState()
   const repoName = (w: Workspace) => repos.find((r) => r.id === w.repoId)?.name ?? 'repository'
   const run = useChangeCommand('changes.run')
   const stop = useChangeCommand('changes.stopRun')
@@ -308,6 +313,20 @@ export function ChangeView({
                     ))}
                 </select>
               </label>
+            </li>
+          ))}
+          {gone.map((w) => (
+            <li
+              key={w.id}
+              data-archived={w.name}
+              className="flex items-center gap-3 px-3 py-2 text-sm text-fg-muted"
+            >
+              <span className="min-w-0 flex-1 truncate">
+                {repoName(w)} · {w.branch} · archived
+              </span>
+              <button type="button" className={BUTTON} onClick={() => requests.restore(w.id)}>
+                Restore
+              </button>
             </li>
           ))}
         </ul>
