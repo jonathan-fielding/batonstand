@@ -9,6 +9,7 @@ import {
   BRANCH_PREFIX_SETTING,
   CLAUDE_EXECUTABLE_SETTING,
   CLAUDE_TOOL_APPROVALS_SETTING,
+  type CommandInput,
   DISABLE_EXTENSIONS_SETTING,
   derivedStatus,
   describeZodError,
@@ -568,6 +569,95 @@ export function createCommandHandlers({
     }
   }
 
+  /** A change as windows see it; throws when it's gone. */
+  const requireChange = (id: string) => {
+    const row = db.reads.getChange(id)
+    if (!row) throw new ProtocolError('not_found', 'That change no longer exists.')
+    return changeMapper(db)(row)
+  }
+
+  /** Makes a workspace, in a change of its own or joining `changeId`, with its first chat. */
+  const newWorkspace = async (
+    { initialMessage, from, agent, ...input }: CommandInput<'workspaces.create'>,
+    /** The first message's files go to other workspaces too: they're dropped after. */
+    { keepFiles = false }: { keepFiles?: boolean } = {},
+  ) => {
+    if (!paths) throw new ProtocolError('internal', 'No workspaces folder is configured.')
+    remover.requireStaying(input.repoId)
+    // A new workspace is about to be used: bring Copilot's models up to date if they're old.
+    sessions?.warmCopilotModels()
+    const service = initialMessage ? requireSessions(sessions) : undefined
+    const { files: filePaths = [], ...message } = initialMessage ?? { message: '' }
+    // Checked before anything is created.
+    const files = filePaths.length > 0 ? await attachments.find(null, filePaths) : []
+    // Created from something: where it starts, and what comes with it.
+    let started: Started | undefined
+    if (from?.kind === 'branch') {
+      const repo = db.reads.getRepo(input.repoId)
+      const remote = repo && (await findRemote(repo.rootPath))
+      started = remote
+        ? fromBranch(remote.remote, from.branch)
+        : { start: { branch: from.branch, reuse: true } }
+    } else if (from) {
+      const { repo, remote, github, api } = await onGitHub(input.repoId)
+      started =
+        from.kind === 'pullRequest'
+          ? await fromPullRequest(api, github, remote, from.number)
+          : await fromIssue(
+              api,
+              github,
+              from.number,
+              await validBranchPrefix(repo.rootPath, db.reads.getSetting(BRANCH_PREFIX_SETTING)),
+            )
+    }
+    if (started?.issueFile) {
+      const { name, content } = started.issueFile
+      files.push(
+        await attachments.add({
+          workspaceId: null,
+          name,
+          data: Buffer.from(content).toString('base64'),
+        }),
+      )
+    }
+    const { workspace, initialized } = await createWorkspace(
+      db,
+      paths,
+      {
+        ...input,
+        ...(started?.targetBranch && { targetBranch: started.targetBranch }),
+        ...(started && { start: started.start }),
+      },
+      {
+        shellEnv,
+        ...(files.length > 0 && {
+          prepare: (made) => attachments.deliver(files, made.directoryPath, { keep: keepFiles }),
+        }),
+      },
+    )
+    // The first message waits in a new chat until setup has finished.
+    let sessionId: string | undefined
+    if (service && initialMessage) {
+      sessionId = (await service.create(workspace.id, { agent })).id
+      await service.queue(sessionId, {
+        ...message,
+        ...(files.length > 0 && { attachments: files }),
+      })
+    }
+    void initialized.then(async (done) => {
+      console.log(`[workspaces] ${done.name} (${done.id}) is ${done.state}`)
+      if (done.state === 'failed') return
+      // Bound to the pull request it was made from.
+      if (started?.pullRequestUrl && pullRequests) {
+        await pullRequests
+          .link(done.id, started.pullRequestUrl)
+          .catch((error) => console.error(`[workspaces] linking ${done.name}:`, error))
+      }
+      if (done.state === 'ready') await sendQueued(done.id)
+    })
+    return { workspace: workspaceMapper(db)(workspace), sessionId, initialized }
+  }
+
   return {
     ping: ({ message }) => ({ message, receivedAt: Date.now() }),
     'settings.get': ({ key }) => {
@@ -901,10 +991,100 @@ export function createCommandHandlers({
     'changes.list': ({ archived }) => ({
       changes: db.reads.listChanges({ archived }).map(changeMapper(db)),
     }),
-    'changes.get': async ({ id }) => {
-      const row = db.reads.getChange(id)
-      if (!row) throw new ProtocolError('not_found', 'That change no longer exists.')
-      return { change: changeMapper(db)(row) }
+    'changes.get': async ({ id }) => ({ change: requireChange(id) }),
+    'changes.create': async ({ title, goal, branch, workspaces: wanted, refs, ...first }) => {
+      if (new Set(wanted.map((w) => w.repoId)).size < wanted.length) {
+        throw new ProtocolError('invalid_input', 'A change has one workspace in each repository.')
+      }
+      const change = await db.write('createChange', { title, goal, branch })
+      if (refs?.length) await db.write('addChangeRefs', { changeId: change.id, refs })
+      const made: Workspace[] = []
+      const setUp: Promise<unknown>[] = []
+      const failed: { repoId: string; message: string }[] = []
+      // One after another, so they're in the change in the order asked for.
+      for (const { repoId, targetBranch } of wanted) {
+        try {
+          const one = await newWorkspace(
+            { repoId, changeId: change.id, ...(targetBranch && { targetBranch }), ...first },
+            { keepFiles: true },
+          )
+          made.push(one.workspace)
+          setUp.push(one.initialized)
+        } catch (error) {
+          failed.push({ repoId, message: (error as Error).message })
+        }
+      }
+      // Each has its copy of the files once it's set up.
+      const files = first.initialMessage?.files ?? []
+      if (files.length > 0) {
+        void Promise.allSettled(setUp)
+          .then(async () => attachments.dropKept(await attachments.find(null, files)))
+          .catch(() => {})
+      }
+      if (made.length === 0) {
+        await db.write('deleteEmptyChange', { id: change.id })
+        throw new ProtocolError(
+          'invalid_input',
+          failed.map((f) => f.message).join(' ') || 'No workspace could be made.',
+        )
+      }
+      return { change: requireChange(change.id), workspaces: made, failed }
+    },
+    'changes.update': async ({ id, title, goal }) => {
+      requireChange(id)
+      await db.write('updateChange', {
+        id,
+        ...(title !== undefined && { title }),
+        ...(goal !== undefined && { goal }),
+      })
+      return { change: requireChange(id) }
+    },
+    'changes.removeWorkspace': async ({ workspaceId }) => {
+      const workspace = db.reads.getWorkspace(workspaceId)
+      if (!workspace) throw new ProtocolError('not_found', 'That workspace no longer exists.')
+      const alone = db.reads.listChangeWorkspaces(workspace.changeId).length === 1
+      const moved = alone ? workspace : await db.write('detachWorkspace', { workspaceId })
+      if (!moved) throw new ProtocolError('not_found', 'That workspace no longer exists.')
+      return { workspace: workspaceMapper(db)(moved) }
+    },
+    'changes.archive': async ({ id }) => {
+      requireChange(id)
+      const failed: { workspaceId: string; message: string }[] = []
+      for (const workspace of db.reads.listChangeWorkspaces(id)) {
+        if (workspace.state === 'archived') continue
+        try {
+          await requireArchiver(archiver).archive(workspace.id)
+        } catch (error) {
+          failed.push({ workspaceId: workspace.id, message: (error as Error).message })
+        }
+      }
+      // Archived once all its workspaces are; until then the rest stay where they are.
+      if (failed.length === 0) await db.write('updateChange', { id, archivedAt: Date.now() })
+      return { change: requireChange(id), failed }
+    },
+    'changes.restore': async ({ id }) => {
+      requireChange(id)
+      await db.write('updateChange', { id, archivedAt: null })
+      const failed: { workspaceId: string; message: string }[] = []
+      for (const workspace of db.reads.listChangeWorkspaces(id)) {
+        if (workspace.state !== 'archived') continue
+        try {
+          const result = await requireArchiver(archiver).restore(workspace.id)
+          if ('conflict' in result) {
+            failed.push({
+              workspaceId: workspace.id,
+              message: `Its branch ${result.conflict.branch} can’t be used: restore it on its own to choose another.`,
+            })
+            continue
+          }
+          void result.initialized.then(async (done) => {
+            if (done.state === 'ready') await sendQueued(done.id)
+          })
+        } catch (error) {
+          failed.push({ workspaceId: workspace.id, message: (error as Error).message })
+        }
+      }
+      return { change: requireChange(id), failed }
     },
     'changes.createChat': async ({ changeId, agent }) => ({
       session: await requireSessions(sessions).createChat(changeId, { agent }),
@@ -1016,81 +1196,9 @@ export function createCommandHandlers({
       await db.write('deleteGroup', { id })
       return {}
     },
-    'workspaces.create': async ({ initialMessage, from, agent, ...input }) => {
-      if (!paths) throw new ProtocolError('internal', 'No workspaces folder is configured.')
-      remover.requireStaying(input.repoId)
-      // A new workspace is about to be used: bring Copilot's models up to date if they're old.
-      sessions?.warmCopilotModels()
-      const service = initialMessage ? requireSessions(sessions) : undefined
-      const { files: filePaths = [], ...message } = initialMessage ?? { message: '' }
-      // Checked before anything is created.
-      const files = filePaths.length > 0 ? await attachments.find(null, filePaths) : []
-      // Created from something: where it starts, and what comes with it.
-      let started: Started | undefined
-      if (from?.kind === 'branch') {
-        const repo = db.reads.getRepo(input.repoId)
-        const remote = repo && (await findRemote(repo.rootPath))
-        started = remote
-          ? fromBranch(remote.remote, from.branch)
-          : { start: { branch: from.branch, reuse: true } }
-      } else if (from) {
-        const { repo, remote, github, api } = await onGitHub(input.repoId)
-        started =
-          from.kind === 'pullRequest'
-            ? await fromPullRequest(api, github, remote, from.number)
-            : await fromIssue(
-                api,
-                github,
-                from.number,
-                await validBranchPrefix(repo.rootPath, db.reads.getSetting(BRANCH_PREFIX_SETTING)),
-              )
-      }
-      if (started?.issueFile) {
-        const { name, content } = started.issueFile
-        files.push(
-          await attachments.add({
-            workspaceId: null,
-            name,
-            data: Buffer.from(content).toString('base64'),
-          }),
-        )
-      }
-      const { workspace, initialized } = await createWorkspace(
-        db,
-        paths,
-        {
-          ...input,
-          ...(started?.targetBranch && { targetBranch: started.targetBranch }),
-          ...(started && { start: started.start }),
-        },
-        {
-          shellEnv,
-          ...(files.length > 0 && {
-            prepare: (made) => attachments.deliver(files, made.directoryPath),
-          }),
-        },
-      )
-      // The first message waits in a new chat until setup has finished.
-      let sessionId: string | undefined
-      if (service && initialMessage) {
-        sessionId = (await service.create(workspace.id, { agent })).id
-        await service.queue(sessionId, {
-          ...message,
-          ...(files.length > 0 && { attachments: files }),
-        })
-      }
-      void initialized.then(async (done) => {
-        console.log(`[workspaces] ${done.name} (${done.id}) is ${done.state}`)
-        if (done.state === 'failed') return
-        // Bound to the pull request it was made from.
-        if (started?.pullRequestUrl && pullRequests) {
-          await pullRequests
-            .link(done.id, started.pullRequestUrl)
-            .catch((error) => console.error(`[workspaces] linking ${done.name}:`, error))
-        }
-        if (done.state === 'ready') await sendQueued(done.id)
-      })
-      return { workspace: workspaceMapper(db)(workspace), sessionId }
+    'workspaces.create': async (input) => {
+      const { workspace, sessionId } = await newWorkspace(input)
+      return { workspace, sessionId }
     },
     'repos.pullRequests': async ({ id }) => {
       const { github, api } = await onGitHub(id)

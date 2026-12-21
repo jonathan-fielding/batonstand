@@ -221,6 +221,23 @@ export const ChangeRef = z.object({
 })
 export type ChangeRef = z.infer<typeof ChangeRef>
 
+/**
+ * The first message of a new workspace's chat (the New workspace dialog): queued in a new chat
+ * and sent once the workspace is set up.
+ */
+export const FirstMessage = z.object({
+  message: z
+    .string()
+    .min(1)
+    .max(1024 * 1024),
+  model: z.string().max(100).optional(),
+  effort: z.enum(EFFORT_LEVELS).optional(),
+  planMode: z.boolean().optional(),
+  /** Files saved with `attachments.add` for no workspace yet; they move into it. */
+  files: z.array(z.string().max(4096)).max(MAX_ATTACHMENTS).optional(),
+})
+export type FirstMessage = z.infer<typeof FirstMessage>
+
 /** One goal carried out in one or more workspaces, each in its own repository. */
 export const Change = z.object({
   id: z.string(),
@@ -415,6 +432,72 @@ export const commands = {
     output: z.object({ text: z.string() }),
   }),
   /** Workspaces oldest first; or, with `archived`, the archived ones, newest first. */
+  /**
+   * Starts a change in several repositories at once: a workspace in each, on the change's
+   * branch, each with `initialMessage` queued in a first chat. A repository that fails is
+   * reported in `failed` and the others go on; if none can start, nothing is kept.
+   */
+  'changes.create': defineCommand({
+    input: z.object({
+      title: z.string().min(1).max(200).optional(),
+      goal: z.string().max(10_000).optional(),
+      /** The branch each workspace starts on; a placeholder name when left out. */
+      branch: z.string().min(1).max(255).optional(),
+      workspaces: z
+        .array(
+          z.object({
+            repoId: z.string(),
+            targetBranch: z.string().min(1).max(255).optional(),
+          }),
+        )
+        .min(1)
+        .max(20),
+      refs: z
+        .array(ChangeRef.extend({ title: z.string().nullable().optional() }))
+        .max(50)
+        .optional(),
+      agent: z.enum(AGENT_TYPES).optional(),
+      initialMessage: FirstMessage.optional(),
+    }),
+    output: z.object({
+      change: Change,
+      workspaces: z.array(Workspace),
+      failed: z.array(z.object({ repoId: z.string(), message: z.string() })),
+    }),
+  }),
+  /** Names a change, or says what it is for. */
+  'changes.update': defineCommand({
+    input: z.object({
+      id: z.string(),
+      title: z.string().min(1).max(200).nullable().optional(),
+      goal: z.string().max(10_000).nullable().optional(),
+    }),
+    output: z.object({ change: Change }),
+  }),
+  /** Takes a workspace out of its change, into a change of its own. */
+  'changes.removeWorkspace': defineCommand({
+    input: z.object({ workspaceId: z.string() }),
+    output: z.object({ workspace: Workspace }),
+  }),
+  /**
+   * Archives a change and its workspaces, each as archiving one would. One that can't be (an
+   * agent working, say) is in `failed`, and the change stays until all of them are archived.
+   */
+  'changes.archive': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({
+      change: Change,
+      failed: z.array(z.object({ workspaceId: z.string(), message: z.string() })),
+    }),
+  }),
+  /** Brings a change back with its workspaces; one that can't come back is in `failed`. */
+  'changes.restore': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({
+      change: Change,
+      failed: z.array(z.object({ workspaceId: z.string(), message: z.string() })),
+    }),
+  }),
   /** Changes, oldest first; archived ones instead, latest first, with `archived`. */
   'changes.list': defineCommand({
     input: z.object({ archived: z.boolean().optional() }),
@@ -473,19 +556,7 @@ export const commands = {
        * The first message (the New workspace dialog): queued in a new chat and sent once the
        * workspace is set up.
        */
-      initialMessage: z
-        .object({
-          message: z
-            .string()
-            .min(1)
-            .max(1024 * 1024),
-          model: z.string().max(100).optional(),
-          effort: z.enum(EFFORT_LEVELS).optional(),
-          planMode: z.boolean().optional(),
-          /** Files saved with `attachments.add` for no workspace yet; they move into it. */
-          files: z.array(z.string().max(4096)).max(MAX_ATTACHMENTS).optional(),
-        })
-        .optional(),
+      initialMessage: FirstMessage.optional(),
     }),
     output: z.object({ workspace: Workspace, sessionId: z.string().optional() }),
   }),
