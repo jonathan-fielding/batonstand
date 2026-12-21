@@ -46,6 +46,8 @@ export interface ChatRef {
   sessionId: string
   /** None for a chat about a whole change. */
   workspaceId?: string
+  /** The change the chat is part of, if any. */
+  changeId?: string
 }
 
 interface Turn {
@@ -81,6 +83,9 @@ export function createUsage({ secrets, mcpLogging }: UsageOptions) {
       createHmac('sha256', secret).update(sessionId).digest('hex').slice(0, 32),
     )
   }
+
+  /** A change's code: made like a chat's, from the same key. */
+  const changeCodeFor = (changeId: string) => chatKeyFor(`change:${changeId}`)
 
   /** One at a time, so events are heard in the order they happened. */
   let queue: Promise<void> = Promise.resolve()
@@ -126,10 +131,14 @@ export function createUsage({ secrets, mcpLogging }: UsageOptions) {
     launch(event: UsageEvent<'usage.launch'>) {
       emit('usage.launch', () => event)
     },
-    chatStarted({ sessionId, workspaceId }: ChatRef, model: string | null | undefined) {
+    chatStarted({ sessionId, workspaceId, changeId }: ChatRef, model: string | null | undefined) {
       emit(
         'usage.chat.started',
-        async () => ({ chatKey: await chatKeyFor(sessionId), model: modelFamily(model) }),
+        async () => ({
+          chatKey: await chatKeyFor(sessionId),
+          model: modelFamily(model),
+          ...(changeId && { changeCode: await changeCodeFor(changeId) }),
+        }),
         { workspaceId },
       )
     },
@@ -185,7 +194,7 @@ export function createUsage({ secrets, mcpLogging }: UsageOptions) {
       )
     },
     turnFinished(
-      { sessionId, workspaceId }: ChatRef,
+      { sessionId, workspaceId, changeId }: ChatRef,
       turnId: string,
       outcome: UsageEvent<'usage.turn.finished'>['outcome'],
     ) {
@@ -204,8 +213,52 @@ export function createUsage({ secrets, mcpLogging }: UsageOptions) {
           approvalsAsked: Math.min(turn.asked, MAX),
           approvalsDenied: Math.min(turn.denied, MAX),
           outcome,
+          ...(changeId && { changeCode: await changeCodeFor(changeId) }),
         }),
         { workspaceId },
+      )
+    },
+    changeCreated(
+      changeId: string,
+      event: Omit<UsageEvent<'usage.change.created'>, 'changeCode'>,
+      scope: UsageScope,
+    ) {
+      emit(
+        'usage.change.created',
+        async () => ({ changeCode: await changeCodeFor(changeId), ...event }),
+        scope,
+      )
+    },
+    changeWorkspace(changeId: string, action: 'added' | 'removed', scope: UsageScope) {
+      emit(
+        'usage.change.workspace',
+        async () => ({ changeCode: await changeCodeFor(changeId), action }),
+        scope,
+      )
+    },
+    changeMessage(changeId: string, scope: UsageScope) {
+      emit(
+        'usage.change.message',
+        async () => ({ changeCode: await changeCodeFor(changeId) }),
+        scope,
+      )
+    },
+    changeShipped(
+      changeId: string,
+      event: Omit<UsageEvent<'usage.change.shipped'>, 'changeCode'>,
+      scope: UsageScope,
+    ) {
+      emit(
+        'usage.change.shipped',
+        async () => ({ changeCode: await changeCodeFor(changeId), ...event }),
+        scope,
+      )
+    },
+    changeArchived(changeId: string, scope: UsageScope) {
+      emit(
+        'usage.change.archived',
+        async () => ({ changeCode: await changeCodeFor(changeId) }),
+        scope,
       )
     },
     workspaceChanged(event: UsageEvent<'usage.workspace.changed'>, scope: UsageScope) {

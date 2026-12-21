@@ -170,6 +170,38 @@ function whenYouWork(rows) {
   return section
 }
 
+/** What was done with changes: goals carried out across several workspaces. */
+function changes(t) {
+  const started = t.changes?.find((row) => row.dimension === 'started')?.count ?? 0
+  const turns = sum(t.turnPlaces)
+  const inChanges = t.turnPlaces?.find((row) => row.dimension === 'in a change')?.count ?? 0
+  const merged = t.changesShipped?.find((row) => row.dimension === 'merged')
+  const opened = t.changesShipped?.find((row) => row.dimension === 'open')
+  const breaking = sum(t.changeBreaking)
+  return [
+    figure('Changes started', started),
+    figure(
+      'Turns in changes',
+      turns ? `${Math.round((100 * inChanges) / turns)}%` : '–',
+      `${inChanges} of ${turns}`,
+    ),
+    figure(
+      'Time to all pull requests open',
+      opened ? duration(opened.sum / opened.count) : '–',
+      opened ? `${opened.count} changes` : '',
+    ),
+    figure(
+      'Time to all merged',
+      merged ? duration(merged.sum / merged.count) : '–',
+      merged ? `${merged.count} changes · ${breaking} with a breaking notice` : '',
+    ),
+    bars('Workspaces in a change', t.changeSizes),
+    bars('How changes began', t.changeOrigins),
+    bars('Workspaces added or removed later', t.changeWorkspaces),
+    bars('Messages between agents', t.changeMessages),
+  ]
+}
+
 function show(data) {
   paused = data.paused
   pause.textContent = paused ? 'Resume' : 'Pause'
@@ -215,6 +247,7 @@ function show(data) {
     bars('How long approvals lasted', t.approvalScopes),
     bars('Errors', t.errors, (row) => `${row.dimension} (last ${row.last})`),
     bars('Parts of the app used', t.surfaces),
+    ...changes(t),
     bars('Workspaces', t.workspaces),
     bars('Pull requests', t.pullRequests),
     bars('Plugins', t.plugins),

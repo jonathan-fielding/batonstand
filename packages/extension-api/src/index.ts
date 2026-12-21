@@ -344,7 +344,7 @@ export interface AppEvents {
   'change.pullRequests': { changeId: string; state: 'open' | 'passing' | 'merged' }
   'change.archived': { changeId: string }
   'usage.launch': { version: string; platform: UsagePlatform; extensionsOn: number }
-  'usage.chat.started': { chatKey: string; model: ModelFamily }
+  'usage.chat.started': { chatKey: string; model: ModelFamily; changeCode?: string }
   'usage.message.sent': {
     chatKey: string
     source: 'user' | 'extension' | 'agent'
@@ -359,6 +359,8 @@ export interface AppEvents {
     approvalsAsked: number
     approvalsDenied: number
     outcome: 'completed' | 'stopped' | 'error' | 'usageLimit'
+    /** A private code for the change the chat belongs to, if it does. */
+    changeCode?: string
   }
   'usage.tool.used': { chatKey: string; tool: UsageTool; mcpServer?: string }
   'usage.approval.decided': {
@@ -371,6 +373,22 @@ export interface AppEvents {
     action: 'created' | 'archived' | 'removed'
     kind: 'repository' | 'project'
   }
+  /** `changeCode` is a code that only means something on this Mac, as `chatKey` is. */
+  'usage.change.created': {
+    changeCode: string
+    workspaces: number
+    repositories: number
+    fromTicket: boolean
+  }
+  'usage.change.workspace': { changeCode: string; action: 'added' | 'removed' }
+  'usage.change.message': { changeCode: string }
+  'usage.change.shipped': {
+    changeCode: string
+    stage: 'open' | 'merged'
+    durationMs: number
+    breaking: boolean
+  }
+  'usage.change.archived': { changeCode: string }
   'usage.pullRequest': { state: 'opened' | 'merged' }
   'usage.ui.used': {
     surface:

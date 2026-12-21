@@ -106,3 +106,46 @@ describe('its code', () => {
     expect(packageJson.batonstand.permissions).toEqual({ events: ['usage'] })
   })
 })
+
+describe('changes', () => {
+  const changeCode = 'b'.repeat(32)
+  it('counts what happens to changes, and how long they take to ship', () => {
+    const { record, summary } = store()
+    record(
+      {
+        name: 'usage.change.created',
+        event: { changeCode, workspaces: 2, repositories: 2, fromTicket: true },
+      },
+      NOW,
+    )
+    record(
+      {
+        name: 'usage.change.shipped',
+        event: { changeCode, stage: 'open', durationMs: 60_000, breaking: false },
+      },
+      NOW,
+    )
+    record(
+      {
+        name: 'usage.change.shipped',
+        event: { changeCode, stage: 'merged', durationMs: 180_000, breaking: true },
+      },
+      NOW,
+    )
+    record({ name: 'usage.change.workspace', event: { changeCode, action: 'added' } }, NOW)
+    record({ name: 'usage.change.message', event: { changeCode } }, NOW)
+    record({ name: 'usage.change.archived', event: { changeCode } }, NOW)
+    record({ ...turn(1000), event: { ...turn(1000).event, changeCode } } as UsageRecord, NOW)
+    record(turn(1000), NOW)
+    const { totals } = summary(NOW, 7)
+    expect(totals.changes).toMatchObject([{ dimension: 'archived' }, { dimension: 'started' }])
+    expect(totals.changeSizes).toMatchObject([{ dimension: '2', count: 1 }])
+    expect(totals.changeOrigins).toMatchObject([{ dimension: 'from a ticket' }])
+    expect(totals.changesShipped).toMatchObject([
+      { dimension: 'merged', sum: 180_000 },
+      { dimension: 'open', sum: 60_000 },
+    ])
+    expect(totals.changeBreaking).toMatchObject([{ dimension: 'merged', count: 1 }])
+    expect(totals.turnPlaces).toMatchObject([{ count: 1 }, { count: 1 }])
+  })
+})

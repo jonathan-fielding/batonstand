@@ -46,7 +46,10 @@ export function totalsOf(record: UsageRecord, at: number): Total[] {
     case 'usage.launch':
       return [{ metric: 'launches', dimension: record.event.version }]
     case 'usage.chat.started':
-      return [{ metric: 'chats', dimension: record.event.model }]
+      return [
+        { metric: 'chats', dimension: record.event.model },
+        { metric: 'chatPlaces', dimension: record.event.changeCode ? 'in a change' : 'alone' },
+      ]
     case 'usage.message.sent': {
       const { source, mode } = record.event
       const date = new Date(at)
@@ -66,6 +69,7 @@ export function totalsOf(record: UsageRecord, at: number): Total[] {
         { metric: 'turns', dimension: outcome, value: durationMs },
         { metric: 'turnModels', dimension: model },
         { metric: 'turnTimes', dimension: bucket.name, value: durationMs },
+        { metric: 'turnPlaces', dimension: record.event.changeCode ? 'in a change' : 'alone' },
       ]
     }
     case 'usage.tool.used':
@@ -77,6 +81,27 @@ export function totalsOf(record: UsageRecord, at: number): Total[] {
       ]
     case 'usage.workspace.changed':
       return [{ metric: 'workspaces', dimension: record.event.action }]
+    case 'usage.change.created': {
+      const { workspaces, fromTicket } = record.event
+      return [
+        { metric: 'changes', dimension: 'started' },
+        { metric: 'changeSizes', dimension: workspaces >= 4 ? '4 or more' : String(workspaces) },
+        { metric: 'changeOrigins', dimension: fromTicket ? 'from a ticket' : 'by hand' },
+      ]
+    }
+    case 'usage.change.workspace':
+      return [{ metric: 'changeWorkspaces', dimension: record.event.action }]
+    case 'usage.change.message':
+      return [{ metric: 'changeMessages', dimension: 'coordinator to agent' }]
+    case 'usage.change.shipped': {
+      const { stage, durationMs, breaking } = record.event
+      return [
+        { metric: 'changesShipped', dimension: stage, value: durationMs },
+        ...(breaking ? [{ metric: 'changeBreaking', dimension: stage }] : []),
+      ]
+    }
+    case 'usage.change.archived':
+      return [{ metric: 'changes', dimension: 'archived' }]
     case 'usage.pullRequest':
       return [{ metric: 'pullRequests', dimension: record.event.state }]
     case 'usage.ui.used':

@@ -22,10 +22,19 @@ function watched() {
       status: 'in-progress',
       workspaceIds: ['w'],
       archivedAt: null,
+      createdAt: Date.now() - 60_000,
+      breaking: [] as unknown[],
+      refs: [] as unknown[],
     } as unknown as Change,
     changes: false,
   }
   const heard: unknown[] = []
+  /** What was told of usage: the call and what it was about. */
+  const counted: unknown[][] = []
+  const count =
+    (name: string) =>
+    (...args: unknown[]) =>
+      void counted.push([name, ...args])
   let changed = () => {}
   const events = createAppEvents({
     db: {
@@ -53,10 +62,19 @@ function watched() {
     changes: async () => (state.changes ? [state.change] : []),
     wanted: () => state.wanted,
     emit: (name, event) => heard.push({ name, ...event }),
+    usage: {
+      workspaceChanged: () => {},
+      pullRequest: () => {},
+      changeCreated: count('created'),
+      changeWorkspace: count('workspace'),
+      changeShipped: count('shipped'),
+      changeArchived: count('archived'),
+    },
   })
   return {
     state,
     heard,
+    counted,
     events,
     async change() {
       changed()
@@ -245,6 +263,61 @@ describe('what extensions hear of', () => {
       expect(named(heard).map((e) => (e as { state?: string }).state ?? 'joined')).toEqual([
         'joined',
         'open',
+      ])
+    })
+  })
+
+  describe('as usage', () => {
+    it('counts a change started, with how big and whether from a ticket, and its shipping', async () => {
+      const { state, counted, change } = watched()
+      state.changes = true
+      state.members = ['w', 'v']
+      await change()
+      state.change = {
+        ...state.change,
+        id: 'd',
+        workspaceIds: ['w', 'v'],
+        refs: [{}] as never,
+        breaking: [{}] as never,
+      }
+      await change()
+      expect(counted).toEqual([
+        [
+          'created',
+          'd',
+          { workspaces: 2, repositories: 2, fromTicket: true },
+          { workspaceId: 'w' },
+        ],
+      ])
+      counted.length = 0
+      state.pulls = [pull('open', 'w'), pull('open', 'v')].map((p) => p)
+      await change()
+      state.pulls = [pull('merged', 'w'), pull('merged', 'v')]
+      await change()
+      const shipped = counted.map(([name, , event]) => [name, (event as { stage?: string }).stage])
+      expect(shipped).toEqual([
+        ['shipped', 'open'],
+        ['shipped', 'merged'],
+      ])
+      expect(counted[0]?.[2]).toMatchObject({ breaking: true })
+      expect((counted[0]?.[2] as { durationMs: number }).durationMs).toBeGreaterThan(0)
+    })
+
+    it('counts workspaces joining and leaving, and an archive', async () => {
+      const { state, counted, change } = watched()
+      state.changes = true
+      await change()
+      state.members = ['w', 'v']
+      state.change = { ...state.change, workspaceIds: ['w', 'v'] }
+      await change()
+      state.change = { ...state.change, workspaceIds: ['v'], archivedAt: 5 }
+      await change()
+      expect(
+        counted.map(([name, , what]) => [name, typeof what === 'string' ? what : undefined]),
+      ).toEqual([
+        ['workspace', 'added'],
+        ['workspace', 'removed'],
+        ['archived', undefined],
       ])
     })
   })

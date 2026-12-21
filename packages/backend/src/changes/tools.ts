@@ -13,6 +13,7 @@ import type { Database } from '../db/index.ts'
 import { messageItems } from '../sessions/control-tools.ts'
 import type { SessionLog } from '../sessions/log.ts'
 import type { SessionService } from '../sessions/service.ts'
+import type { Usage } from '../usage/usage.ts'
 import { shownName } from '../workspaces/names.ts'
 import { readNotes, writeNotes } from './notes.ts'
 
@@ -42,6 +43,7 @@ export function createChangeTools({
   changeFolder,
   diff,
   sidebarUpdates,
+  usage,
 }: {
   db: Database
   sessions: SessionService
@@ -49,6 +51,8 @@ export function createChangeTools({
   changeFolder: (changeId: string) => string
   /** Told when a notice changes what windows show. */
   sidebarUpdates?: { notify(): void }
+  /** Told when the coordinator's agent messages another workspace's, for whoever counts usage. */
+  usage?: Pick<Usage, 'changeMessage'>
   /** A workspace's diff, as GetWorkspaceDiff gives it. */
   diff?: (workspaceId: string, input: { file?: string; stat?: boolean }) => Promise<string>
 }): ChangeToolHandlers {
@@ -159,6 +163,7 @@ export function createChangeTools({
         message: `A message from ${from(caller)}:\n\n${message}`,
         senderSessionId: caller.sessionId,
       })
+      usage?.changeMessage(caller.changeId, { workspaceId: target.id })
       return sent.state === 'queued'
         ? `Queued for ${target.repo}: its agent gets it after what it's doing now.`
         : `Sent to ${target.repo}. WaitForWorkspaces to hear back.`
