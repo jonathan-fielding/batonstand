@@ -35,6 +35,7 @@ import { useReviewNavigation } from './reviews.ts'
 import { useRunSelection } from './runs.ts'
 import { SettingsView } from './SettingsView.tsx'
 import { Sidebar } from './Sidebar.tsx'
+import { StartChangeDialog } from './StartChangeDialog.tsx'
 import { type Page, type Selection, useSelection } from './selection.ts'
 import { usePrefetchCopilotModels } from './settings.ts'
 import { useShortcuts, useSyncShortcuts } from './shortcuts.ts'
@@ -462,6 +463,7 @@ export function App() {
             {main}
             <NewWorkspaceDialog repos={repos.data ?? []} />
             <NewChangeDialog repos={repos.data ?? []} />
+            <StartChangeDialog repos={repos.data ?? []} />
             <ArchiveChangeDialog />
             <AddWorkspaceDialog
               repos={repos.data ?? []}

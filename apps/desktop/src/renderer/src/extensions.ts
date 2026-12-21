@@ -8,7 +8,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect } from 'react'
 import { boardKey } from './ExtensionBoard.tsx'
-import { useExtensionDialogs } from './extension-dialogs.ts'
+import { useExtensionDialogs, useExtensionStarts } from './extension-dialogs.ts'
 import { useSelection } from './selection.ts'
 import { keepSubscribed } from './subscribe.ts'
 import { reportUsage } from './usage.ts'
@@ -91,6 +91,12 @@ export function useExtensionEvents(): void {
                 case 'dialogClosed':
                   useExtensionDialogs.getState().close(event.id)
                   break
+                case 'startChange':
+                  useExtensionStarts.getState().ask(event)
+                  break
+                case 'startChangeClosed':
+                  useExtensionStarts.getState().close(event.id)
+                  break
                 case 'boardChanged':
                   void queryClient.invalidateQueries({ queryKey: [...boardKey, event.name] })
                   break
@@ -103,6 +109,7 @@ export function useExtensionEvents(): void {
             // Questions still waiting are asked again once it's back.
             onEnd: () => {
               useExtensionDialogs.getState().clear()
+              useExtensionStarts.getState().clear()
               retry()
             },
           },

@@ -202,6 +202,7 @@ export function activate(ctx) {
       changeGet: (ids) => ctx.changes.get(ids),
       changeCreate: (input) => ctx.changes.create(input),
       changeAdd: (id, workspace) => ctx.changes.addWorkspace(id, workspace),
+      changeStart: (ticket) => ctx.changes.start(ticket),
       changeNotes: (id, text) => ctx.changes.setNotes(id, text),
       changeLink: (id, refs) => ctx.changes.link(id, refs),
     }
@@ -727,6 +728,56 @@ describe('what an extension may do to changes', () => {
       (await run('create', { repositoryId: repoId, changeId: 'nothing', firstSession: first }))
         .error,
     ).toMatch(/no change/)
+  })
+
+  it('starts a change from a ticket through the app’s dialog, or nothing if cancelled', async () => {
+    const startAsked = async () => {
+      await expect
+        .poll(() => emitted.filter((e) => e.type === 'startChange').length)
+        .toBeGreaterThan(0)
+      return emitted.filter((e) => e.type === 'startChange').at(-1) as Extract<
+        ExtensionEvent,
+        { type: 'startChange' }
+      >
+    }
+    const before = emitted.filter((e) => e.type === 'startChange').length
+    const cancelled = run('changeStart', {
+      title: 'PAY-9',
+      goal: 'Teams pay',
+      repositoryIds: [repoId],
+    })
+    await expect.poll(() => emitted.filter((e) => e.type === 'startChange').length).toBe(before + 1)
+    const first1 = await startAsked()
+    expect(first1.request).toMatchObject({
+      title: 'PAY-9',
+      goal: 'Teams pay',
+      repositoryIds: [repoId],
+    })
+    manager.answerStart(first1.id, null)
+    expect((await cancelled).value).toBeNull()
+    expect(emitted).toContainEqual({ type: 'startChangeClosed', id: first1.id })
+
+    const started = run('changeStart', {
+      title: 'PAY-9',
+      goal: 'Teams pay',
+      refs: [{ kind: 'jira', key: 'PAY-9', url: 'https://example.com/PAY-9' }],
+      files: [{ path: 'ticket.md', contents: '# PAY-9' }],
+    })
+    await expect.poll(() => emitted.filter((e) => e.type === 'startChange').length).toBe(before + 2)
+    const second = await startAsked()
+    manager.answerStart(second.id, {
+      goal: 'Teams pay, edited',
+      repositories: [{ repositoryId: repoId }],
+    })
+    const made = (await started).value
+    expect(made.change).toMatchObject({ title: 'PAY-9', goal: 'Teams pay, edited' })
+    expect(made.change.refs.map((r: { key: string }) => r.key)).toEqual(['PAY-9'])
+    await expect
+      .poll(() => prompts.some((p) => p.includes('Teams pay, edited')), { timeout: 15_000 })
+      .toBe(true)
+    expect(
+      existsSync(join(made.workspaces[0].path, (await run('directory')).value, 'ticket.md')),
+    ).toBe(true)
   })
 
   it('refuses a change that isn’t there, and a ticket that isn’t a web address', async () => {

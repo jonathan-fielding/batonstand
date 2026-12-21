@@ -714,7 +714,51 @@ export const ExtensionInfo = z.object({
 })
 export type ExtensionInfo = z.infer<typeof ExtensionInfo>
 
+/** A ticket an extension asks the app to start a change from (`ctx.changes.start`). */
+export const StartChangeRequest = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+  /** What the change is for: the dialog's goal, to be edited. */
+  goal: z.string().max(20_000).default(''),
+  refs: z
+    .array(
+      z.object({
+        kind: z.string().min(1).max(40),
+        key: z.string().min(1).max(200),
+        url: z.string().max(2000),
+        title: z.string().max(500).nullish(),
+      }),
+    )
+    .max(50)
+    .default([]),
+  /** Repositories ticked to begin with. */
+  repositoryIds: z.array(z.string().max(100)).max(20).default([]),
+})
+export type StartChangeRequest = z.infer<typeof StartChangeRequest>
+
+/** What the user chose in the start dialog: a new change, or one that exists. */
+export const StartChangeAnswer = z.object({
+  /** An existing change to add workspaces to; a new one is made if left out. */
+  changeId: z.string().max(100).optional(),
+  title: z.string().trim().min(1).max(200).optional(),
+  goal: z.string().max(20_000).default(''),
+  repositories: z
+    .array(
+      z.object({ repositoryId: z.string().max(100), baseBranch: z.string().max(255).optional() }),
+    )
+    .min(1)
+    .max(20),
+})
+export type StartChangeAnswer = z.infer<typeof StartChangeAnswer>
+
 export const ExtensionEvent = z.discriminatedUnion('type', [
+  /** An extension asks to start a change; answered with `extensions.answerStart`. */
+  z.object({
+    type: z.literal('startChange'),
+    id: z.string(),
+    name: z.string(),
+    request: StartChangeRequest,
+  }),
+  z.object({ type: z.literal('startChangeClosed'), id: z.string() }),
   /** What `extensions.list` answers has changed. */
   z.object({ type: z.literal('changed') }),
   /** An extension asks for one of its pages to be shown. */
@@ -779,6 +823,11 @@ export const extensionCommands = {
   },
   /** The board's Settings button was pressed. */
   openBoardSettings: { input: onPage, output: z.object({}) },
+  /** Null answer: it was cancelled. */
+  answerStart: {
+    input: z.object({ id: z.string(), answer: StartChangeAnswer.nullable() }),
+    output: z.object({}),
+  },
   /** Null values: it was cancelled. */
   answerDialog: {
     input: z.object({ id: z.string(), values: DialogValues.nullable() }),

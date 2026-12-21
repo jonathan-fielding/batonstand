@@ -996,6 +996,7 @@ export const commands = {
   'extensions.laneAction': defineCommand(extensionCommands.laneAction),
   'extensions.setBoardOption': defineCommand(extensionCommands.setBoardOption),
   'extensions.openBoardSettings': defineCommand(extensionCommands.openBoardSettings),
+  'extensions.answerStart': defineCommand(extensionCommands.answerStart),
   'extensions.answerDialog': defineCommand(extensionCommands.answerDialog),
   'extensions.searchDialog': defineCommand(extensionCommands.searchDialog),
   'extensions.searchMentions': defineCommand(extensionCommands.searchMentions),

@@ -1772,6 +1772,10 @@ export function createCommandHandlers({
       await requireExtensions(extensions).openBoardSettings(name, page)
       return {}
     },
+    'extensions.answerStart': ({ id, answer }) => {
+      requireExtensions(extensions).answerStart(id, answer)
+      return {}
+    },
     'extensions.answerDialog': ({ id, values }) => {
       requireExtensions(extensions).answerDialog(id, values)
       return {}
