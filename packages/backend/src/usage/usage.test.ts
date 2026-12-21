@@ -48,6 +48,21 @@ describe('usage', () => {
     expect((await other.all())[0]?.event.chatKey).not.toBe(first?.event.chatKey)
   })
 
+  it('names a change by a code of its own, on its chats, and never by its id', async () => {
+    const { usage, all } = heard()
+    usage.chatStarted({ ...chat, changeId: 'change-1' }, undefined)
+    usage.chatStarted({ ...chat, changeId: 'change-2' }, undefined)
+    usage.chatStarted(chat, undefined)
+    usage.changeMessage('change-1', {})
+    const [one, two, none, message] = await all()
+    expect(one?.event.changeCode).toMatch(/^[0-9a-f]{32}$/)
+    expect(two?.event.changeCode).not.toBe(one?.event.changeCode)
+    expect(none?.event).not.toHaveProperty('changeCode')
+    expect(message?.event.changeCode).toBe(one?.event.changeCode)
+    expect(one?.event.changeCode).not.toBe(one?.event.chatKey)
+    expect(JSON.stringify([one, two, message])).not.toContain('change-')
+  })
+
   it('says of an MCP server only what the user chose', async () => {
     const { usage, all } = heard({ shown: 'name', hidden: 'off', counted: 'count' })
     usage.toolUsed(chat, undefined, 'mcp__shown__search', '1')

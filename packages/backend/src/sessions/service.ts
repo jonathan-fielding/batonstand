@@ -278,11 +278,6 @@ const sender = ({
   senderExtension?: string
 }) => (senderExtension ? 'extension' : senderSessionId ? 'agent' : 'user')
 
-const chatRef = ({ id, workspaceId }: { id: string; workspaceId: string | null }) => ({
-  sessionId: id,
-  ...(workspaceId && { workspaceId }),
-})
-
 /** How the user answered a request to use a tool, or a plan. */
 function approvalAnswer(response: ApprovalResponse): ApprovalAnswer {
   if (response.kind === 'plan') return response.approved ? 'allow' : 'deny'
@@ -372,6 +367,24 @@ export function createSessionService({
   /** Asks the agent harness which `/` commands it has in a repository or one of its workspaces. */
   probeCommands?: (context: { repo: RepoRow; workspace?: WorkspaceRow }) => Promise<SlashCommand[]>
 }) {
+  /** Which chat, for whoever counts usage: and which change it belongs to, if any. */
+  const chatRef = ({
+    id,
+    workspaceId,
+    changeId,
+  }: {
+    id: string
+    workspaceId: string | null
+    changeId?: string | null
+  }) => {
+    const change =
+      changeId ?? (workspaceId ? db.reads.getWorkspace(workspaceId)?.changeId : undefined)
+    return {
+      sessionId: id,
+      ...(workspaceId && { workspaceId }),
+      ...(change && { changeId: change }),
+    }
+  }
   /** The lists being asked for, so one question serves everyone waiting on it. */
   const listing = new Map<string, Promise<SlashCommand[]>>()
   const runners = new Map<string, Promise<AgentRunner>>()

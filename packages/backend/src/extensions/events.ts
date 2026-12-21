@@ -30,7 +30,15 @@ export interface AppEventsContext {
   wanted: () => boolean
   emit: Emit
   /** Workspaces made, archived and removed, and pull requests, for whoever counts usage. */
-  usage?: Pick<Usage, 'workspaceChanged' | 'pullRequest'>
+  usage?: Pick<
+    Usage,
+    | 'workspaceChanged'
+    | 'pullRequest'
+    | 'changeCreated'
+    | 'changeWorkspace'
+    | 'changeShipped'
+    | 'changeArchived'
+  >
 }
 
 type SessionState = AppEvents['session.state']['state']
@@ -61,7 +69,15 @@ interface Snapshot {
   >
   changes: Map<
     string,
-    { status: Change['status']; archived: boolean; workspaceIds: string[]; stage: Stage }
+    {
+      status: Change['status']
+      archived: boolean
+      workspaceIds: string[]
+      stage: Stage
+      createdAt: number
+      breaking: boolean
+      fromTicket: boolean
+    }
   >
   sessions: Map<string, { workspaceId: string; state: SessionState }>
   pulls: Map<string, Pull>
@@ -102,6 +118,9 @@ export function createAppEvents({
               archived: change.archivedAt !== null,
               workspaceIds: change.workspaceIds,
               stage,
+              createdAt: change.createdAt,
+              breaking: change.breaking.length > 0,
+              fromTicket: change.refs.length > 0,
             },
           ]
         }),
@@ -161,18 +180,35 @@ export function createAppEvents({
   function tellChanges(old: Snapshot, now: Snapshot) {
     for (const [changeId, change] of now.changes) {
       const before = old.changes.get(changeId)
+      // Which repository a change's chats and usage are said to be in, for an extension turned
+      // off there: its first workspace's.
+      const first = change.workspaceIds[0]
+      const scope = { ...(first && { workspaceId: first }) }
       if (!before) {
         emit('change.created', { changeId }, change.workspaceIds)
+        usage?.changeCreated(
+          changeId,
+          {
+            workspaces: change.workspaceIds.length,
+            repositories: new Set(
+              change.workspaceIds.map((id) => now.workspaces.get(id)?.repoId ?? id),
+            ).size,
+            fromTicket: change.fromTicket,
+          },
+          scope,
+        )
         continue
       }
       for (const workspaceId of change.workspaceIds) {
         if (!before.workspaceIds.includes(workspaceId)) {
           emit('change.workspace.added', { changeId, workspaceId }, change.workspaceIds)
+          usage?.changeWorkspace(changeId, 'added', scope)
         }
       }
       for (const workspaceId of before.workspaceIds) {
         if (!change.workspaceIds.includes(workspaceId)) {
           emit('change.workspace.removed', { changeId, workspaceId }, before.workspaceIds)
+          usage?.changeWorkspace(changeId, 'removed', scope)
         }
       }
       if (before.status !== change.status) {
@@ -188,9 +224,23 @@ export function createAppEvents({
           { changeId, state: STAGES[change.stage as 1 | 2 | 3] },
           change.workspaceIds,
         )
+        const shipped = (stage: 'open' | 'merged') =>
+          usage?.changeShipped(
+            changeId,
+            {
+              stage,
+              durationMs: Math.max(0, Date.now() - change.createdAt),
+              breaking: change.breaking,
+            },
+            scope,
+          )
+        if (before.stage < 1) shipped('open')
+        if (before.stage < 3 && change.stage >= 3) shipped('merged')
       }
-      if (change.archived && !before.archived)
+      if (change.archived && !before.archived) {
         emit('change.archived', { changeId }, change.workspaceIds)
+        usage?.changeArchived(changeId, scope)
+      }
     }
   }
 
