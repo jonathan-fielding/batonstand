@@ -6,6 +6,8 @@ import { ArtifactsPage } from './ArtifactsPage.tsx'
 import { useArchiveRequests } from './archive-requests.ts'
 import { useAttachRequest, usePruneAttachments } from './attachments.ts'
 import { BackendErrorScreen } from './BackendErrorScreen.tsx'
+import { ChangeView } from './ChangeView.tsx'
+import { useChanges } from './changes.ts'
 import { openNextAttention, useActiveChats } from './chats.ts'
 import { useCommands, useMenuBridge } from './commands.ts'
 import { DashboardView } from './DashboardView.tsx'
@@ -55,6 +57,7 @@ const hasNoRightPanel = (selection: Selection, hasRepos: boolean) =>
   selection?.kind === 'settings' ||
   selection?.kind === 'repo' ||
   selection?.kind === 'extension' ||
+  selection?.kind === 'change' ||
   (hasRepos && (selection?.kind === 'dashboard' || selection?.kind === 'artifacts'))
 
 function statusText(status: BackendStatus | undefined): string {
@@ -297,6 +300,7 @@ export function App() {
   const addRepository = useAddRepository()
   const workspaces = useWorkspaces()
   const archived = useArchivedWorkspaces()
+  const changes = useChanges()
   const createWorkspace = useCreateWorkspace()
   const selection = useSelection((state) => state.selection)
   useMenuBridge()
@@ -311,6 +315,7 @@ export function App() {
     workspaces.data,
     (page) => {
       if (page.kind === 'repo') return repos.data?.some((r) => r.id === page.id) ?? false
+      if (page.kind === 'change') return changes.data?.some((c) => c.id === page.id) ?? false
       if (page.kind === 'extension') {
         const { name, page: id } = splitPageId(page.id)
         const found = extensions.data?.find((one) => one.name === name)
@@ -377,6 +382,8 @@ export function App() {
     (s) => selectedWorkspace !== undefined && (s.big[selectedWorkspace.id] ?? false),
   )
   if (status?.state === 'failed') return <BackendErrorScreen crashes={status.crashes} />
+  const selectedChange =
+    selection?.kind === 'change' ? changes.data?.find((c) => c.id === selection.id) : undefined
   const selectedRepo =
     selection?.kind === 'repo' ? repos.data?.find((r) => r.id === selection.id) : undefined
   const main =
@@ -388,6 +395,13 @@ export function App() {
       <WorkspaceView
         key={selectedWorkspace.id}
         workspace={selectedWorkspace}
+        repos={repos.data ?? []}
+      />
+    ) : selectedChange ? (
+      <ChangeView
+        key={selectedChange.id}
+        change={selectedChange}
+        workspaces={workspaces.data ?? []}
         repos={repos.data ?? []}
       />
     ) : selectedRepo ? (

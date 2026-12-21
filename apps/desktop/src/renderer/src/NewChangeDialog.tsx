@@ -5,7 +5,7 @@ import { create } from 'zustand'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { changesKey } from './changes.ts'
 import { useAddRepository } from './repositories.ts'
-import { useSelection } from './selection.ts'
+import { type Selection, useSelection } from './selection.ts'
 import { useNewChatAgent } from './settings.ts'
 
 /** Whether the New change dialog is open (the New menu, the palette). */
@@ -34,7 +34,7 @@ function Form({ repos, close }: { repos: Repo[]; close: () => void }) {
     return asked.length > 0 ? asked : repos.length === 1 ? [repos[0]?.id ?? ''] : []
   })
   const [warning, setWarning] = useState<string>()
-  const create = useMutation<string[], ProtocolError>({
+  const create = useMutation<{ open: Selection; failed: string[] }, ProtocolError>({
     mutationFn: async () => {
       const text = goal.trim()
       const result = unwrap(
@@ -45,15 +45,24 @@ function Form({ repos, close }: { repos: Repo[]; close: () => void }) {
           initialMessage: { message: text },
         }),
       )
-      return [
-        result.workspaces[0]?.id ?? '',
-        ...result.failed.map((f) => `${repos.find((r) => r.id === f.repoId)?.name}: ${f.message}`),
-      ]
+      const first = result.workspaces[0]
+      return {
+        // Several workspaces open on the change's own page; one, as the workspace.
+        open:
+          result.workspaces.length > 1
+            ? { kind: 'change', id: result.change.id }
+            : first
+              ? { kind: 'workspace', id: first.id }
+              : undefined,
+        failed: result.failed.map(
+          (f) => `${repos.find((r) => r.id === f.repoId)?.name}: ${f.message}`,
+        ),
+      }
     },
-    onSuccess: ([first, ...failed]) => {
+    onSuccess: ({ open, failed }) => {
       void queryClient.invalidateQueries({ queryKey: changesKey })
       void queryClient.invalidateQueries({ queryKey: ['workspaces'] })
-      if (first) select({ kind: 'workspace', id: first })
+      if (open) select(open)
       // Some repositories failed: say so rather than closing on it.
       if (failed.length > 0) setWarning(failed.join('\n'))
       else close()
