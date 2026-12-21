@@ -14,7 +14,9 @@ function Form({ asked, repos }: { asked: AskedStart; repos: Repo[] }) {
   const changes = useChanges()
   const workspaces = useWorkspaces()
   const [goal, setGoal] = useState(request.goal)
-  const [target, setTarget] = useState(NEW)
+  const [wantedChange, setTarget] = useState(request.changeId ?? NEW)
+  // A change that is gone, or archived, isn't offered.
+  const target = changes.data && !changes.data.some((c) => c.id === wantedChange) ? NEW : wantedChange
   const [picked, setPicked] = useState<string[]>(() =>
     request.repositoryIds.length > 0
       ? request.repositoryIds

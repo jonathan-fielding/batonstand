@@ -35,6 +35,8 @@ let toasts: string[]
 let created: NewWorkspace[]
 let opened: string[]
 let reread: number
+/** The app's changes, where it has them; the extension falls back to workspaces where not. */
+let changesApi: Record<string, unknown> | undefined
 /** What Claude was asked, and what it says to each in turn. */
 let asked: { prompt: string; instructions: string }[]
 let claudeSays: (string | Error)[]
@@ -97,6 +99,7 @@ function context(): ExtensionContext {
         }
       },
     },
+    ...(changesApi && { changes: changesApi }),
     workspaceContext: { directory: '.context/ext/jira' },
     claude: {
       ask: async (request: { prompt: string; instructions: string }) => {
@@ -146,6 +149,7 @@ beforeEach(() => {
   created = []
   opened = []
   reread = 0
+  changesApi = undefined
   asked = []
   claudeSays = []
   commands = new Map()
@@ -1264,5 +1268,164 @@ describe('filters', () => {
 
     await run('jira.disconnect')
     expect([...kv.keys()]).toEqual([])
+  })
+})
+
+describe('tickets as changes', () => {
+  type Ticket = {
+    title?: string
+    goal?: string
+    changeId?: string
+    refs?: { key: string; url: string }[]
+    repositoryIds?: string[]
+    files?: { path: string; contents: string }[]
+    firstMessage?: { message: string }
+  }
+  let tickets: Ticket[]
+  let made: { id: string; title: string; archived: boolean }[]
+  /** What the user does with the app's dialog: null cancels; else which change it ends in. */
+  let choose: (ticket: Ticket) => { id: string; title: string; archived: boolean } | null
+
+  beforeEach(() => {
+    deactivate?.()
+    forgetCached()
+    tickets = []
+    made = []
+    let count = 0
+    choose = () => {
+      count += 1
+      const change = { id: `c${count}`, title: `Change ${count}`, archived: false }
+      made.push(change)
+      return change
+    }
+    changesApi = {
+      get: async (ids: string[]) => made.filter((c) => ids.includes(c.id)),
+      start: async (ticket: Ticket) => {
+        tickets.push(ticket)
+        const change = choose(ticket)
+        if (!change) return undefined
+        return {
+          change,
+          workspaces: [{ id: `w-${change.id}`, name: 'AB', repositoryId: 'r1' }],
+          failed: [],
+        }
+      },
+    }
+    activate(context())
+  })
+
+  const assign = async (key: string) => {
+    await board.runAction?.('assign', key)
+  }
+  const heard = (name: string, event: Record<string, unknown>) => events.get(name)?.(event as never)
+
+  it('hands the ticket to the app’s dialog, with its file, link and message', async () => {
+    await connect()
+    await board.getColumns()
+    await assign('AB-1')
+    expect(created).toEqual([])
+    expect(tickets).toHaveLength(1)
+    expect(tickets[0]).toMatchObject({
+      title: 'AB-1: Fix the sign-in form',
+      refs: [{ kind: 'jira', key: 'AB-1', url: `${SITE}/browse/AB-1` }],
+      firstMessage: { message: expect.stringContaining('.context/ext/jira/AB-1.md') },
+      files: [{ path: 'AB-1.md', contents: expect.stringContaining('# AB-1:') }],
+    })
+    expect(jira.statusName('AB-1')).toBe('In Progress')
+    expect((await board.getCards()).find((c) => c.id === 'AB-1')?.linkedWorkspaceId).toBe('w-c1')
+  })
+
+  it('starts nothing when the dialog is cancelled', async () => {
+    await connect()
+    choose = () => null
+    await assign('AB-1')
+    expect(jira.requests.filter((r) => r.method === 'POST')).toEqual([])
+  })
+
+  it('moves the ticket with its change: In review when all are open, Done when merged', async () => {
+    await connect()
+    await board.getColumns()
+    await assign('AB-1')
+    await heard('change.pullRequests', { changeId: 'c1', state: 'open' })
+    expect(jira.statusName('AB-1')).toBe('In Review')
+    await heard('change.pullRequests', { changeId: 'c1', state: 'passing' })
+    expect(jira.statusName('AB-1')).toBe('In Review')
+    await heard('change.pullRequests', { changeId: 'c1', state: 'merged' })
+    expect(jira.statusName('AB-1')).toBe('Done')
+    // Some other change's pull requests aren't its own.
+    await heard('change.pullRequests', { changeId: 'c9', state: 'open' })
+    expect(toasts).toEqual([])
+  })
+
+  it('puts the ticket back to In progress when a workspace joins later', async () => {
+    await connect()
+    await board.getColumns()
+    await assign('AB-1')
+    await heard('change.workspace.added', { changeId: 'c1', workspaceId: 'w2' })
+    expect(jira.statusName('AB-1')).toBe('In Progress')
+    await heard('change.pullRequests', { changeId: 'c1', state: 'open' })
+    expect(jira.statusName('AB-1')).toBe('In Review')
+    await heard('change.workspace.added', { changeId: 'c1', workspaceId: 'w3' })
+    expect(jira.statusName('AB-1')).toBe('In Progress')
+    // And it goes to review again when they are all open.
+    await heard('change.pullRequests', { changeId: 'c1', state: 'open' })
+    expect(jira.statusName('AB-1')).toBe('In Review')
+  })
+
+  it('gives each ticket its own change, and offers a ticket its change again', async () => {
+    await connect()
+    await board.getColumns()
+    await assign('AB-1')
+    await assign('AB-2')
+    expect(tickets.map((t) => t.changeId)).toEqual([undefined, undefined])
+    expect(made.map((c) => c.id)).toEqual(['c1', 'c2'])
+    await assign('AB-1')
+    expect(tickets[2]?.changeId).toBe('c1')
+  })
+
+  it('shares a change among the tickets of one epic when set to', async () => {
+    settings.set('grouping', 'epic')
+    jira.issues.push(
+      { key: 'AB-10', summary: 'Billing', status: '1', type: 'Epic', comments: [] },
+      {
+        key: 'AB-11',
+        summary: 'Invoices',
+        status: '1',
+        type: 'Story',
+        parent: 'AB-10',
+        comments: [],
+      },
+      { key: 'AB-12', summary: 'Plans', status: '1', type: 'Story', parent: 'AB-10', comments: [] },
+    )
+    await connect()
+    await board.getColumns()
+    await assign('AB-11')
+    expect(tickets[0]?.changeId).toBeUndefined()
+    // The second ticket of the epic is offered the first's change; the user joins it.
+    choose = (ticket) => made.find((c) => c.id === ticket.changeId) ?? null
+    await assign('AB-12')
+    expect(tickets[1]?.changeId).toBe('c1')
+    // Both move with it.
+    await heard('change.pullRequests', { changeId: 'c1', state: 'open' })
+    expect(jira.statusName('AB-11')).toBe('In Review')
+    expect(jira.statusName('AB-12')).toBe('In Review')
+  })
+
+  it('offers no change to begin with when it is to ask each time', async () => {
+    settings.set('grouping', 'ask')
+    await connect()
+    await board.getColumns()
+    await assign('AB-1')
+    await assign('AB-1')
+    expect(tickets.map((t) => t.changeId)).toEqual([undefined, undefined])
+  })
+
+  it('doesn’t offer a change that has been archived', async () => {
+    await connect()
+    await board.getColumns()
+    await assign('AB-1')
+    for (const change of made) change.archived = true
+    await assign('AB-1')
+    expect(tickets[1]?.changeId).toBeUndefined()
   })
 })

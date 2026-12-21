@@ -14,7 +14,7 @@
     "directory": "plugins/jira"
   },
   "engines": {
-    "batonstand": "^1.2.0"
+    "batonstand": "^1.6.0"
   },
   "files": [
     "dist/host.js",
@@ -55,11 +55,17 @@
       ],
       "events": [
         "pullRequest.opened",
-        "pullRequest.merged"
+        "pullRequest.merged",
+        "change.pullRequests",
+        "change.workspace.added"
       ],
       "workspaceContext": true,
       "agentTools": true,
-      "claude": true
+      "claude": true,
+      "changes": [
+        "read",
+        "create"
+      ]
     },
     "contributes": {
       "pages": [
@@ -162,6 +168,12 @@
           "title": "Comment on tickets",
           "description": "Say on the ticket which workspace and branch work on it, and link its pull request.",
           "default": true
+        },
+        "grouping": {
+          "type": "string",
+          "title": "Changes for tickets",
+          "description": "How tickets become changes: “ticket” gives each ticket its own change (the default), “epic” puts the tickets of one epic in one change, “ask” offers no change to begin with. The dialog always lets you pick another.",
+          "default": "ticket"
         }
       }
     }

@@ -280,6 +280,8 @@ export interface Changes {
     refs?: ChangeRef[]
     /** Repositories ticked to begin with. */
     repositoryIds?: string[]
+    /** A change the dialog offers to add to, to begin with. */
+    changeId?: string
     firstMessage?: { message?: string; model?: string }
     files?: { path: string; contents: string }[]
   }): Promise<
