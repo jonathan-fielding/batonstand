@@ -14,14 +14,12 @@ import { ExtensionDialogs } from './ExtensionDialogs.tsx'
 import { ExtensionPageView } from './ExtensionPage.tsx'
 import { splitPageId, useExtensionEvents, useExtensions } from './extensions.ts'
 import { GitPanel } from './GitPanel.tsx'
-import { HomeView } from './HomeView.tsx'
 import { Introduction } from './Introduction.tsx'
 import { useIntroduction } from './intro-state.ts'
 import { NewChangeDialog } from './NewChangeDialog.tsx'
 import { NewWorkspaceDialog, useNewWorkspaceDialog } from './NewWorkspaceDialog.tsx'
 import { Overlays } from './Overlays.tsx'
 import { PreviewHost } from './PreviewHost.tsx'
-import { NewProjectDialog } from './ProjectViews.tsx'
 import { usePreviewEvents } from './preview.ts'
 import { useAgentActionRequests } from './pull-requests.ts'
 import { RemoveRepositoryDialog } from './RemoveRepository.tsx'
@@ -50,17 +48,14 @@ import { shownWorkspaceIds, workspaceFor } from './workspace-keys.ts'
 import { useArchivedWorkspaces, useCreateWorkspace, useWorkspaces } from './workspaces.ts'
 
 /**
- * Whether a page has nothing for a right panel: Settings, the app's or a repository's, Home,
+ * Whether a page has nothing for a right panel: Settings, the app's or a repository's,
  * the Dashboard and Artifacts. With no repository yet, the welcome keeps it.
  */
 const hasNoRightPanel = (selection: Selection, hasRepos: boolean) =>
   selection?.kind === 'settings' ||
   selection?.kind === 'repo' ||
   selection?.kind === 'extension' ||
-  (hasRepos &&
-    (selection?.kind === 'home' ||
-      selection?.kind === 'dashboard' ||
-      selection?.kind === 'artifacts'))
+  (hasRepos && (selection?.kind === 'dashboard' || selection?.kind === 'artifacts'))
 
 function statusText(status: BackendStatus | undefined): string {
   switch (status?.state) {
@@ -221,9 +216,9 @@ function useMenuCommands(
           useCenterTabs.getState().requestToggle()
         }
         break
-      case 'open-home':
+      case 'open-dashboard':
         if (!document.querySelector('dialog[open]')) {
-          useSelection.getState().select({ kind: 'home' })
+          useSelection.getState().select({ kind: 'dashboard' })
         }
         break
       case 'find-plugins':
@@ -396,9 +391,7 @@ export function App() {
         repos={repos.data ?? []}
       />
     ) : selectedRepo ? (
-      <RepositoryView key={selectedRepo.id} repo={selectedRepo} repos={repos.data ?? []} />
-    ) : hasRepos && selection?.kind === 'home' ? (
-      <HomeView workspaces={workspaces.data} archived={archived.data} repos={repos.data ?? []} />
+      <RepositoryView key={selectedRepo.id} repo={selectedRepo} />
     ) : hasRepos && selection?.kind === 'dashboard' ? (
       <DashboardView
         workspaces={workspaces.data ?? []}
@@ -432,7 +425,6 @@ export function App() {
             {main}
             <NewWorkspaceDialog repos={repos.data ?? []} />
             <NewChangeDialog repos={repos.data ?? []} />
-            <NewProjectDialog repos={repos.data ?? []} />
             <Overlays
               workspace={selectedWorkspace}
               workspaces={workspaces.data ?? []}

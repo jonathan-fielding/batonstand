@@ -359,8 +359,6 @@ export {
   type SettingKey,
   type SettingKeyOf,
   type SettingType,
-  SIDEBAR_LAYOUT_SETTING,
-  SidebarLayout,
   settingDefinition,
 } from './settings.ts'
 export {

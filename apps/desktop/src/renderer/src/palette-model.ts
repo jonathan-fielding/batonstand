@@ -14,8 +14,6 @@ export interface PaletteItem {
   detail?: string
   /** The menu's shortcut for the same action. */
   shortcut?: string
-  /** Opens a page inside the palette instead of closing it. */
-  page?: 'move-to-section'
   run?: () => void
 }
 

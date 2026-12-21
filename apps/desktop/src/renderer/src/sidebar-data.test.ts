@@ -68,8 +68,6 @@ describe('sidebar changes', () => {
       'workspaces',
       'changes',
       'repos',
-      'sections',
-      'groups',
       'sessions',
       'reviews',
       'artifacts-all',

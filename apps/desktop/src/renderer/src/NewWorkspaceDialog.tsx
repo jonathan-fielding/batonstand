@@ -85,19 +85,16 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
     enabled: repoId !== null,
     queryFn: async () => unwrap(await window.api.invoke('repos.branches', { id: repoId ?? '' })),
   })
-  // A project's workspace starts from each repository's default branch, and from nothing else.
-  const project = repos.find((r) => r.id === repoId)?.kind === 'project'
   const [branch, setBranch] = useState<string | null>(null)
   const [picking, setPicking] = useState(() => useNewWorkspaceDialog.getState().picking)
   const [from, setFrom] = useState<PickedSource>()
   // The branch: the user's pick, else the one last used here, else the repository's default.
   const remembered = repoId ? memory.branches[repoId] : undefined
   const available = branches.data?.branches ?? []
-  const targetBranch = project
-    ? undefined
-    : (from?.targetBranch ??
-      branch ??
-      (remembered && available.includes(remembered) ? remembered : branches.data?.defaultBranch))
+  const targetBranch =
+    from?.targetBranch ??
+    branch ??
+    (remembered && available.includes(remembered) ? remembered : branches.data?.defaultBranch)
 
   const defaultModel = useDefaultModel()
   const slashCommands = useSlashCommands()
@@ -157,7 +154,7 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
       onKeyDown={(event) => {
         // ⌘I: the create-from picker.
         const create = event.metaKey && !event.shiftKey && event.key.toLowerCase() === 'i'
-        if (create && repoId && !project) {
+        if (create && repoId) {
           event.preventDefault()
           setPicking((open) => !open)
         }
@@ -187,13 +184,11 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
           {repos.length === 0 && <option value="">No repositories yet</option>}
           {repos.map((repo) => (
             <option key={repo.id} value={repo.id}>
-              {repo.kind === 'project' ? `${repo.name} (project)` : repo.name}
+              {repo.name}
             </option>
           ))}
         </select>
-        {project ? (
-          <span className="text-xs text-fg-muted">from each repository’s default branch</span>
-        ) : (
+        {
           <>
             <span className="text-xs text-fg-muted">from</span>
             <select
@@ -224,7 +219,7 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
               Create from
             </button>
           </>
-        )}
+        }
       </div>
       {from && (
         <p data-testid="create-from" className="flex items-center gap-2 text-sm">
@@ -239,7 +234,7 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
           </button>
         </p>
       )}
-      {picking && repoId && !project && (
+      {picking && repoId && (
         <CreateFromPicker
           repoId={repoId}
           branches={available}
