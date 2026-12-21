@@ -1,13 +1,125 @@
 import { type AgentType, chatChoice, isAgentType, type Session, unwrap } from '@batonstand/protocol'
 import { Composer, type ModelChoice } from '@batonstand/ui/composer'
 import { ApprovalCard, Transcript } from '@batonstand/ui/transcript'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
+import { useCommands } from './commands.ts'
 import { useComposerState } from './composer-state.ts'
 import { useFollowNewest } from './follow-newest.ts'
 import { useSessionFeed, useSessionStream } from './session-stream.ts'
 import { useInterrupt, useResolveApproval } from './sessions.ts'
 import { useNewChatChoice } from './settings.ts'
+
+/** The chats of a change: its coordinator, and any others made to ask about the whole of it. */
+export function ChangeChats({
+  changeId,
+  targets,
+}: {
+  changeId: string
+  targets: { id: string; name: string }[]
+}) {
+  const queryClient = useQueryClient()
+  const key = ['changes', 'chats', changeId]
+  // The coordinator is made on first look; the other chats are listed once it is.
+  const coordinator = useQuery({
+    queryKey: ['changes', 'coordinator', changeId],
+    queryFn: async () => unwrap(await window.api.invoke('changes.coordinator', { id: changeId })),
+    staleTime: Number.POSITIVE_INFINITY,
+  })
+  const chats = useQuery({
+    queryKey: key,
+    enabled: coordinator.data !== undefined,
+    queryFn: async () =>
+      unwrap(await window.api.invoke('changes.chats', { id: changeId })).sessions,
+  })
+  const [picked, setPicked] = useState<string>()
+  const add = useMutation<Session, Error>({
+    mutationFn: async () =>
+      unwrap(await window.api.invoke('changes.createChat', { changeId })).session,
+    onSuccess: (session) => {
+      void queryClient.invalidateQueries({ queryKey: key })
+      setPicked(session.id)
+    },
+  })
+  const close = useMutation<void, Error, string>({
+    mutationFn: async (sessionId) => {
+      unwrap(await window.api.invoke('sessions.close', { sessionId }))
+    },
+    onSuccess: () => {
+      setPicked(undefined)
+      void queryClient.invalidateQueries({ queryKey: key })
+    },
+  })
+  const list = (chats.data ?? []).filter((c) => c.id !== coordinator.data?.session.id)
+  // Ctrl+Tab walks the tabs, the coordinator first.
+  useCommands((command) => {
+    if (command !== 'next-tab' && command !== 'previous-tab') return
+    if (document.querySelector('dialog[open]')) return
+    const ids = ['', ...list.map((c) => c.id)]
+    const at = Math.max(0, ids.indexOf(picked ?? ''))
+    const to = ids[(at + (command === 'next-tab' ? 1 : -1) + ids.length) % ids.length]
+    setPicked(to || undefined)
+  })
+  const current = list.find((c) => c.id === picked)
+  const tab =
+    'rounded-md px-2 py-1 text-fg-muted hover:bg-fg/5 aria-selected:bg-fg/10 aria-selected:text-fg'
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div
+        role="tablist"
+        aria-label="Chats of this change"
+        className="flex flex-wrap items-center gap-1 text-sm"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={!current}
+          className={tab}
+          onClick={() => setPicked(undefined)}
+        >
+          Coordinator
+        </button>
+        {list.map((c, n) => (
+          <button
+            key={c.id}
+            type="button"
+            role="tab"
+            aria-selected={c.id === current?.id}
+            className={tab}
+            onClick={() => setPicked(c.id)}
+          >
+            {c.title ?? `Chat ${n + 1}`}
+          </button>
+        ))}
+        <button
+          type="button"
+          aria-label="New chat in this change"
+          title="New chat about the whole change"
+          className={tab}
+          disabled={add.isPending}
+          onClick={() => add.mutate()}
+        >
+          +
+        </button>
+        {current && (
+          <button
+            type="button"
+            className={`${tab} ml-auto`}
+            onClick={() => close.mutate(current.id)}
+          >
+            Close chat
+          </button>
+        )}
+      </div>
+      <ChangeChat
+        key={current?.id ?? 'coordinator'}
+        changeId={changeId}
+        targets={targets}
+        chat={current}
+      />
+    </div>
+  )
+}
 
 /**
  * A chat about a whole change: its coordinator, which reads every workspace and messages their
@@ -16,8 +128,11 @@ import { useNewChatChoice } from './settings.ts'
 export function ChangeChat({
   changeId,
   targets = [],
+  chat,
 }: {
   changeId: string
+  /** One of its other chats, instead of the coordinator. */
+  chat?: Session
   /** The change's workspaces, which a message can go to instead of the coordinator. */
   targets?: { id: string; name: string }[]
 }) {
@@ -25,8 +140,9 @@ export function ChangeChat({
     queryKey: ['changes', 'coordinator', changeId],
     queryFn: async () => unwrap(await window.api.invoke('changes.coordinator', { id: changeId })),
     staleTime: Number.POSITIVE_INFINITY,
+    enabled: chat === undefined,
   })
-  const session = coordinator.data?.session
+  const session = chat ?? coordinator.data?.session
   if (coordinator.error) {
     return (
       <p role="alert" className="text-sm text-danger">
@@ -35,10 +151,57 @@ export function ChangeChat({
     )
   }
   if (!session) return <p className="text-sm text-fg-muted">Starting the coordinator…</p>
-  return <Chat key={session.id} session={session} targets={targets} />
+  return (
+    <Chat
+      key={session.id}
+      session={session}
+      targets={targets}
+      changeId={changeId}
+      coordinator={chat === undefined}
+    />
+  )
 }
 
-function Chat({ session, targets }: { session: Session; targets: { id: string; name: string }[] }) {
+/** What each workspace's agent said last, labelled with its repository. */
+function Replies({ changeId }: { changeId: string }) {
+  const replies = useQuery({
+    queryKey: ['changes', 'replies', changeId],
+    queryFn: async () =>
+      unwrap(await window.api.invoke('changes.replies', { id: changeId })).replies,
+    refetchInterval: 5000,
+  })
+  const said = (replies.data ?? []).filter((r) => r.text)
+  if (said.length === 0) return null
+  return (
+    <ul aria-label="Latest from each agent" className="flex flex-col gap-1 text-xs">
+      {said.map((r) => (
+        <li key={r.workspaceId} className="rounded-md border border-border px-2 py-1">
+          <b>{r.repo}</b>
+          <span className="line-clamp-2 whitespace-pre-wrap text-fg-muted">{r.text}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** Things worth asking a change's coordinator first. */
+const SUGGESTIONS = [
+  'Plan the work across the repositories so each part can ship on its own.',
+  'Summarize where each workspace stands and what is left.',
+  'Check how the parts fit together and flag anything that could break if released in a different order.',
+]
+
+function Chat({
+  session,
+  targets,
+  changeId,
+  coordinator,
+}: {
+  session: Session
+  targets: { id: string; name: string }[]
+  changeId: string
+  coordinator: boolean
+}) {
   /** Who the next message is for: the coordinator, or one workspace's agent. */
   const [to, setTo] = useState('')
   useSessionStream(session.id)
@@ -101,6 +264,22 @@ function Chat({ session, targets }: { session: Session; targets: { id: string; n
           <Transcript events={feed.events} forkShortcut="" />
         </div>
       </section>
+      {coordinator && feed.events.length === 0 && (
+        <div className="flex flex-wrap gap-1.5" aria-label="Suggestions">
+          {SUGGESTIONS.map((text) => (
+            <button
+              key={text}
+              type="button"
+              disabled={send.isPending}
+              onClick={() => send.mutate(text)}
+              className="rounded-md border border-border px-2 py-1 text-left text-xs hover:bg-fg/5"
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+      )}
+      {coordinator && <Replies changeId={changeId} />}
       {feed.approvals.map((request) => (
         <ApprovalCard
           key={request.requestId}

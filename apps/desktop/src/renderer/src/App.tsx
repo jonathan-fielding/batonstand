@@ -270,8 +270,13 @@ function useMenuCommands(
       case 'workspace-9': {
         if (document.querySelector('dialog[open]')) break
         const { selection, select } = useSelection.getState()
-        const id = workspaceFor(command, shownWorkspaceIds(), selection?.id)
-        if (id) select({ kind: 'workspace', id })
+        const id = workspaceFor(
+          command,
+          shownWorkspaceIds(),
+          selection?.kind === 'change' ? `change:${selection.id}` : selection?.id,
+        )
+        if (id?.startsWith('change:')) select({ kind: 'change', id: id.slice('change:'.length) })
+        else if (id) select({ kind: 'workspace', id })
         break
       }
       case 'open-settings':
@@ -341,6 +346,11 @@ export function App() {
   useEffect(
     () =>
       window.api.onOpenWorkspace((id, sessionId) => {
+        // A change's own chat: its page.
+        if (id.startsWith('change:')) {
+          useSelection.getState().select({ kind: 'change', id: id.slice('change:'.length) })
+          return
+        }
         // The chat may have been closed since.
         void window.api.invoke('sessions.reopen', { sessionId })
         useActiveChats.getState().activate(id, sessionId)

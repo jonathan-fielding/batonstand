@@ -126,4 +126,86 @@ describe('attention', () => {
     expect(sent).toMatchObject([{ title: 'Add team billing · web' }])
     attention.stop()
   })
+
+  it('opens the change’s page for its coordinator', async () => {
+    const change = await db.write('createChange', { title: 'Plan' })
+    const session = await db.write('createSession', {
+      workspaceId: null,
+      changeId: change.id,
+      agentType: 'claude',
+    } as never)
+    const sent: unknown[] = []
+    const attention = createAttention({
+      db,
+      sidebarUpdates,
+      host: {
+        call: (async (method: string, input: unknown) => {
+          if (method === 'attention.notify') sent.push(input)
+          return {}
+        }) as never,
+      },
+    })
+    attention.notify({ sessionId: session.id, kind: 'needs_input', request: 'plan' })
+    expect(sent).toMatchObject([
+      { workspaceId: `change:${change.id}`, title: 'Plan · coordinator' },
+    ])
+    attention.stop()
+  })
+
+  it('says once when every pull request of a change is ready, then when all are merged', async () => {
+    const repo = await db.write('createRepo', { name: 'shop', rootPath: dir.path('shop') })
+    const change = await db.write('createChange', { title: 'Ship it' })
+    const pulls = []
+    for (const name of ['s1', 's2']) {
+      const w = await db.write('createWorkspace', {
+        repoId: repo.id,
+        changeId: change.id,
+        name,
+        branch: name,
+        directoryPath: dir.path(name),
+      })
+      pulls.push(
+        await db.write('linkPullRequest', {
+          workspaceId: w.id,
+          githubRepo: 'acme/shop',
+          number: pulls.length + 1,
+          url: `https://github.com/acme/shop/pull/${pulls.length + 1}`,
+          linkedBy: 'branch',
+        }),
+      )
+    }
+    const sent: { body: string }[] = []
+    const attention = createAttention({
+      db,
+      sidebarUpdates,
+      host: {
+        call: (async (method: string, input: { body: string }) => {
+          if (method === 'attention.notify') sent.push(input)
+          return {}
+        }) as never,
+      },
+    })
+    const status = {
+      nodeId: 'n',
+      mergeable: 'MERGEABLE',
+      mergeState: 'CLEAN',
+      reviewDecision: null,
+      headSha: 'a',
+      checksState: 'success',
+      checks: [],
+      unresolvedThreads: 0,
+    }
+    for (const p of pulls)
+      await db.write('updatePullRequest', { id: p.id, state: 'open', status } as never)
+    sidebarUpdates.notify()
+    await tick()
+    sidebarUpdates.notify()
+    await tick()
+    expect(sent.filter((n) => n.body.includes('ready'))).toHaveLength(1)
+    for (const p of pulls) await db.write('updatePullRequest', { id: p.id, state: 'merged' })
+    sidebarUpdates.notify()
+    await tick()
+    expect(sent.filter((n) => n.body.includes('merged'))).toHaveLength(1)
+    attention.stop()
+  })
 })

@@ -746,6 +746,20 @@ export const commands = {
     input: z.object({ id: z.string(), agent: z.enum(AGENT_TYPES).optional() }),
     output: z.object({ session: Session }),
   }),
+  /** What each live workspace's agent said last, cut short: the coordinator's labelled replies. */
+  'changes.replies': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({
+      replies: z.array(
+        z.object({ workspaceId: z.string(), repo: z.string(), text: z.string().nullable() }),
+      ),
+    }),
+  }),
+  /** A change's open chats other than its coordinator, oldest first. */
+  'changes.chats': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({ sessions: z.array(Session) }),
+  }),
   /** A chat about a whole change, not in any one workspace. */
   'changes.createChat': defineCommand({
     input: z.object({ changeId: z.string(), agent: z.enum(AGENT_TYPES).optional() }),

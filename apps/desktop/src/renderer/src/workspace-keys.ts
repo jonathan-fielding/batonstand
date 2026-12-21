@@ -5,9 +5,12 @@ import type { MenuCommand } from '@batonstand/protocol'
  * sorted, and without those in closed groups.
  */
 export const shownWorkspaceIds = (): string[] =>
-  [...document.querySelectorAll<HTMLElement>('button[data-row][data-id]')].map(
-    (row) => row.dataset.id ?? '',
-  )
+  [
+    ...document.querySelectorAll<HTMLElement>(
+      // A change closed in the sidebar is one stop, as its page.
+      'button[data-row][data-id], li[data-change][data-collapsed]',
+    ),
+  ].map((row) => (row.dataset.change ? `change:${row.dataset.change}` : (row.dataset.id ?? '')))
 
 /** The workspace ⌘1–9 or ⌥⌘↑/↓ goes to, from those listed and the one on screen. */
 export function workspaceFor(

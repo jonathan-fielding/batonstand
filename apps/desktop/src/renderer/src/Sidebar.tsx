@@ -366,7 +366,11 @@ function ChangeList({
   return (
     <ul className="flex flex-col gap-1">
       {groups.map(({ change, members }) => (
-        <li key={change.id} data-change={change.id}>
+        <li
+          key={change.id}
+          data-change={change.id}
+          data-collapsed={collapsed[change.id] ? '' : undefined}
+        >
           <GroupHeader
             open={!collapsed[change.id]}
             onToggle={() => toggle(change.id)}
@@ -792,6 +796,7 @@ export function Sidebar({
         </button>
         <button
           type="button"
+          data-tour="new-change"
           onClick={() => useNewChangeDialog.getState().show()}
           className={`${NAV_ITEM} hover:bg-fg/5`}
         >

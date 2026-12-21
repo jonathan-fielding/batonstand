@@ -62,13 +62,74 @@ export function createAttention({
     count = next
     void host.call('attention.badge', { count }).catch(failed)
   }
-  const stop = sidebarUpdates.subscribe(badge)
+  /** What each change last said about its pull requests, so a notice goes out once. */
+  const said = new Map<string, 'ready' | 'done' | null>()
+  const checkChanges = () => {
+    for (const change of db.reads.listChanges({})) {
+      const live = db.reads.listChangeWorkspaces(change.id).filter((w) => w.archivedAt === null)
+      const pulls = live.map((w) =>
+        db.reads.listPullRequests(w.id).find((p) => p.state !== 'closed'),
+      )
+      let now: 'ready' | 'done' | null = null
+      if (live.length > 1 && pulls.every((p) => p)) {
+        if (pulls.every((p) => p?.state === 'merged')) now = 'done'
+        else if (
+          pulls.every(
+            (p) =>
+              p?.state === 'open' &&
+              p.status?.checksState === 'success' &&
+              (p.status.reviewDecision === null || p.status.reviewDecision === 'APPROVED') &&
+              p.status.mergeable !== 'CONFLICTING',
+          )
+        ) {
+          now = 'ready'
+        }
+      }
+      const before = said.get(change.id)
+      said.set(change.id, now)
+      // The first look is what was already so: only changes after it are news.
+      if (before === undefined || before === now || now === null) continue
+      void host
+        .call('attention.notify', {
+          workspaceId: `change:${change.id}`,
+          sessionId: change.coordinatorSessionId ?? change.id,
+          title: `${change.title ?? 'Change'}`.slice(0, 200),
+          body:
+            now === 'ready'
+              ? 'Every pull request is ready to merge.'
+              : 'Every pull request is merged.',
+          notification: db.reads.getSetting(NOTIFICATIONS_SETTING),
+          sound: db.reads.getSetting(SOUND_SETTING),
+        })
+        .catch(failed)
+    }
+  }
+  const stop = sidebarUpdates.subscribe(() => {
+    badge()
+    checkChanges()
+  })
   badge()
+  checkChanges()
 
   return {
     notify(event: AttentionEvent) {
       const session = db.reads.getSession(event.sessionId)
-      // A change's chats are told of on the change, once it has a page of its own.
+      // A change's own chats are told of on the change's page: its id stands for a workspace's.
+      if (session && !session.workspaceId && session.changeId) {
+        const change = db.reads.getChange(session.changeId)
+        if (!change) return
+        void host
+          .call('attention.notify', {
+            workspaceId: `change:${change.id}`,
+            sessionId: event.sessionId,
+            title: `${change.title ?? 'Change'} · coordinator`.slice(0, 200),
+            body: describe(event),
+            notification: db.reads.getSetting(NOTIFICATIONS_SETTING),
+            sound: db.reads.getSetting(SOUND_SETTING),
+          })
+          .catch(failed)
+        return
+      }
       const workspace = session?.workspaceId && db.reads.getWorkspace(session.workspaceId)
       const repo = workspace && db.reads.getRepo(workspace.repoId)
       if (!workspace || !repo) return
