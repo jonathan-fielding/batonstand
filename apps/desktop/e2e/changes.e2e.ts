@@ -78,4 +78,34 @@ describe('changes', () => {
     expect(await change.count()).toBe(1)
     await expect.poll(() => change.locator('[data-workspace]').count()).toBe(2)
   }, 60_000)
+
+  it('shows the change as one card on the Dashboard, which moves as a whole', async () => {
+    await page.getByRole('button', { name: 'Dashboard', exact: true }).click()
+    const dashboard = page.getByRole('region', { name: 'Dashboard' })
+    await dashboard.waitFor()
+    const cards = dashboard.locator('li[data-card]')
+    await expect.poll(() => cards.count()).toBe(1)
+    const card = cards.first()
+    expect(await card.getAttribute('data-id')).toMatch(/^change:/)
+    // Dropped as a hand would (the events are sent: the real drag misses a card whose agents are
+    // still updating it).
+    await page.evaluate(() => {
+      const card = document.querySelector('li[data-card]') as HTMLElement
+      const column = document.querySelector('[data-column="in-review"]') as HTMLElement
+      const data = new DataTransfer()
+      const fire = (el: HTMLElement, type: string) =>
+        el.dispatchEvent(
+          new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }),
+        )
+      fire(card, 'dragstart')
+      fire(column, 'dragover')
+      fire(column, 'drop')
+    })
+    await expect
+      .poll(async () => ({
+        moved: await dashboard.locator('[data-column="in-review"] li[data-card]').count(),
+        alert: await page.getByRole('alert').allTextContents(),
+      }))
+      .toEqual({ moved: 1, alert: [] })
+  }, 30_000)
 })
