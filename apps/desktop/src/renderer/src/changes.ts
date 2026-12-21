@@ -65,6 +65,7 @@ type ChangeCommand =
   | 'changes.clearBreaking'
   | 'changes.setDependsOn'
   | 'changes.removeWorkspace'
+  | 'changes.setStatus'
 
 /** Runs one of a change's commands, then refreshes what shows changes and workspaces. */
 export function useChangeCommand<K extends ChangeCommand>(command: K) {
