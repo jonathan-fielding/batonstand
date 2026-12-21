@@ -2,6 +2,7 @@
 // `--workspaces-dir=`, then one message carrying a MessagePort; everything after that goes over
 // the port.
 // stdout and stderr go to backend.log (main captures them), so plain console output is logged.
+
 import { join } from 'node:path'
 import { createLogger, LOG_FILES, RotatingFile } from '@batonstand/logger'
 import {
@@ -17,6 +18,8 @@ import {
 import { createArtifactService } from './artifacts/service.ts'
 import { createArtifactTools } from './artifacts/tools.ts'
 import { createAttention } from './attention.ts'
+import { createCoordinatorWaker } from './changes/coordinator.ts'
+import { type ChangeToolHandlers, createChangeTools } from './changes/tools.ts'
 import { pruneCheckpoints } from './checkpoints/prune.ts'
 import { turnCheckpointer } from './checkpoints/turns.ts'
 import { openDatabase } from './db/index.ts'
@@ -169,6 +172,7 @@ const agentOptions = {
     : undefined,
   githubEnv,
   sessionTools: () => sessionTools,
+  changeTools: () => changeTools,
   artifactTools: () => artifactTools,
   artifactsEnabled: () => artifacts.enabled(),
   diffCommentsTool: () => db.reads.getSetting(DIFF_COMMENTS_TOOL_SETTING),
@@ -237,7 +241,10 @@ const sessions = createSessionService({
   checkpoint: turnCheckpointer(agentLog.child('checkpoints')),
   onAttention: (event) => attention?.notify(event),
   // A pull request the agent opened, or one from the branch, gets linked.
-  onTurnEnd: ({ workspaceId, events }) => void pullRequests?.afterTurn(workspaceId, events),
+  onTurnEnd: (turn) => {
+    void pullRequests?.afterTurn(turn.workspaceId, turn.events)
+    void coordinators?.afterTurn(turn)
+  },
   // Names the branch and chat in the background; the turn doesn't wait for it.
   onFirstMessage: (context) =>
     void nameAfterFirstMessage({ db, ...context, generate, log: namingLog }),
@@ -250,6 +257,17 @@ sessions.watchUsageLimits()
 
 const terminals = createTerminalService({ db, dataDir, githubEnv })
 const spotlight = createSpotlightService({ db, logger: agentLog.child('spotlight') })
+/** Wakes a change's coordinator when an agent finishes what it asked. */
+const coordinators = createCoordinatorWaker({ db, sessions })
+/** The tools of a change's chats, and of the agents of a change of several. */
+const changeTools: ChangeToolHandlers = createChangeTools({
+  db,
+  sessions,
+  log: sessionLog,
+  changeFolder,
+  diff: (workspaceId, input) =>
+    sessionTools.GetWorkspaceDiff(input, { sessionId: '', workspaceId }),
+})
 /** The tools every chat gets. */
 const sessionTools: SessionToolHandlers = createSessionTools({
   db,

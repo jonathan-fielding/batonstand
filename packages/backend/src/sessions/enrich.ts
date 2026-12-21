@@ -45,6 +45,7 @@ function changeLines(change: NonNullable<WorkspaceContext['change']>): string[] 
     `This workspace is part of a change, "${change.title}", carried out with other workspaces, each with an agent of its own:`,
     ...change.others.map((o) => `- ${o.repo}: ${o.directory}, on the branch ${o.branch}.`),
     `Notes shared by all of them are in ${change.notes}: read them before you start, and write there what the others need to know, such as the shape of an API you add.`,
+    ...INDEPENDENT,
   ]
 }
 
@@ -52,6 +53,8 @@ function changeLines(change: NonNullable<WorkspaceContext['change']>): string[] 
 export interface ChangeChatContext {
   /** The change's own folder, which the chat works in. */
   directory: string
+  /** The change's coordinator, or a chat that only reads. */
+  role: 'coordinator' | 'context'
   githubRepo?: undefined
   change: {
     title: string
@@ -303,20 +306,45 @@ function projectBlock(workspace: WorkspaceContext, checkouts: readonly CheckoutC
 }
 
 /** The block before the first message of a chat about a whole change. */
-function changeBlock({ directory, change }: ChangeChatContext): string {
-  return instruction([
-    'You are working in Batonstand, a Mac app that runs coding agents side by side, each in its own git worktree.',
-    `This chat is about a change, "${change.title}", carried out in several workspaces, each with an agent of its own.`,
+function changeBlock({ directory, role, change }: ChangeChatContext): string {
+  const workspaces = [
     ...(change.goal ? [`What it is for: ${change.goal}`] : []),
     'Its workspaces:',
     ...change.workspaces.map(
       (w) =>
         `- ${w.repo}: ${w.directory}, on the branch ${w.branch}, to merge into ${w.targetBranch}.`,
     ),
-    `Your own folder is ${directory}: use it for notes and files. Don't change files in the workspaces: their agents do that.`,
+  ]
+  if (role === 'context') {
+    return instruction([
+      'You are working in Batonstand, a Mac app that runs coding agents side by side, each in its own git worktree.',
+      `This chat is about a change, "${change.title}", carried out in several workspaces, each with an agent of its own.`,
+      ...workspaces,
+      'ReadChange and ReadWorkspaceDiff show where things stand. You only read: the workspaces’ agents make the changes, and you don’t message them.',
+      `Your own folder is ${directory}: use it for notes and files.`,
+      ...CLOSING,
+    ])
+  }
+  return instruction([
+    'You are working in Batonstand, a Mac app that runs coding agents side by side, each in its own git worktree.',
+    `You coordinate a change, "${change.title}", carried out in several workspaces, each with an agent of its own.`,
+    ...workspaces,
+    'Plan the work across them, then give each agent its part with MessageWorkspace. You are told when one finishes; ReadChange, ReadWorkspaceDiff and WaitForWorkspaces show where things stand.',
+    ...INDEPENDENT,
+    'Keep decisions and contracts in the change’s notes with UpdateNotes: every agent reads them.',
+    `You don't change files in the workspaces, open pull requests or merge: their agents and the user do. Your own folder is ${directory}, for your notes and files.`,
     ...CLOSING,
   ])
 }
+
+/**
+ * The rule every part of a change of several keeps: it works and ships on its own, whatever
+ * order the repositories are released in. A part that can't is said out loud.
+ */
+const INDEPENDENT = [
+  'The repositories may be released in any order, and one may not be released at all, so each workspace’s part must work and ship on its own: add new things alongside the old, accept old and new shapes while both are in use, put new behaviour behind a flag or a default, and never assume another repository has changed.',
+  'If a part can’t work without another, tell the user plainly: why, and which repository has to be released first.',
+]
 
 /** The block before a session's first message. */
 export function workspaceBlock(workspace: ChatContext): string {

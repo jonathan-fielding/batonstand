@@ -38,6 +38,7 @@ export function changeMapper(
       branch: row.branch,
       workspaceIds: workspaces.map((workspace) => workspace.id),
       refs: refs.get(row.id) ?? [],
+      coordinatorSessionId: row.coordinatorSessionId,
       status:
         row.manualStatus ?? changeStatus(workspaces.map((w) => workspaceStatus(w.id) ?? 'backlog')),
       createdAt: row.createdAt,

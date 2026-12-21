@@ -668,6 +668,13 @@ export function createCommandHandlers({
       }
       if (done.state === 'ready') await sendQueued(done.id)
     })
+    // The others' agents now share a change: they get its tools when they next start a turn.
+    if (input.changeId && sessions) {
+      const ids = db.reads
+        .listChangeWorkspaces(input.changeId)
+        .flatMap((member) => sessions.list(member.id).map((chat) => chat.id))
+      sessions.refreshRunners(ids)
+    }
     return { workspace: workspaceMapper(db)(workspace), sessionId, initialized }
   }
 
@@ -1181,6 +1188,9 @@ export function createCommandHandlers({
       writeNotes(changeFolder(id), text)
       return {}
     },
+    'changes.coordinator': async ({ id, agent }) => ({
+      session: await requireSessions(sessions).coordinator(id, { agent }),
+    }),
     'changes.createChat': async ({ changeId, agent }) => ({
       session: await requireSessions(sessions).createChat(changeId, { agent }),
     }),

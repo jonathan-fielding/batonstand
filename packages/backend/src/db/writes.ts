@@ -338,7 +338,10 @@ export const writeOps = {
       id,
       ...values
     }: { id: string } & Partial<
-      Pick<typeof changes.$inferInsert, 'title' | 'goal' | 'branch' | 'manualStatus' | 'archivedAt'>
+      Pick<
+        typeof changes.$inferInsert,
+        'title' | 'goal' | 'branch' | 'manualStatus' | 'archivedAt' | 'coordinatorSessionId'
+      >
     >,
   ) {
     return db.update(changes).set(values).where(eq(changes.id, id)).returning().get()

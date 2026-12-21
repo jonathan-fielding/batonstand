@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type RecordedTurn, recordedQuery } from '@batonstand/agent-claude'
-import { ANTHROPIC_API_KEY_SECRET } from '@batonstand/protocol'
+import { type RecordedTurn, recordedQuery, serverTools } from '@batonstand/agent-claude'
+import { ANTHROPIC_API_KEY_SECRET, SESSION_TOOLS_SERVER } from '@batonstand/protocol'
 import { describe, expect, it } from 'vitest'
 import { FakeAgent } from '../../../agent-copilot/src/fake-agent.ts'
 import { loginShellEnv } from '../workspaces/shell-env.ts'
@@ -52,6 +52,64 @@ async function optionsFor(apiKey: string | undefined) {
   runner.close()
   return replay.runs[0]?.options
 }
+
+/** The names of the app's tools a chat starts with, by its part in a change. */
+async function appToolNames(change?: {
+  id: string
+  role: 'coordinator' | 'context' | 'workspace'
+}) {
+  const replay = recordedQuery(turns)
+  const tool = async () => ''
+  const factory = claudeRunnerFactory({
+    query: replay.fake,
+    secrets: { get: async () => undefined },
+    changeTools: () => ({
+      ReadChange: tool,
+      ReadWorkspaceDiff: tool,
+      MessageWorkspace: tool,
+      WaitForWorkspaces: tool,
+      UpdateNotes: tool,
+    }),
+  })
+  const context = change
+    ? {
+        ...rows,
+        ...(change.role !== 'workspace' && { workspace: undefined, repo: undefined }),
+        change,
+      }
+    : rows
+  let idle: () => void = () => {}
+  const done = new Promise<void>((resolve) => (idle = resolve))
+  const runner = await factory(context, {
+    onOutput: () => {},
+    onStatus: (status) => status === 'idle' && idle(),
+  })
+  runner.send({ turnId: 't1', userMessageId: 'm1', prompt: 'hi' })
+  await done
+  runner.close()
+  const options = replay.runs[0]?.options
+  const server = options?.mcpServers?.[SESSION_TOOLS_SERVER]
+  return { tools: server ? serverTools(server).map((t) => t.name) : [] }
+}
+
+describe('the change tools a chat starts with', () => {
+  it('follow its part in the change', async () => {
+    expect((await appToolNames({ id: 'c', role: 'coordinator' })).tools).toEqual([
+      'ReadChange',
+      'ReadWorkspaceDiff',
+      'MessageWorkspace',
+      'WaitForWorkspaces',
+      'UpdateNotes',
+    ])
+    expect((await appToolNames({ id: 'c', role: 'context' })).tools).toEqual([
+      'ReadChange',
+      'ReadWorkspaceDiff',
+    ])
+    const workspace = await appToolNames({ id: 'c', role: 'workspace' })
+    expect(workspace.tools).toEqual(['ReadChange', 'MessageWorkspace'])
+    expect((await appToolNames()).tools).toEqual([])
+  })
+})
 
 describe('claudeRunnerFactory', () => {
   it('signs Claude Code in with the API key from Settings when there is one', async () => {
