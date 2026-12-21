@@ -117,4 +117,24 @@ describe('changes', () => {
       }))
       .toEqual({ moved: 1, alert: [] })
   }, 30_000)
+
+  it('archives the whole change after asking', async () => {
+    await page.locator('[data-change] button[aria-label^="Open "]').first().click({ force: true })
+    await page.locator('[data-change-page]').waitFor()
+    await page.getByRole('button', { name: 'Archive change' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Archive this change?' })
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await dialog.waitFor({ state: 'detached' })
+    await page.getByRole('button', { name: 'Archive change' }).click()
+    await dialog.getByRole('button', { name: 'Archive', exact: true }).click()
+    await expect
+      .poll(
+        async () => {
+          const listed = await page.evaluate(() => window.api.invoke('changes.list', {}))
+          return listed.ok ? listed.value.changes.length : -1
+        },
+        { timeout: 40_000 },
+      )
+      .toBe(0)
+  }, 60_000)
 })

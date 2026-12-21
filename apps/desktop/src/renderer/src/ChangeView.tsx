@@ -2,6 +2,7 @@ import type { Change, Repo, Workspace } from '@batonstand/protocol'
 import { type ProtocolError, unwrap } from '@batonstand/protocol'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
+import { useArchiveChange } from './ArchiveChangeDialog.tsx'
 import { ChangeChat } from './ChangeChat.tsx'
 import { useBranchStatus, useChangeCommand, useChangeNotes, useUpdateChange } from './changes.ts'
 import { useSelection } from './selection.ts'
@@ -123,7 +124,6 @@ export function ChangeView({
   const run = useChangeCommand('changes.run')
   const stop = useChangeCommand('changes.stopRun')
   const pull = useChangeCommand('changes.pullLatest')
-  const archive = useChangeCommand('changes.archive')
   const clear = useChangeCommand('changes.clearBreaking')
   const order = useChangeCommand('changes.setDependsOn')
   const behind = useBranchStatus(change.id)
@@ -204,18 +204,7 @@ export function ChangeView({
           <button
             type="button"
             className={`${BUTTON} ml-auto`}
-            disabled={archive.isPending}
-            onClick={() =>
-              archive.mutate(
-                { id: change.id },
-                {
-                  onSuccess: ({ failed }) => {
-                    if (failed.length === 0) select({ kind: 'dashboard' })
-                    else setMessage(failed.map((f) => f.message).join('\n'))
-                  },
-                },
-              )
-            }
+            onClick={() => useArchiveChange.getState().ask(change.id)}
           >
             Archive change
           </button>

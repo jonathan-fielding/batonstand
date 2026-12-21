@@ -1,6 +1,7 @@
 import type { BackendStatus, ExtensionInfo, Workspace } from '@batonstand/protocol'
 import { BOTTOM_PANEL, RightPanelSplit, useShellLayout, WindowShell } from '@batonstand/ui'
 import { useEffect, useRef } from 'react'
+import { ArchiveChangeDialog } from './ArchiveChangeDialog.tsx'
 import { ArchiveFlows } from './ArchiveFlows.tsx'
 import { ArtifactsPage } from './ArtifactsPage.tsx'
 import { useArchiveRequests } from './archive-requests.ts'
@@ -439,6 +440,7 @@ export function App() {
             {main}
             <NewWorkspaceDialog repos={repos.data ?? []} />
             <NewChangeDialog repos={repos.data ?? []} />
+            <ArchiveChangeDialog />
             <Overlays
               workspace={selectedWorkspace}
               workspaces={workspaces.data ?? []}
