@@ -1,5 +1,4 @@
 ---
-"@batonstand/extension-api": minor
 "@batonstand/desktop": minor
 ---
 
