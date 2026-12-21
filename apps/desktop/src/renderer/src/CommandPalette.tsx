@@ -2,8 +2,11 @@ import type { Repo, Workspace } from '@batonstand/protocol'
 import { useShellLayout } from '@batonstand/ui'
 import { Command } from 'cmdk'
 import { type KeyboardEvent, useEffect, useState } from 'react'
+import { useArchiveChange } from './ArchiveChangeDialog.tsx'
 import { useArchiveRequests } from './archive-requests.ts'
 import { useArtifactsEnabled } from './artifacts.ts'
+import { useChangeIntro } from './ChangeIntro.tsx'
+import { useChanges } from './changes.ts'
 import { useChatActions, useChats } from './chats.ts'
 import { dispatchCommand } from './commands.ts'
 import { useCenterTabs, useDiffSettings, useDiffTurn } from './diffs.ts'
@@ -221,6 +224,8 @@ function usePaletteSections(
   repos: Repo[],
 ) {
   const shortcut = useShortcuts()
+  const changes = useChanges()
+  const selection = useSelection((state) => state.selection)
   const chats = useChats(workspace?.id ?? '')
   const status = chats.active?.status
   const workspaceItems = useWorkspaceItems(
@@ -300,7 +305,43 @@ function usePaletteSections(
       })),
     ),
   ]
+  const changeList = changes.data ?? []
+  const here =
+    selection?.kind === 'change' ? changeList.find((c) => c.id === selection.id) : undefined
+  /** Finding a change by its name, tickets or branch; one of one opens as its workspace. */
+  const changeItems: PaletteItem[] = changeList.map((change) => ({
+    id: `change:${change.id}`,
+    label: `Go to change: ${change.title}`,
+    keywords: `${change.refs.map((r) => r.key).join(' ')} ${change.branch ?? ''} ${change.goal ?? ''}`,
+    run: () => {
+      const only = change.workspaceIds.length === 1 ? change.workspaceIds[0] : undefined
+      useSelection
+        .getState()
+        .select(only ? { kind: 'workspace', id: only } : { kind: 'change', id: change.id })
+    },
+  }))
+  const inChange: PaletteItem[] = here
+    ? [
+        command(
+          'change-pull',
+          'Pull latest in all workspaces of this change',
+          'update',
+          () => void window.api.invoke('changes.pullLatest', { id: here.id }),
+        ),
+        command(
+          'change-prs',
+          'Open pull requests for this change',
+          'create pr',
+          () => void window.api.invoke('changes.openPullRequests', { id: here.id }),
+        ),
+        command('change-archive', 'Archive this change…', 'close', () =>
+          useArchiveChange.getState().ask(here.id),
+        ),
+      ]
+    : []
   const navigation: PaletteItem[] = [
+    ...changeItems,
+    ...inChange,
     command(
       'next-attention',
       'Go to next unread',
@@ -341,6 +382,12 @@ function usePaletteSections(
       'Restart onboarding',
       'introduction welcome first run intro',
       () => dispatchCommand('show-introduction'),
+    ),
+    command('what-change', 'What’s a change?', 'help explain across repositories', () =>
+      useChangeIntro.getState().setOpen(true),
+    ),
+    command('repositories', 'Open Repositories', 'manage add folder', () =>
+      useSelection.getState().select({ kind: 'repositories' }),
     ),
     command(
       'dashboard',

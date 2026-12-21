@@ -7,6 +7,7 @@ import { ArtifactsPage } from './ArtifactsPage.tsx'
 import { useArchiveRequests } from './archive-requests.ts'
 import { useAttachRequest, usePruneAttachments } from './attachments.ts'
 import { BackendErrorScreen } from './BackendErrorScreen.tsx'
+import { ChangeIntroDialog } from './ChangeIntro.tsx'
 import { ChangeView } from './ChangeView.tsx'
 import { useChanges } from './changes.ts'
 import { openNextAttention, useActiveChats } from './chats.ts'
@@ -26,6 +27,7 @@ import { PreviewHost } from './PreviewHost.tsx'
 import { usePreviewEvents } from './preview.ts'
 import { useAgentActionRequests } from './pull-requests.ts'
 import { RemoveRepositoryDialog } from './RemoveRepository.tsx'
+import { RepositoriesView } from './RepositoriesView.tsx'
 import { RepositoryView } from './RepositoryView.tsx'
 import { useAddRepository, useRepos } from './repositories.ts'
 import { useReviewNavigation } from './reviews.ts'
@@ -59,7 +61,10 @@ const hasNoRightPanel = (selection: Selection, hasRepos: boolean) =>
   selection?.kind === 'repo' ||
   selection?.kind === 'extension' ||
   selection?.kind === 'change' ||
-  (hasRepos && (selection?.kind === 'dashboard' || selection?.kind === 'artifacts'))
+  (hasRepos &&
+    (selection?.kind === 'dashboard' ||
+      selection?.kind === 'artifacts' ||
+      selection?.kind === 'repositories'))
 
 function statusText(status: BackendStatus | undefined): string {
   switch (status?.state) {
@@ -414,6 +419,11 @@ export function App() {
         archived={archived.data ?? []}
         repos={repos.data ?? []}
       />
+    ) : hasRepos && selection?.kind === 'repositories' ? (
+      <RepositoriesView
+        repos={repos.data ?? []}
+        workspaces={[...(workspaces.data ?? []), ...(archived.data ?? [])]}
+      />
     ) : hasRepos && selection?.kind === 'artifacts' ? (
       <ArtifactsPage
         workspaces={[...(workspaces.data ?? []), ...(archived.data ?? [])]}
@@ -442,6 +452,7 @@ export function App() {
             <NewWorkspaceDialog repos={repos.data ?? []} />
             <NewChangeDialog repos={repos.data ?? []} />
             <ArchiveChangeDialog />
+            <ChangeIntroDialog />
             <Overlays
               workspace={selectedWorkspace}
               workspaces={workspaces.data ?? []}

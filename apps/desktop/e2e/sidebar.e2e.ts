@@ -128,14 +128,14 @@ describe('the sidebar, end to end in the packaged app', () => {
     const items = page.locator('aside[aria-label="Sidebar"] [data-nav]')
     const order = () => items.evaluateAll((all) => all.map((item) => item.getAttribute('data-nav')))
     const item = (id: string) => page.locator(`[data-nav="${id}"]`)
-    await expect.poll(order).toEqual(['dashboard', 'artifacts'])
+    await expect.poll(order).toEqual(['dashboard', 'repositories', 'artifacts'])
 
     await item('artifacts').dragTo(item('dashboard'), { targetPosition: { x: 20, y: 4 } })
-    await expect.poll(order).toEqual(['artifacts', 'dashboard'])
+    await expect.poll(order).toEqual(['artifacts', 'dashboard', 'repositories'])
 
     await item('artifacts').click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Move down' }).click()
-    await expect.poll(order).toEqual(['dashboard', 'artifacts'])
+    await expect.poll(order).toEqual(['dashboard', 'artifacts', 'repositories'])
   })
 
   it('groups by status from the view menu', async () => {

@@ -28,6 +28,7 @@ import {
   runnable,
   type SettingKeyOf,
   type StoredSessionEvent,
+  sessionUsage,
   settingDefinition,
   type Workspace,
 } from '@batonstand/protocol'
@@ -1300,6 +1301,48 @@ export function createCommandHandlers({
         }
       }
       return { asked }
+    },
+    'changes.usage': async ({ id }) => {
+      const change = requireChange(id)
+      const log = createSessionLog(db)
+      const parts: {
+        label: string
+        tokens: number
+        costUsd: number | null
+        withoutCost: number
+      }[] = []
+      const sum = (label: string, sessionIds: string[]) => {
+        const part = { label, tokens: 0, costUsd: null as number | null, withoutCost: 0 }
+        for (const sessionId of sessionIds) {
+          const usage = sessionUsage(log.read(sessionId))
+          let used = 0
+          for (const turn of usage.turns.values()) {
+            used +=
+              turn.inputTokens + turn.cacheReadTokens + turn.cacheWriteTokens + turn.outputTokens
+          }
+          part.tokens += used
+          if (usage.costUsd !== undefined) part.costUsd = (part.costUsd ?? 0) + usage.costUsd
+          else if (used > 0) part.withoutCost += 1
+        }
+        if (part.tokens > 0) parts.push(part)
+      }
+      for (const workspace of db.reads.listChangeWorkspaces(id)) {
+        const repo = db.reads.getRepo(workspace.repoId)?.name ?? 'repository'
+        sum(
+          repo,
+          db.reads.listSessions(workspace.id).map((s) => s.id),
+        )
+      }
+      const chats = db.reads.listChangeSessions(id)
+      sum(
+        'Coordinator',
+        chats.filter((s) => s.id === change.coordinatorSessionId).map((s) => s.id),
+      )
+      sum(
+        'Other chats',
+        chats.filter((s) => s.id !== change.coordinatorSessionId).map((s) => s.id),
+      )
+      return { parts }
     },
     'changes.pullLatest': async ({ id }) => {
       requireChange(id)

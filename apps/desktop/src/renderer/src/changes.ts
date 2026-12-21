@@ -97,6 +97,15 @@ export function useChangeNotes(id: string) {
   return { notes, save }
 }
 
+/** What a change's chats have used, by workspace, coordinator and other chats. */
+export function useChangeUsage(id: string) {
+  return useQuery({
+    queryKey: [...changesKey, 'usage', id],
+    queryFn: async () => unwrap(await window.api.invoke('changes.usage', { id })).parts,
+    staleTime: 15_000,
+  })
+}
+
 /** Where each workspace of a change stands against its own target branch. */
 export function useBranchStatus(id: string) {
   return useQuery({
