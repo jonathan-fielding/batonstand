@@ -6,6 +6,7 @@ import {
   type ChangeToolName,
   changeToolInputs,
   ProtocolError,
+  SAFE_RELEASE_APPROACHES,
 } from '@batonstand/protocol'
 import { z } from 'zod'
 import type { Database } from '../db/index.ts'
@@ -40,11 +41,14 @@ export function createChangeTools({
   log,
   changeFolder,
   diff,
+  sidebarUpdates,
 }: {
   db: Database
   sessions: SessionService
   log: SessionLog
   changeFolder: (changeId: string) => string
+  /** Told when a notice changes what windows show. */
+  sidebarUpdates?: { notify(): void }
   /** A workspace's diff, as GetWorkspaceDiff gives it. */
   diff?: (workspaceId: string, input: { file?: string; stat?: boolean }) => Promise<string>
 }): ChangeToolHandlers {
@@ -54,6 +58,18 @@ export function createChangeTools({
       .listChangeWorkspaces(changeId)
       .filter((w) => w.archivedAt === null)
       .map((w) => ({ ...w, repo: db.reads.getRepo(w.repoId)?.name ?? 'unknown' }))
+  }
+
+  /** The workspace named, by repository name or id, the caller's own included. */
+  function namedAny(caller: ChangeCaller, name: string) {
+    const all = members(caller.changeId)
+    const wanted = name.trim().toLowerCase()
+    const found = all.find((w) => w.id === name || w.repo.toLowerCase() === wanted)
+    if (!found) {
+      const names = all.map((w) => w.repo).join(', ') || 'none'
+      throw refuse(`No workspace “${name}” in this change. Its workspaces: ${names}.`)
+    }
+    return found
   }
 
   /** The workspace named, by repository name or id; never the caller's own. */
@@ -111,7 +127,10 @@ export function createChangeTools({
             directory: w.directoryPath,
             branch: w.branch,
             targetBranch: w.targetBranch,
+            // `setting_up` while its setup script runs, or waits for others to finish.
             state: w.state,
+            ...(w.state === 'failed' && w.error && { error: w.error }),
+            ...(change.breaking.some((b) => b.workspaceId === w.id) && { cantWorkAlone: true }),
             agent: chat?.status ?? 'no chat yet',
             releasedAfter: w.dependsOn ? (byId.get(w.dependsOn) ?? null) : null,
             pullRequests: db.reads.listPullRequests(w.id).map((pr) => ({
@@ -164,6 +183,27 @@ export function createChangeTools({
       })
     },
 
+    async ReportBreakingChange({ reason, releaseFirst, workspace }, caller) {
+      const own =
+        caller.workspaceId && members(caller.changeId).find((w) => w.id === caller.workspaceId)
+      // A workspace's agent reports its own part; the coordinator names one.
+      const part = workspace ? namedAny(caller, workspace) : own
+      if (!part) throw refuse('Say which workspace’s part can’t work alone.')
+      if (caller.role === 'workspace' && part.id !== caller.workspaceId) {
+        throw refuse('You can only report your own part.')
+      }
+      const first = releaseFirst ? namedAny(caller, releaseFirst) : undefined
+      if (first && first.id === part.id) throw refuse('A part can’t be released before itself.')
+      await db.write('addBreakingNotice', {
+        changeId: caller.changeId,
+        workspaceId: part.id,
+        reason,
+        releaseFirstWorkspaceId: first?.id ?? null,
+      })
+      sidebarUpdates?.notify()
+      return `Reported. The user is told that ${part.repo} can't work alone${first ? ` and that ${first.repo} must be released first` : ''}, with these ways to ship it safely:\n${SAFE_RELEASE_APPROACHES.map((a) => `- ${a}`).join('\n')}\nIf you can make the part work alone instead, do that and say so.`
+    },
+
     async UpdateNotes({ text }, caller) {
       writeNotes(changeFolder(caller.changeId), text)
       return 'The notes are saved. The other agents read them from .context/change-notes.md.'
@@ -181,6 +221,8 @@ const DESCRIPTIONS: Record<ChangeToolName, string> = {
     'Send a message to the agent working in another workspace of this change. It reaches that workspace’s chat, and is queued if the agent is busy.',
   WaitForWorkspaces:
     'Wait for agents of this change to finish what they’re doing, up to timeoutSeconds, then read what each said last.',
+  ReportBreakingChange:
+    'Say that a part of this change can’t work without another: why, and which workspace has to be released first. The user is told, with ways to ship it safely. Use it only when you can’t make the part work alone.',
   UpdateNotes:
     'Replace the change’s shared notes, which every workspace’s agent reads. Keep what is still true: decisions, contracts, what is left.',
 }

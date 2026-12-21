@@ -16,6 +16,7 @@ const workspace = (values: Partial<Workspace>): Workspace => ({
   changeId: 'w',
   changePosition: 0,
   dependsOn: null,
+  setupWaiting: false,
   name: 'oak',
   renamed: false,
   branch: 'oak',

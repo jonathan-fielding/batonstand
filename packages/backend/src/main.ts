@@ -265,6 +265,7 @@ const changeTools: ChangeToolHandlers = createChangeTools({
   sessions,
   log: sessionLog,
   changeFolder,
+  sidebarUpdates,
   diff: (workspaceId, input) =>
     sessionTools.GetWorkspaceDiff(input, { sessionId: '', workspaceId }),
 })

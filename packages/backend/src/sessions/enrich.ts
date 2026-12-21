@@ -343,7 +343,7 @@ function changeBlock({ directory, role, change }: ChangeChatContext): string {
  */
 const INDEPENDENT = [
   'The repositories may be released in any order, and one may not be released at all, so each workspace’s part must work and ship on its own: add new things alongside the old, accept old and new shapes while both are in use, put new behaviour behind a flag or a default, and never assume another repository has changed.',
-  'If a part can’t work without another, tell the user plainly: why, and which repository has to be released first.',
+  'If a part can’t work without another, say so with ReportBreakingChange: why, and which repository has to be released first. The user is told, with ways to ship it safely.',
 ]
 
 /** The block before a session's first message. */

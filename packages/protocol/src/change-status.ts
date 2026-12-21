@@ -22,6 +22,8 @@ export const ATTENTION_REASONS = [
   'waiting',
   /** An agent's turn failed. */
   'failed',
+  /** Its workspace couldn't be set up: the setup script failed. */
+  'setupFailed',
   'checksFailing',
   'changesRequested',
   'conflicts',
@@ -42,6 +44,8 @@ export type ChangeAttention = z.infer<typeof ChangeAttention>
 /** What one live workspace of a change is doing, for `changeAttention`. */
 export interface AttentionInput {
   id: string
+  /** Whether its workspace failed to set up. */
+  setupFailed?: boolean
   activity: 'working' | 'waiting' | 'error' | 'idle'
   /** Its open pull requests. */
   pullRequests: readonly {
@@ -60,6 +64,7 @@ export function changeAttention(
   const say = (workspaceId: string | null, reason: AttentionReason) =>
     found.push({ changeId, workspaceId, reason })
   for (const workspace of workspaces) {
+    if (workspace.setupFailed) say(workspace.id, 'setupFailed')
     if (workspace.activity === 'waiting') say(workspace.id, 'waiting')
     if (workspace.activity === 'error') say(workspace.id, 'failed')
     const prs = workspace.pullRequests

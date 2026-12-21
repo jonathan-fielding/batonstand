@@ -202,6 +202,23 @@ export const changes = sqliteTable('changes', {
    * only reads. Not a foreign key, as a chat points at its change.
    */
   coordinatorSessionId: text('coordinator_session_id'),
+  /**
+   * Parts that can't work alone, as their agents reported them. Only the user clears one.
+   */
+  breaking: text('breaking', { mode: 'json' })
+    .$type<
+      {
+        id: string
+        /** The workspace that can't work alone. */
+        workspaceId: string
+        reason: string
+        /** The workspace that has to be released first, if one does. */
+        releaseFirstWorkspaceId: string | null
+        at: number
+      }[]
+    >()
+    .notNull()
+    .default([]),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
   archivedAt: integer('archived_at'),

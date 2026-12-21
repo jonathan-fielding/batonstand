@@ -68,6 +68,7 @@ async function appToolNames(change?: {
       ReadWorkspaceDiff: tool,
       MessageWorkspace: tool,
       WaitForWorkspaces: tool,
+      ReportBreakingChange: tool,
       UpdateNotes: tool,
     }),
   })
@@ -99,6 +100,7 @@ describe('the change tools a chat starts with', () => {
       'ReadWorkspaceDiff',
       'MessageWorkspace',
       'WaitForWorkspaces',
+      'ReportBreakingChange',
       'UpdateNotes',
     ])
     expect((await appToolNames({ id: 'c', role: 'context' })).tools).toEqual([
@@ -106,7 +108,7 @@ describe('the change tools a chat starts with', () => {
       'ReadWorkspaceDiff',
     ])
     const workspace = await appToolNames({ id: 'c', role: 'workspace' })
-    expect(workspace.tools).toEqual(['ReadChange', 'MessageWorkspace'])
+    expect(workspace.tools).toEqual(['ReadChange', 'MessageWorkspace', 'ReportBreakingChange'])
     expect((await appToolNames()).tools).toEqual([])
   })
 })

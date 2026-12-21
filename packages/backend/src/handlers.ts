@@ -25,6 +25,7 @@ import {
   type Repo,
   type RepoPromptKey,
   repoPrompt,
+  runnable,
   type SettingKeyOf,
   type SidebarGroup,
   type SidebarSection,
@@ -106,7 +107,13 @@ import { createWorkspace, validBranchPrefix, type WorkspacePaths } from './works
 import { shownName } from './workspaces/names.ts'
 import { createProject, updateProject } from './workspaces/projects.ts'
 import { createRepoRemover } from './workspaces/remove.ts'
-import { cancelSetupScript, hasSetup, isSetupRunning, runSetupScript } from './workspaces/setup.ts'
+import {
+  cancelSetupScript,
+  hasSetup,
+  isSetupRunning,
+  isSetupWaiting,
+  runSetupScript,
+} from './workspaces/setup.ts'
 import { type Env, loginShellEnv } from './workspaces/shell-env.ts'
 import { activityOf, isUnread } from './workspaces/status.ts'
 
@@ -355,6 +362,7 @@ function workspaceMapper(db: Database) {
         targetBranch,
       })),
       state: row.state,
+      setupWaiting: isSetupWaiting(row.id),
       port: row.port,
       error: row.error,
       warnings: row.warnings,
@@ -589,6 +597,48 @@ export function createCommandHandlers({
     return changeViews(db)(row)
   }
 
+  /** Asks a workspace's agent to do what a git header button does. */
+  const runAgentAction = async ({
+    workspaceId,
+    action,
+    sessionId,
+    ...options
+  }: CommandInput<'workspaces.agentAction'>) => {
+    const service = requireSessions(sessions)
+    const message = await actionMessage(workspaceId, action, options)
+    // The chat on screen, or else the workspace's first open one.
+    const open = service.list(workspaceId).filter((chat) => chat.closedAt === null)
+    const session =
+      open.find((chat) => chat.id === sessionId) ?? open[0] ?? (await service.create(workspaceId))
+    const opening = service.openingChoice(session.id)
+    const review = action === 'review' ? textSetting(REVIEW_MODEL_SETTING) : undefined
+    await service.send(session.id, {
+      message,
+      mode: 'queue',
+      ...opening,
+      ...(review && { model: review }),
+    })
+    return { sessionId: session.id }
+  }
+
+  /** Says so to the change's coordinator, if it has one, when a workspace couldn't be set up. */
+  const tellCoordinatorOfFailure = async (workspace: {
+    changeId: string
+    repoId: string
+    error: string | null
+  }) => {
+    const coordinator = db.reads.getChange(workspace.changeId)?.coordinatorSessionId
+    if (!coordinator || !sessions) return
+    const repo = db.reads.getRepo(workspace.repoId)?.name ?? 'A workspace'
+    await sessions
+      .send(coordinator, {
+        ...sessions.openingChoice(coordinator),
+        message: `${repo}'s workspace couldn’t be set up: ${workspace.error ?? 'its setup script failed'}. Don’t wait on it; the user has been told.`,
+        mode: 'queue',
+      })
+      .catch(() => {})
+  }
+
   /** Makes a workspace, in a change of its own or joining `changeId`, with its first chat. */
   const newWorkspace = async (
     { initialMessage, from, agent, ...input }: CommandInput<'workspaces.create'>,
@@ -659,7 +709,10 @@ export function createCommandHandlers({
     }
     void initialized.then(async (done) => {
       console.log(`[workspaces] ${done.name} (${done.id}) is ${done.state}`)
-      if (done.state === 'failed') return
+      if (done.state === 'failed') {
+        await tellCoordinatorOfFailure(done)
+        return
+      }
       // Bound to the pull request it was made from.
       if (started?.pullRequestUrl && pullRequests) {
         await pullRequests
@@ -934,23 +987,7 @@ export function createCommandHandlers({
       await requirePullRequests(pullRequests).refresh(workspaceId)
       return {}
     },
-    'workspaces.agentAction': async ({ workspaceId, action, sessionId, ...options }) => {
-      const service = requireSessions(sessions)
-      const message = await actionMessage(workspaceId, action, options)
-      // The chat on screen, or else the workspace's first open one.
-      const open = service.list(workspaceId).filter((chat) => chat.closedAt === null)
-      const session =
-        open.find((chat) => chat.id === sessionId) ?? open[0] ?? (await service.create(workspaceId))
-      const opening = service.openingChoice(session.id)
-      const review = action === 'review' ? textSetting(REVIEW_MODEL_SETTING) : undefined
-      await service.send(session.id, {
-        message,
-        mode: 'queue',
-        ...opening,
-        ...(review && { model: review }),
-      })
-      return { sessionId: session.id }
-    },
+    'workspaces.agentAction': (input) => runAgentAction(input),
     'reviews.prompt': async ({ workspaceId }) => ({
       message: await actionMessage(workspaceId, 'review'),
     }),
@@ -1146,6 +1183,11 @@ export function createCommandHandlers({
       if (!updated) throw new ProtocolError('not_found', 'That workspace no longer exists.')
       return { workspace: workspaceMapper(db)(updated) }
     },
+    'changes.clearBreaking': async ({ id, noticeId }) => {
+      requireChange(id)
+      await db.write('clearBreakingNotice', { changeId: id, noticeId })
+      return { change: requireChange(id) }
+    },
     'changes.setStatus': async ({ id, status }) => {
       const row = db.reads.getChange(id)
       if (!row) throw new ProtocolError('not_found', 'That change no longer exists.')
@@ -1164,6 +1206,7 @@ export function createCommandHandlers({
           change.id,
           (byChange.get(change.id) ?? []).map((workspace) => ({
             id: workspace.id,
+            setupFailed: workspace.state === 'failed',
             activity: workspace.activity,
             pullRequests: db.reads
               .listPullRequests(workspace.id)
@@ -1177,6 +1220,79 @@ export function createCommandHandlers({
         ),
       )
       return { items }
+    },
+    'changes.run': async ({ id }) => {
+      requireChange(id)
+      const service = requireTerminals(terminals)
+      const started = await Promise.all(
+        db.reads
+          .listChangeWorkspaces(id)
+          .filter((workspace) => workspace.archivedAt === null)
+          .map(async (workspace) => {
+            const repo = db.reads.getRepo(workspace.repoId)
+            const action = repo && runnable(repo)[0]
+            if (!action) return { workspaceId: workspace.id }
+            try {
+              await service.start(workspace.id, action.id, { cols: 80, rows: 24 })
+              return { workspaceId: workspace.id, action: action.name }
+            } catch (error) {
+              return { workspaceId: workspace.id, error: (error as Error).message }
+            }
+          }),
+      )
+      return { workspaces: started }
+    },
+    'changes.stopRun': async ({ id }) => {
+      requireChange(id)
+      const service = requireTerminals(terminals)
+      let stopped = 0
+      for (const workspace of db.reads.listChangeWorkspaces(id)) {
+        stopped += await service.stopActions(workspace.id)
+      }
+      return { stopped }
+    },
+    'changes.branchStatus': async ({ id }) => {
+      requireChange(id)
+      const found = []
+      for (const workspace of db.reads.listChangeWorkspaces(id)) {
+        if (workspace.archivedAt !== null) continue
+        try {
+          const { checkout } = checkoutNamed(workspace.id, undefined)
+          if (!existsSync(checkout.path)) throw new Error('The workspace has no files.')
+          found.push({
+            workspaceId: workspace.id,
+            status: await branchStatus(checkout.path, checkout.targetBranch),
+          })
+        } catch (error) {
+          found.push({ workspaceId: workspace.id, error: (error as Error).message })
+        }
+      }
+      return { workspaces: found }
+    },
+    'changes.pullLatest': async ({ id }) => {
+      requireChange(id)
+      const done = []
+      for (const workspace of db.reads.listChangeWorkspaces(id)) {
+        if (workspace.archivedAt !== null) continue
+        try {
+          const { checkout } = checkoutNamed(workspace.id, undefined)
+          if (workspace.state !== 'ready' || !existsSync(checkout.path)) {
+            throw new Error('The workspace isn’t ready.')
+          }
+          const result = await pullLatest(checkout.path, checkout.targetBranch)
+          done.push({ workspaceId: workspace.id, result })
+          // Left for its own agent, in the workspace's own chat, as Resolve conflicts does.
+          if (result.result === 'conflict') {
+            await runAgentAction({
+              workspaceId: workspace.id,
+              action: 'resolveConflicts',
+            }).catch(() => {})
+          }
+        } catch (error) {
+          done.push({ workspaceId: workspace.id, error: (error as Error).message })
+        }
+      }
+      return { workspaces: done }
     },
     'changes.notes': async ({ id }) => {
       requireChange(id)

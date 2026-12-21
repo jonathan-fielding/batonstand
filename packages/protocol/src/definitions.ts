@@ -181,6 +181,8 @@ export const Workspace = z.object({
   /** Its repositories' checkouts: one, or for a project's workspace one for each. */
   checkouts: z.array(Checkout),
   state: WorkspaceState,
+  /** Its setup script is waiting for others to finish: only so many run at once. */
+  setupWaiting: z.boolean(),
   /** The first of the ports set aside for it (`BATONSTAND_PORT`). */
   port: z.number().nullable(),
   /** Why it failed, for the user. */
@@ -239,6 +241,19 @@ export const FirstMessage = z.object({
 })
 export type FirstMessage = z.infer<typeof FirstMessage>
 
+/** A part of a change that can't work alone, as its agent reported it. */
+export const BreakingNotice = z.object({
+  id: z.string(),
+  /** The workspace that can't work alone. */
+  workspaceId: z.string(),
+  /** Why, in the agent's words. */
+  reason: z.string(),
+  /** The workspace that has to be released first, if one does. */
+  releaseFirstWorkspaceId: z.string().nullable(),
+  at: z.number(),
+})
+export type BreakingNotice = z.infer<typeof BreakingNotice>
+
 /** One goal carried out in one or more workspaces, each in its own repository. */
 export const Change = z.object({
   id: z.string(),
@@ -253,6 +268,8 @@ export const Change = z.object({
   /** Its workspaces in order, archived ones included. */
   workspaceIds: z.array(z.string()),
   refs: z.array(ChangeRef),
+  /** Parts that can't work alone: shown until the user clears them. */
+  breaking: z.array(BreakingNotice),
   /** Its coordinator chat, once it has one. */
   coordinatorSessionId: z.string().nullable(),
   /** Where it stands: the user's choice, or else worked out from its workspaces (`changeStatus`). */
@@ -516,6 +533,11 @@ export const commands = {
     input: z.object({ workspaceId: z.string(), dependsOn: z.string().nullable() }),
     output: z.object({ workspace: Workspace }),
   }),
+  /** The user has dealt with a breaking-change notice (or doesn't need telling again). */
+  'changes.clearBreaking': defineCommand({
+    input: z.object({ id: z.string(), noticeId: z.string() }),
+    output: z.object({ change: Change }),
+  }),
   /** Puts a change in a column; the one it would be in by itself goes back to following. */
   'changes.setStatus': defineCommand({
     input: z.object({ id: z.string(), status: WorkspaceStatus }),
@@ -525,6 +547,58 @@ export const commands = {
   'changes.attention': defineCommand({
     input: z.object({}),
     output: z.object({ items: z.array(ChangeAttention) }),
+  }),
+  /**
+   * Starts each live workspace's run script (or the first action its repository has), all at
+   * once; ports are set aside per workspace, so they don't clash. One already running is left.
+   */
+  'changes.run': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({
+      workspaces: z.array(
+        z.object({
+          workspaceId: z.string(),
+          /** What was started; absent when the repository has nothing to run, or it failed. */
+          action: z.string().optional(),
+          error: z.string().optional(),
+        }),
+      ),
+    }),
+  }),
+  /** Stops everything running in a change's workspaces; how many actions were stopped. */
+  'changes.stopRun': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({ stopped: z.int() }),
+  }),
+  /** Where each of a change's live workspaces stands against its own target branch. */
+  'changes.branchStatus': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({
+      workspaces: z.array(
+        z.object({
+          workspaceId: z.string(),
+          /** Why it couldn't be read, such as no files; the status is then absent. */
+          error: z.string().optional(),
+          status: BranchStatus.optional(),
+        }),
+      ),
+    }),
+  }),
+  /**
+   * Pulls the latest target branch into each live workspace, one at a time. One that conflicts
+   * stops where it is, and its own agent is asked to resolve the conflicts; the others go on.
+   */
+  'changes.pullLatest': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({
+      workspaces: z.array(
+        z.object({
+          workspaceId: z.string(),
+          result: PullLatestResult.optional(),
+          error: z.string().optional(),
+        }),
+      ),
+    }),
   }),
   /** A change's shared notes: Markdown its workspaces' agents read and write. */
   'changes.notes': defineCommand({
