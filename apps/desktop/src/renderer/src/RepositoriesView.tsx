@@ -3,10 +3,7 @@ import { useRemoveRequest } from './RemoveRepository.tsx'
 import { useAddRepository } from './repositories.ts'
 import { InitRepositoryDialog } from './Sidebar.tsx'
 import { useSelection } from './selection.ts'
-import { PAGE_TITLE } from './ui.tsx'
-
-const BUTTON =
-  'rounded-md border border-border px-2.5 py-1 text-sm hover:bg-fg/5 disabled:opacity-50'
+import { BUTTON, PAGE_TITLE, PRIMARY } from './ui.tsx'
 
 /** Every repository added to the app: where it is, and its workspaces. */
 export function RepositoriesView({
@@ -24,11 +21,16 @@ export function RepositoriesView({
       aria-label="Repositories"
       className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pb-6"
     >
-      <header className="flex items-center gap-3">
-        <h1 className={PAGE_TITLE}>Repositories</h1>
+      <header className="flex items-start justify-between gap-3 border-b border-border pb-3">
+        <div className="flex flex-col gap-1">
+          <h1 className={PAGE_TITLE}>Repositories</h1>
+          <p className="text-sm text-fg-muted">
+            The repositories your changes and workspaces are made in.
+          </p>
+        </div>
         <button
           type="button"
-          className={`${BUTTON} ml-auto`}
+          className={PRIMARY}
           disabled={add.isPending}
           onClick={() => add.mutate(undefined)}
         >
@@ -49,7 +51,12 @@ export function RepositoriesView({
           onCancel={add.cancelInit}
         />
       )}
-      <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
+      <ul className="flex flex-col gap-2">
+        {repos.length === 0 && (
+          <li className="py-8 text-center text-sm text-fg-muted">
+            No repositories yet. Add one to begin.
+          </li>
+        )}
         {repos.map((repo) => {
           const own = workspaces.filter((w) => w.repoId === repo.id)
           const live = own.filter((w) => w.state !== 'archived').length
@@ -57,7 +64,7 @@ export function RepositoriesView({
             <li
               key={repo.id}
               data-repo-row={repo.name}
-              className="flex items-center gap-3 px-3 py-2"
+              className="flex items-center gap-4 rounded-lg border border-border bg-bg-elevated px-4 py-3"
             >
               <div className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-sm font-medium">{repo.name}</span>
