@@ -165,6 +165,47 @@ describe('changes', () => {
       .toEqual({ moved: 1, alert: [] })
   }, 30_000)
 
+  it('adds a workspace of its own to a change from its context menu', async () => {
+    await app.setPickedFolder(makeRepo('docs'))
+    await app.clickMenuItem('add-repository')
+    // The sidebar is grouped by change here, so the repository is found by asking.
+    await expect
+      .poll(async () => {
+        const repos = await page.evaluate(() => window.api.invoke('repos.list', {}))
+        return repos.ok && repos.value.repos.some((r) => r.name === 'docs')
+      })
+      .toBe(true)
+    const docs = await page.evaluate(async () => {
+      const repos = await window.api.invoke('repos.list', {})
+      const id = repos.ok ? repos.value.repos.find((r) => r.name === 'docs')?.id : undefined
+      const made = await window.api.invoke('workspaces.create', { repoId: id ?? '' })
+      return made.ok ? made.value.workspace : undefined
+    })
+    const row = page.locator(`li[data-workspace="${docs?.name}"]`)
+    await row.waitFor()
+    await row.locator('button[data-row]').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Start a change from this…' }).waitFor()
+    await page.getByRole('menuitem', { name: 'Add to a change' }).hover()
+    // The only change it can join is the one made above.
+    const title = await page.evaluate(async () => {
+      const listed = await window.api.invoke('changes.list', {})
+      return listed.ok
+        ? (listed.value.changes.find((c) => c.workspaceIds.length === 3)?.title ?? '')
+        : ''
+    })
+    await page.getByRole('menuitem', { name: title, exact: true }).click()
+    await expect
+      .poll(async () => {
+        const listed = await page.evaluate(() => window.api.invoke('changes.list', {}))
+        return listed.ok
+          ? listed.value.changes.map(
+              (c) => c.workspaceIds.includes(docs?.id ?? '') && c.workspaceIds.length,
+            )
+          : []
+      })
+      .toContain(4)
+  }, 60_000)
+
   it('archives the whole change after asking', async () => {
     await page.locator('[data-change] button[aria-label^="Open "]').first().click({ force: true })
     await page.locator('[data-change-page]').waitFor()

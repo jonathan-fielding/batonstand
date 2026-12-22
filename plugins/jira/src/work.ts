@@ -52,6 +52,30 @@ export function createWork(ctx: ExtensionContext, connection: Connection) {
     onChange(listener: () => void) {
       changed = listener
     },
+    /** A badge for each of these tickets that has a change: its name and how many workspaces. */
+    async changes(keys: string[]): Promise<Map<string, string>> {
+      const found = new Map<string, string>()
+      if (typeof ctx.changes?.get !== 'function') return found
+      const stored = new Set(await ctx.storage.kv.keys())
+      const ids = new Map<string, string>()
+      for (const key of keys) {
+        if (!stored.has(`change:${key}`)) continue
+        const id = await ctx.storage.kv.get<string>(`change:${key}`)
+        if (id) ids.set(key, id)
+      }
+      if (ids.size === 0) return found
+      const known = new Map(
+        (await ctx.changes.get([...new Set(ids.values())])).map((c) => [c.id, c]),
+      )
+      for (const [key, id] of ids) {
+        const change = known.get(id)
+        if (!change || change.archived) continue
+        const n = change.workspaceIds.length
+        found.set(key, `${change.title} · ${n} workspace${n === 1 ? '' : 's'}`)
+      }
+      return found
+    },
+
     /** The workspace last started for each of these tickets. */
     async workspaces(keys: string[]): Promise<Map<string, string>> {
       const linked = new Set(await ctx.storage.kv.keys())

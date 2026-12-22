@@ -159,8 +159,17 @@ export function createBoard(ctx: ExtensionContext, connection: Connection, work:
             ...(laneId ? { laneId } : {}),
           }
         })
-      const linked = await work.workspaces(cards.map(({ id }) => id))
-      return cards.map((one) => ({ ...one, linkedWorkspaceId: linked.get(one.id) }))
+      const keys = cards.map(({ id }) => id)
+      const linked = await work.workspaces(keys)
+      const changes = await work.changes(keys)
+      return cards.map((one) => {
+        const change = changes.get(one.id)
+        return {
+          ...one,
+          linkedWorkspaceId: linked.get(one.id),
+          ...(change && { badges: [...(one.badges ?? []), `◆ ${change}`] }),
+        }
+      })
     },
     async moveCard(key, columnId) {
       const current = await open()

@@ -938,8 +938,10 @@ describe('items as changes', () => {
     firstMessage?: { message: string }
   }
   let tickets: Ticket[]
-  let made: { id: string; title: string; archived: boolean }[]
-  let choose: (ticket: Ticket) => { id: string; title: string; archived: boolean } | null
+  let made: { id: string; title: string; archived: boolean; workspaceIds: string[] }[]
+  let choose: (
+    ticket: Ticket,
+  ) => { id: string; title: string; archived: boolean; workspaceIds: string[] } | null
 
   beforeEach(() => {
     deactivate?.()
@@ -948,7 +950,12 @@ describe('items as changes', () => {
     let count = 0
     choose = () => {
       count += 1
-      const change = { id: `c${count}`, title: `Change ${count}`, archived: false }
+      const change = {
+        id: `c${count}`,
+        title: `Change ${count}`,
+        archived: false,
+        workspaceIds: [`w-c${count}`],
+      }
       made.push(change)
       return change
     }
@@ -994,6 +1001,9 @@ describe('items as changes', () => {
     expect(message).toContain('in any other, write “Part of acme/atlas#1”')
     expect(github.statusOf('PVTI_1')).toBe('In Progress')
     expect((await board.getCards()).find((c) => c.id === 'PVTI_1')?.linkedWorkspaceId).toBe('w-c1')
+    expect((await board.getCards()).find((c) => c.id === 'PVTI_1')?.badges).toContain(
+      '◆ Change 1 · 1 workspace',
+    )
   })
 
   it('starts nothing when the dialog is cancelled', async () => {

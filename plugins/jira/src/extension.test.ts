@@ -1282,9 +1282,11 @@ describe('tickets as changes', () => {
     firstMessage?: { message: string }
   }
   let tickets: Ticket[]
-  let made: { id: string; title: string; archived: boolean }[]
+  let made: { id: string; title: string; archived: boolean; workspaceIds: string[] }[]
   /** What the user does with the app's dialog: null cancels; else which change it ends in. */
-  let choose: (ticket: Ticket) => { id: string; title: string; archived: boolean } | null
+  let choose: (
+    ticket: Ticket,
+  ) => { id: string; title: string; archived: boolean; workspaceIds: string[] } | null
 
   beforeEach(() => {
     deactivate?.()
@@ -1294,7 +1296,12 @@ describe('tickets as changes', () => {
     let count = 0
     choose = () => {
       count += 1
-      const change = { id: `c${count}`, title: `Change ${count}`, archived: false }
+      const change = {
+        id: `c${count}`,
+        title: `Change ${count}`,
+        archived: false,
+        workspaceIds: [`w-c${count}`],
+      }
       made.push(change)
       return change
     }
@@ -1333,6 +1340,10 @@ describe('tickets as changes', () => {
     })
     expect(jira.statusName('AB-1')).toBe('In Progress')
     expect((await board.getCards()).find((c) => c.id === 'AB-1')?.linkedWorkspaceId).toBe('w-c1')
+    // The card says which change it is part of, until the change is archived.
+    expect((await board.getCards()).find((c) => c.id === 'AB-1')?.badges).toContain(
+      '◆ Change 1 · 1 workspace',
+    )
   })
 
   it('starts nothing when the dialog is cancelled', async () => {

@@ -1138,6 +1138,29 @@ export function createCommandHandlers({
       if (!made) throw new ProtocolError('not_found', 'Those workspaces no longer exist.')
       return { change: requireChange(made.id) }
     },
+    'changes.join': async ({ workspaceId, changeId }) => {
+      const workspace = db.reads.getWorkspace(workspaceId)
+      if (!workspace) throw new ProtocolError('not_found', 'That workspace no longer exists.')
+      const target = requireChange(changeId)
+      if (target.archivedAt !== null) {
+        throw new ProtocolError('invalid_input', 'That change is archived.')
+      }
+      if (workspace.changeId === changeId) {
+        throw new ProtocolError('invalid_input', 'It is already in that change.')
+      }
+      if (db.reads.listChangeWorkspaces(workspace.changeId).length > 1) {
+        throw new ProtocolError(
+          'invalid_input',
+          'Only a workspace in a change of its own can join another.',
+        )
+      }
+      const members = db.reads.listChangeWorkspaces(changeId)
+      if (members.some((m) => m.archivedAt === null && m.repoId === workspace.repoId)) {
+        throw new ProtocolError('invalid_input', 'That change has a workspace in this repository.')
+      }
+      await db.write('joinChange', { workspaceId, changeId })
+      return { change: requireChange(changeId) }
+    },
     'changes.removeWorkspace': async ({ workspaceId }) => {
       const workspace = db.reads.getWorkspace(workspaceId)
       if (!workspace) throw new ProtocolError('not_found', 'That workspace no longer exists.')

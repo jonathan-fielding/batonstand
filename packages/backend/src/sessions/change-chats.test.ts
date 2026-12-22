@@ -1,10 +1,11 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ClaudeRunner, type RecordedTurn, recordedQuery } from '@batonstand/agent-claude'
-import type { SessionStreamItem } from '@batonstand/protocol'
+import { NEW_CHAT_AGENT_SETTING, type SessionStreamItem } from '@batonstand/protocol'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { readNotes } from '../changes/notes.ts'
 import { type Database, openDatabase } from '../db/index.ts'
+import { settingWrite } from '../db/writes.ts'
 import { fixtureDir } from '../git/test-repos.ts'
 import { createSessionLog, type SessionLog } from './log.ts'
 import { createSessionService, type RunnerFactory } from './service.ts'
@@ -160,5 +161,19 @@ describe('a chat about a whole change', () => {
     expect(readNotes(folder)).toBe('# Shared notes\n\nTeams pay\n\n')
     writeFileSync(link, 'Amounts are in cents.')
     expect(readNotes(folder)).toBe('Amounts are in cents.')
+  })
+})
+
+describe('the agent of a change’s chats', () => {
+  it('is the one the user picked: Copilot makes a Copilot coordinator and chats', async () => {
+    await db.write('setSetting', settingWrite(NEW_CHAT_AGENT_SETTING, 'copilot'))
+    try {
+      const { sessions } = service()
+      expect((await sessions.coordinator(changeId)).agentType).toBe('copilot')
+      expect((await sessions.createChat(changeId)).agentType).toBe('copilot')
+      expect((await sessions.createChat(changeId, { agent: 'claude' })).agentType).toBe('claude')
+    } finally {
+      await db.write('setSetting', settingWrite(NEW_CHAT_AGENT_SETTING, 'claude'))
+    }
   })
 })
