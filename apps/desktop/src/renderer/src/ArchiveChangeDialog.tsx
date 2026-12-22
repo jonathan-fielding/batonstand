@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { create } from 'zustand'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { useChangeCommand, useChanges } from './changes.ts'
+import { useRepos } from './repositories.ts'
 import { useSelection } from './selection.ts'
 import { useWorkspaces } from './workspaces.ts'
 
@@ -16,6 +17,7 @@ export const useArchiveChange = create<{
 function Form({ id }: { id: string }) {
   const { done } = useArchiveChange()
   const change = useChanges().data?.find((c) => c.id === id)
+  const repos = useRepos().data ?? []
   const live = (useWorkspaces().data ?? []).filter((w) => w.changeId === id)
   const [unticked, setUnticked] = useState<string[]>([])
   const archive = useChangeCommand('changes.archive')
@@ -24,8 +26,8 @@ function Form({ id }: { id: string }) {
   const failed = archive.data?.failed ?? []
   return (
     <ConfirmDialog
-      title="Archive this change?"
-      confirmLabel={failed.length > 0 ? 'Close' : 'Archive'}
+      title={`Archive “${change.title}”?`}
+      confirmLabel={failed.length > 0 ? 'Close' : 'Archive change'}
       cautious
       disabled={failed.length === 0 && chosen.length === 0}
       busy={archive.isPending}
@@ -52,11 +54,14 @@ function Form({ id }: { id: string }) {
       }}
     >
       <p>
-        Agents stop, archive scripts run, and work is saved in git. Branches are kept. The change
-        goes once none of its workspaces are left.
+        It moves out of the sidebar and the Dashboard. Agents stop, archive scripts run, and work is
+        saved in git; nothing is deleted and branches are kept. Show archived changes to find it
+        again.
       </p>
       <fieldset className="flex flex-col">
-        <legend className="pb-1 text-fg-muted">Workspaces of “{change.title}”</legend>
+        <legend className="pb-1 text-fg-muted">
+          Also archive its {live.length} {live.length === 1 ? 'workspace' : 'workspaces'}
+        </legend>
         {live.map((w) => (
           <label key={w.id} className="flex items-center gap-2 py-0.5">
             <input
@@ -68,7 +73,7 @@ function Form({ id }: { id: string }) {
                 )
               }
             />
-            {w.name}
+            {repos.find((r) => r.id === w.repoId)?.name ?? 'repository'}: {w.name}
           </label>
         ))}
       </fieldset>

@@ -60,6 +60,7 @@ describe('changes', () => {
     const list = page.getByRole('region', { name: 'Repositories' })
     await list.waitFor()
     await expect.poll(() => list.locator('li[data-repo-row]').count()).toBe(2)
+    await page.screenshot({ path: join(import.meta.dirname, 'output', 'repositories-page.png') })
     await page
       .getByTestId('sidebar')
       .getByRole('button', { name: 'Dashboard', exact: true })
@@ -210,11 +211,12 @@ describe('changes', () => {
     await page.locator('[data-change] button[aria-label^="Open "]').first().click({ force: true })
     await page.locator('[data-change-page]').waitFor()
     await page.getByRole('button', { name: 'Archive', exact: true }).click()
-    const dialog = page.getByRole('dialog', { name: 'Archive this change?' })
+    const dialog = page.getByRole('dialog', { name: /^Archive “.*”\?$/ })
     await dialog.getByRole('button', { name: 'Cancel' }).click()
     await dialog.waitFor({ state: 'detached' })
     await page.getByRole('button', { name: 'Archive', exact: true }).click()
-    await dialog.getByRole('button', { name: 'Archive', exact: true }).click()
+    await page.screenshot({ path: join(import.meta.dirname, 'output', 'archive-change.png') })
+    await dialog.getByRole('button', { name: 'Archive change' }).click()
     await expect
       .poll(
         async () => {
