@@ -22,6 +22,7 @@ import { useArchiveChange } from './ArchiveChangeDialog.tsx'
 import { useArchiveRequests } from './archive-requests.ts'
 import { useArtifactsEnabled } from './artifacts.ts'
 import { CHANGE_DEFINITION, GroupSuggestion } from './ChangeIntro.tsx'
+import { ChangeMenu } from './ChangeMenu.tsx'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { readyCount } from './change-state.ts'
 import { useChanges } from './changes.ts'
@@ -326,6 +327,7 @@ function WorkspaceRow({
               {archived ? 'Unarchive' : 'Archive'}
             </ContextMenu.Item>
             <ContextMenu.Separator className="my-1 h-px bg-border" />
+            <ChangeMenu workspace={workspace} />
             <WorkspaceStatusMenu workspace={workspace} />
           </ContextMenu.Content>
         </ContextMenu.Portal>

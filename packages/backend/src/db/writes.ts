@@ -405,6 +405,40 @@ export const writeOps = {
     return made
   },
 
+  /**
+   * Moves a workspace into another change, last in its order. The change it leaves goes if it
+   * is empty, unless chats of its own are kept there.
+   */
+  joinChange(db: Db, { workspaceId, changeId }: { workspaceId: string; changeId: string }) {
+    const workspace = db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).get()
+    if (!workspace) return undefined
+    const last = db
+      .select({ position: workspaces.changePosition })
+      .from(workspaces)
+      .where(eq(workspaces.changeId, changeId))
+      .all()
+      .reduce((most, row) => Math.max(most, row.position), -1)
+    const moved = db
+      .update(workspaces)
+      .set({ changeId, changePosition: last + 1, dependsOn: null })
+      .where(eq(workspaces.id, workspaceId))
+      .returning()
+      .get()
+    const left = workspace.changeId
+    const member = db
+      .select({ id: workspaces.id })
+      .from(workspaces)
+      .where(eq(workspaces.changeId, left))
+      .get()
+    const chat = db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.changeId, left))
+      .get()
+    if (!member && !chat) db.delete(changes).where(eq(changes.id, left)).run()
+    return moved
+  },
+
   /** Names a change, says what it is for, or archives or restores it (`archivedAt`). */
   updateChange(
     db: Db,

@@ -87,6 +87,35 @@ describe('grouping workspaces into a change', { timeout: 30_000 }, () => {
   })
 })
 
+describe('a workspace joining a change that exists', { timeout: 30_000 }, () => {
+  it('moves a workspace of its own in, drops the change it leaves, and refuses what can’t be', async () => {
+    const { change, workspaces } = await commands['changes.create']({
+      title: 'Billing',
+      workspaces: [{ repoId: api }],
+    })
+    const alone = (await commands['workspaces.create']({ repoId: web })).workspace
+    const left = alone.changeId
+    const joined = await commands['changes.join']({ workspaceId: alone.id, changeId: change.id })
+    expect(joined.change.workspaceIds).toEqual([workspaces[0]?.id, alone.id])
+    expect(db.reads.getChange(left)).toBeUndefined()
+    // Not again, and not a second in one repository, or one that is already in a group.
+    await expect(
+      commands['changes.join']({ workspaceId: alone.id, changeId: change.id }),
+    ).rejects.toThrow('already in that change')
+    const twin = (await commands['workspaces.create']({ repoId: web })).workspace
+    await expect(
+      commands['changes.join']({ workspaceId: twin.id, changeId: change.id }),
+    ).rejects.toThrow('has a workspace in this repository')
+    const other = (await commands['workspaces.create']({ repoId: api })).workspace
+    await expect(
+      commands['changes.join']({ workspaceId: workspaces[0]?.id ?? '', changeId: other.changeId }),
+    ).rejects.toThrow('change of its own')
+    await expect(
+      commands['changes.join']({ workspaceId: other.id, changeId: 'nothing' }),
+    ).rejects.toThrow()
+  })
+})
+
 describe('what a change has used', { timeout: 30_000 }, () => {
   it('adds up its chats by workspace, with the coordinator on its own', async () => {
     const { change, workspaces } = await commands['changes.create']({

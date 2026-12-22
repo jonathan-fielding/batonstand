@@ -468,6 +468,14 @@ export const commands = {
     }),
     output: z.object({ change: Change }),
   }),
+  /**
+   * Puts a workspace that is in a change of its own into an existing change, which has none in
+   * its repository yet.
+   */
+  'changes.join': defineCommand({
+    input: z.object({ workspaceId: z.string(), changeId: z.string() }),
+    output: z.object({ change: Change }),
+  }),
   /** Takes a workspace out of its change, into a change of its own. */
   'changes.removeWorkspace': defineCommand({
     input: z.object({ workspaceId: z.string() }),

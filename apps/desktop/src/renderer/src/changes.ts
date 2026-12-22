@@ -67,6 +67,7 @@ type ChangeCommand =
   | 'changes.setDependsOn'
   | 'changes.removeWorkspace'
   | 'changes.group'
+  | 'changes.join'
   | 'changes.setStatus'
 
 /** Runs one of a change's commands, then refreshes what shows changes and workspaces. */

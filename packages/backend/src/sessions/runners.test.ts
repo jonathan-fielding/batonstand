@@ -204,6 +204,79 @@ describe('copilotRunnerFactory', () => {
   })
 })
 
+describe('the change tools of a Copilot chat', () => {
+  /** What Copilot is offered as the app's tools, and what asking for each does. */
+  async function coordinator() {
+    const agent = fakeCopilot()
+    const calls: string[] = []
+    const tool = (name: string) => async () => {
+      calls.push(name)
+      return `${name} done`
+    }
+    const factory = copilotRunnerFactory({
+      copilotConnect: agent.connect,
+      changeTools: () => ({
+        ReadChange: tool('ReadChange'),
+        ReadWorkspaceDiff: tool('ReadWorkspaceDiff'),
+        MessageWorkspace: tool('MessageWorkspace'),
+        WaitForWorkspaces: tool('WaitForWorkspaces'),
+        ReportBreakingChange: tool('ReportBreakingChange'),
+        UpdateNotes: tool('UpdateNotes'),
+      }),
+    })
+    let idle: () => void = () => {}
+    const done = new Promise<void>((resolve) => (idle = resolve))
+    const runner = await factory(
+      {
+        ...rows,
+        workspace: undefined,
+        repo: undefined,
+        session: { id: 'coordinator', harnessSessionId: null, agentType: 'copilot' },
+        change: { id: 'c', role: 'coordinator' },
+      } as unknown as Parameters<RunnerFactory>[0],
+      { onOutput: () => {}, onStatus: (status) => status === 'idle' && idle() },
+    )
+    runner.send({ turnId: 't1', userMessageId: 'm1', prompt: 'hi' })
+    await done
+    return { agent, runner, calls }
+  }
+
+  it('gives a coordinator on Copilot the same tools, and they work', async () => {
+    const { agent, runner, calls } = await coordinator()
+    const servers = (agent.received.find((m) => m.method === 'session/new')?.params.mcpServers ??
+      []) as { name: string; url: string; headers: { name: string; value: string }[] }[]
+    const ours = servers.find((server) => server.name === SESSION_TOOLS_SERVER)
+    expect(ours).toBeDefined()
+    const ask = async (method: string, params?: unknown) => {
+      const response = await fetch(ours?.url ?? '', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: ours?.headers[0]?.value ?? '',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      })
+      return (await response.json()) as { result: Record<string, unknown> }
+    }
+    const listed = (await ask('tools/list')).result.tools as { name: string }[]
+    expect(listed.map((t) => t.name)).toEqual([
+      'ReadChange',
+      'ReadWorkspaceDiff',
+      'MessageWorkspace',
+      'WaitForWorkspaces',
+      'ReportBreakingChange',
+      'UpdateNotes',
+    ])
+    const sent = await ask('tools/call', {
+      name: 'MessageWorkspace',
+      arguments: { workspace: 'web', message: 'Add the field.' },
+    })
+    expect(JSON.stringify(sent.result)).toContain('MessageWorkspace done')
+    expect(calls).toEqual(['MessageWorkspace'])
+    runner.close()
+  })
+})
+
 describe('agentRunnerFactory', () => {
   it('gives each chat the runner of its own agent', async () => {
     const agent = fakeCopilot()
