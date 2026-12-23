@@ -208,7 +208,7 @@ describe('changes', () => {
   }, 60_000)
 
   it('archives the whole change after asking', async () => {
-    await page.locator('[data-change] button[aria-label^="Open "]').first().click({ force: true })
+    await page.locator('[data-change] button[data-open-change]').first().click({ force: true })
     await page.locator('[data-change-page]').waitFor()
     await page.getByRole('button', { name: 'Archive', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: /^Archive “.*”\?$/ })

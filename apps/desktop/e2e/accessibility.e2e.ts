@@ -39,16 +39,42 @@ beforeAll(async () => {
   writeFileSync(join(repo, 'README.md'), '# web\n')
   git('add', '.')
   git('commit', '--quiet', '-m', 'Initial commit')
+  // A second repository, for a change across both.
+  const other = join(fixtures, 'api')
+  mkdirSync(other)
+  execFileSync('git', ['-C', other, 'init', '--quiet', '--initial-branch', 'main'])
+  execFileSync('git', [
+    '-C',
+    other,
+    '-c',
+    'user.name=Test',
+    '-c',
+    'user.email=test@example.invalid',
+    'commit',
+    '--quiet',
+    '--allow-empty',
+    '-m',
+    'Initial commit',
+  ])
   app = await launchApp({ env: { BATON_TEST_AGENT_RECORDING: RECORDING } })
   page = app.page
   await page.waitForSelector('nav[aria-label="Repositories"]')
   await audit('welcome')
+  await app.setPickedFolder(other)
+  await app.clickMenuItem('add-repository')
+  await page.waitForSelector('[data-repo="api"]')
   await app.setPickedFolder(repo)
   await app.clickMenuItem('add-repository')
   await page.locator('[data-repo="web"] > div').hover()
   await page.getByRole('button', { name: 'New workspace in web' }).click()
   await page.locator('li[data-workspace][data-state="ready"]').waitFor()
+  mine = (await page.locator('button[data-row]').first().getAttribute('data-id')) ?? ''
 }, 90_000)
+
+let madeChange = false
+/** The workspace the chat tests use: the one made first. */
+let mine = ''
+const myRow = () => page.locator(`button[data-row][data-id="${mine}"]`)
 
 afterAll(async () => {
   await app?.close()
@@ -93,9 +119,55 @@ async function audit(screen: string) {
   }
 }
 
+/** The screens a change adds: its page, the coordinator, and its dialogs. */
+async function changeScreens(at: (screen: string) => Promise<void>) {
+  if (!madeChange) {
+    madeChange = true
+    const made = await page.evaluate(async () => {
+      const repos = await window.api.invoke('repos.list', {})
+      if (!repos.ok) return false
+      const made = await window.api.invoke('changes.create', {
+        title: 'Billing',
+        workspaces: repos.value.repos.map((r) => ({ repoId: r.id })),
+      })
+      return made.ok
+    })
+    expect(made).toBe(true)
+  }
+  const view = page.getByTestId('sidebar').getByRole('button', { name: 'View options' })
+  await view.click()
+  await page.getByRole('menuitemradio', { name: 'Change' }).click()
+  await page.keyboard.press('Escape')
+  await page.locator('[data-change] button[data-open-change]').first().click({ force: true })
+  const changePage = page.locator('[data-change-page]')
+  await changePage.waitFor()
+  await at('change')
+  await changePage.getByRole('tab', { name: 'Coordinator', exact: true }).click()
+  await changePage.getByTestId('change-chat').waitFor()
+  await at('change coordinator')
+  await changePage.getByRole('tab', { name: 'Overview', exact: true }).click()
+  await changePage.getByRole('button', { name: 'Add workspace' }).click()
+  await page.getByRole('dialog', { name: /^Add a workspace to/ }).waitFor()
+  await at('add workspace dialog')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Archive', exact: true }).click()
+  await page.getByRole('dialog', { name: /^Archive “/ }).waitFor()
+  await at('archive change dialog')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'More ways to start' }).click()
+  await page.getByRole('menuitem', { name: 'Change…' }).click()
+  await page.getByRole('dialog', { name: 'New change' }).waitFor()
+  await at('new change dialog')
+  await page.keyboard.press('Escape')
+  await at('sidebar grouped by change')
+  await view.click()
+  await page.getByRole('menuitemradio', { name: 'Repository' }).click()
+  await page.keyboard.press('Escape')
+}
+
 async function everyScreen(appearance: string) {
   const at = (screen: string) => audit(`${appearance} ${screen}`)
-  const row = page.locator('li[data-workspace] button[data-row]')
+  const row = page.locator('li[data-workspace] button[data-row]').first()
   await row.click()
   await at('workspace')
   await app.clickMenuItem('new-workspace')
@@ -119,6 +191,12 @@ async function everyScreen(appearance: string) {
   }
   await page.locator('[data-repo="web"] button:not([aria-expanded])').first().click()
   await at('repository')
+  await page
+    .getByTestId('sidebar')
+    .getByRole('button', { name: 'Repositories', exact: true })
+    .click()
+  await at('repositories')
+  await changeScreens(at)
   await app.clickMenuItem('open-settings')
   const nav = page.getByRole('navigation', { name: 'Settings' })
   await nav.waitFor()
@@ -137,7 +215,7 @@ const focused = () =>
 
 describe('accessibility', () => {
   it('has names, roles and contrast on every screen', async () => {
-    await page.locator('li[data-workspace] button[data-row]').click()
+    await myRow().click()
     await page.getByRole('textbox', { name: 'Message' }).click()
     await page.keyboard.type('Create a file')
     await page.keyboard.press('Enter')
@@ -164,7 +242,7 @@ describe('accessibility', () => {
   }, 150_000)
 
   it('opens a workspace’s menu with ⇧F10', async () => {
-    await page.locator('li[data-workspace] button[data-row]').focus()
+    await myRow().focus()
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menu').waitFor()
     await page.keyboard.press('ArrowDown')
@@ -174,7 +252,7 @@ describe('accessibility', () => {
   })
 
   it('moves along the chat tabs with the arrow keys', async () => {
-    await page.locator('li[data-workspace] button[data-row]').click()
+    await myRow().click()
     await app.clickMenuItem('new-chat')
     const tabs = page.getByRole('tablist', { name: 'Workspace' }).getByRole('tab')
     await expect.poll(() => tabs.count()).toBe(2)
