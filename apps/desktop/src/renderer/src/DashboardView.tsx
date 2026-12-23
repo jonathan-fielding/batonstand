@@ -142,7 +142,6 @@ function ChangeCard({
             aria-valuemin={0}
             aria-valuemax={total}
             aria-valuenow={ready}
-            tabIndex={-1}
             className="h-1 flex-1 rounded-full bg-fg/10"
           >
             <span

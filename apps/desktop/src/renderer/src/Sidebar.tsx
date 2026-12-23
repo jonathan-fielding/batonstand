@@ -420,14 +420,14 @@ function ChangeList({
                   </button>
                   <button
                     type="button"
-                    aria-label={`Open ${change.title}`}
+                    data-open-change
                     aria-current={here || undefined}
                     onClick={() =>
                       useSelection.getState().select({ kind: 'change', id: change.id })
                     }
                     className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pr-3 text-left text-sm"
                   >
-                    <span className="shrink-0 text-accent" title={CHANGE_DEFINITION}>
+                    <span className="shrink-0 text-accent" title={CHANGE_DEFINITION} aria-hidden>
                       ◆
                     </span>
                     <span
