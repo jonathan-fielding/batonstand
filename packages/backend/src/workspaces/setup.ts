@@ -5,7 +5,6 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Database } from '../db/index.ts'
 import { environmentFor } from '../environment.ts'
-import { checkoutsOf } from './checkouts.ts'
 import { type Env, loginShellEnv } from './shell-env.ts'
 
 type WorkspaceRow = NonNullable<ReturnType<Database['reads']['getWorkspace']>>
@@ -25,8 +24,7 @@ export function workspaceEnv(repo: RepoRow, workspace: WorkspaceRow): Env {
     BATONSTAND_WORKSPACE_ID: workspace.id,
     BATONSTAND_WORKSPACE_NAME: workspace.name,
     BATONSTAND_WORKSPACE_PATH: workspace.directoryPath,
-    // A project has no checkout of its own to point at.
-    ...(repo.kind === 'repository' && { BATONSTAND_ROOT_PATH: repo.rootPath }),
+    BATONSTAND_ROOT_PATH: repo.rootPath,
     BATONSTAND_DEFAULT_BRANCH: workspace.targetBranch,
     BATONSTAND_IS_LOCAL: '1',
     // Ten ports of its own, this one and the nine after it.
@@ -164,54 +162,33 @@ let closing = false
 
 export const isSetupRunning = (workspaceId: string) => running.has(workspaceId)
 
-/** One script of a workspace's setup or archive, where it runs and what it's told. */
-export interface ScriptStep {
-  /** The checkout's folder; '' for a script run in the workspace's folder. */
-  folder: string
+/** A workspace's setup or archive script, where it runs and what it's told. */
+export interface WorkspaceScript {
   script: string
   cwd: string
   env: Env
 }
 
-/**
- * The scripts a workspace runs for `key`, in order: in a project's workspace, each
- * repository's own in its checkout, then the project's in the workspace's folder.
- */
-export function scriptSteps(
+/** The script a workspace runs for `key`; undefined when its repository has none. */
+export function workspaceScript(
   db: Database,
   repo: RepoRow,
   workspace: WorkspaceRow,
   key: 'setupScript' | 'archiveScript',
-): ScriptStep[] {
-  const own = repo.kind === 'project'
-  const members = own
-    ? checkoutsOf(db, workspace).map(({ repo, folder, path, targetBranch }) => ({
-        folder,
-        script: repo[key]?.trim() ?? '',
-        cwd: path,
-        // What the repository's script expects in a workspace of its own.
-        env: {
-          ...environmentFor(db, repo.id),
-          ...workspaceEnv(repo, { ...workspace, directoryPath: path, targetBranch }),
-        },
-      }))
-    : []
-  return [
-    ...members,
-    {
-      folder: '',
-      script: repo[key]?.trim() ?? '',
-      cwd: workspace.directoryPath,
-      env: { ...environmentFor(db, repo.id), ...workspaceEnv(repo, workspace) },
-    },
-  ].filter((step) => step.script)
+): WorkspaceScript | undefined {
+  const script = repo[key]?.trim()
+  if (!script) return undefined
+  return {
+    script,
+    cwd: workspace.directoryPath,
+    env: { ...environmentFor(db, repo.id), ...workspaceEnv(repo, workspace) },
+  }
 }
 
 /**
- * Runs the setup scripts in the workspace: non-interactive zsh, stdin
- * closed, output to the setup log. The workspace is `setting_up` while they run, then `ready`,
- * or `failed` with the first exit code that isn't 0. Without a script it goes straight to
- * `ready`.
+ * Runs the setup script in the workspace: non-interactive zsh, stdin closed, output to the
+ * setup log. The workspace is `setting_up` while it runs, then `ready`, or `failed` with an
+ * exit code that isn't 0. Without a script it goes straight to `ready`.
  */
 export async function runSetupScript(
   { db, logsDir, shellEnv = loginShellEnv }: SetupOptions,
@@ -221,8 +198,8 @@ export async function runSetupScript(
   const update = async (values: Omit<Parameters<typeof db.write<'updateWorkspace'>>[1], 'id'>) =>
     (await db.write('updateWorkspace', { id: workspace.id, ...values })) ?? workspace
 
-  const steps = scriptSteps(db, repo, workspace, 'setupScript')
-  if (steps.length === 0) return update({ state: 'ready', error: null })
+  const step = workspaceScript(db, repo, workspace, 'setupScript')
+  if (!step) return update({ state: 'ready', error: null })
   if (running.has(workspace.id)) return workspace
 
   // Registered before anything is awaited, so it can be cancelled from the first moment.
@@ -241,20 +218,15 @@ export async function runSetupScript(
     const log = createWriteStream(logPath, { flags: 'w' })
     const base = await shellEnv()
     let code: number | string = 'cancelled'
-    let failed = ''
-    for (const step of steps) {
-      if (job.cancelled) break
-      if (step.folder) log.write(`\n# ${step.folder}\n`)
+    if (!job.cancelled) {
       const started = spawnScript(step.script, step.cwd, { ...base, ...step.env }, log)
       job.stop = started.stop
       job.close = started.close
       code = await started.done
-      failed = step.folder
-      if (code !== 0) break
     }
 
     const succeeded = code === 0 && !job.cancelled
-    const which = failed ? `The setup script of ${failed}` : 'The setup script'
+    const which = 'The setup script'
     const error = job.cancelled
       ? closing
         ? 'Setup was stopped when Batonstand closed.'
@@ -279,7 +251,7 @@ export async function runSetupScript(
 
 /** Whether a workspace has anything to set up with. */
 export const hasSetup = (db: Database, repo: RepoRow, workspace: WorkspaceRow) =>
-  scriptSteps(db, repo, workspace, 'setupScript').length > 0
+  workspaceScript(db, repo, workspace, 'setupScript') !== undefined
 
 /** Stops a running setup script and everything it started. False if none was running. */
 export function cancelSetupScript(workspaceId: string): boolean {

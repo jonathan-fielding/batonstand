@@ -126,7 +126,9 @@ export type WorkspaceStatus = 'backlog' | 'in-progress' | 'in-review' | 'done' |
 export interface Repository {
   id: string
   name: string
-  /** A project groups repositories, and has no branches to choose. */
+  /**
+   * @deprecated Always `'repository'`: projects became changes, one workspace per repository.
+   */
   kind: 'repository' | 'project'
   defaultBranch: string
   remoteUrl: string | null
@@ -371,6 +373,7 @@ export interface AppEvents {
   }
   'usage.workspace.changed': {
     action: 'created' | 'archived' | 'removed'
+    /** @deprecated Always `'repository'`. */
     kind: 'repository' | 'project'
   }
   /** `changeCode` is a code that only means something on this Mac, as `chatKey` is. */

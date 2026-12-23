@@ -49,10 +49,6 @@ export const repos = sqliteTable(
   {
     id: id(),
     name: text('name').notNull(),
-    /** A project groups repositories (`projectRepos`); its root path names nothing on disk. */
-    kind: text('kind', { enum: ['repository', 'project'] })
-      .notNull()
-      .default('repository'),
     rootPath: text('root_path').notNull(),
     remoteUrl: text('remote_url'),
     defaultBranch: text('default_branch').notNull().default('main'),
@@ -96,21 +92,6 @@ export const repos = sqliteTable(
     updatedAt: updatedAt(),
   },
   (t) => [uniqueIndex('repos_root_path_unique').on(t.rootPath)],
-)
-
-/** The repositories a project groups, in order. */
-export const projectRepos = sqliteTable(
-  'project_repos',
-  {
-    projectId: text('project_id')
-      .notNull()
-      .references(() => repos.id, { onDelete: 'cascade' }),
-    repoId: text('repo_id')
-      .notNull()
-      .references(() => repos.id, { onDelete: 'cascade' }),
-    position: integer('position').notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.projectId, t.repoId] })],
 )
 
 /** The user's own MCP servers. Their secrets are in the secret store. */
@@ -287,29 +268,6 @@ export const workspaces = sqliteTable(
       sql`${t.state} in ('initializing', 'setting_up', 'ready', 'failed', 'archived')`,
     ),
   ],
-)
-
-/**
- * The checkouts of a project's workspace, one in a folder of its own for each repository it
- * was made with. A repository's workspace has none: its folder is its checkout.
- */
-export const workspaceCheckouts = sqliteTable(
-  'workspace_checkouts',
-  {
-    workspaceId: text('workspace_id')
-      .notNull()
-      .references(() => workspaces.id, { onDelete: 'cascade' }),
-    folder: text('folder').notNull(),
-    repoId: text('repo_id')
-      .notNull()
-      .references(() => repos.id, { onDelete: 'cascade' }),
-    branch: text('branch').notNull(),
-    targetBranch: text('target_branch').notNull(),
-    position: integer('position').notNull(),
-    /** Set while the workspace is archived. */
-    archive: text('archive', { mode: 'json' }).$type<ArchiveRecord>(),
-  },
-  (t) => [primaryKey({ columns: [t.workspaceId, t.folder] })],
 )
 
 export const SESSION_STATUSES = ['idle', 'running', 'waiting_for_user', 'error'] as const

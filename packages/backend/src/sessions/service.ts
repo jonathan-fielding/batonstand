@@ -63,7 +63,6 @@ import { settingWrite } from '../db/writes.ts'
 import { requireGitIdle } from '../git/busy.ts'
 import { findRemote, githubRepo } from '../git/repository.ts'
 import type { ApprovalAnswer, Usage } from '../usage/usage.ts'
-import { about, type Checkout, checkoutsOf, requireCheckout } from '../workspaces/checkouts.ts'
 import { shownName } from '../workspaces/names.ts'
 import {
   type ChangeChatContext,
@@ -122,30 +121,6 @@ async function workspaceContext(
   repo: RepoRow,
   changeFolder?: (changeId: string) => string,
 ): Promise<WorkspaceContext> {
-  if (repo.kind === 'project') {
-    const checkouts = await Promise.all(
-      checkoutsOf(db, workspace).map(async (checkout) => {
-        const remote = await findRemote(checkout.repo.rootPath)
-        return {
-          name: checkout.repo.name,
-          folder: checkout.folder,
-          repoRoot: checkout.repo.rootPath,
-          branch: checkout.branch,
-          targetBranch: checkout.targetBranch,
-          remote: remote?.remote,
-          githubRepo: githubRepo(remote?.url),
-        }
-      }),
-    )
-    return {
-      directory: workspace.directoryPath,
-      repoRoot: '',
-      branch: workspace.branch,
-      placeholderBranch: isPlaceholderBranch(workspace),
-      targetBranch: workspace.targetBranch,
-      checkouts,
-    }
-  }
   const remote = await findRemote(repo.rootPath)
   const change = changeFolder && inChange(db, workspace, changeFolder)
   return {
@@ -547,10 +522,8 @@ export function createSessionService({
   ): Promise<void> {
     if (closing) return
     try {
-      const folders = db.reads.listCheckouts(workspace.id).map((checkout) => checkout.folder)
       const event = await checkpoint?.({
         cwd: workspace.directoryPath,
-        ...(folders.length > 0 && { folders }),
         sessionId,
         turnId,
         type,
@@ -850,9 +823,8 @@ export function createSessionService({
 
   /** Throws while git is mid-operation in the workspace's files. */
   async function requireWorkspaceGitIdle(workspaceId: string, before: string) {
-    for (const checkout of checkoutsIn(workspaceId)) {
-      await requireGitIdle(checkout.path, before)
-    }
+    const workspace = db.reads.getWorkspace(workspaceId)
+    if (workspace) await requireGitIdle(workspace.directoryPath, before)
   }
 
   /** Throws while files can't safely change: a chat in the workspace is working. */
@@ -874,38 +846,29 @@ export function createSessionService({
     }
   }
 
-  const checkoutsIn = (workspaceId: string) => {
+  /** Where a workspace's files are. */
+  const folderOf = (workspaceId: string) => {
     const workspace = db.reads.getWorkspace(workspaceId)
-    return workspace ? checkoutsOf(db, workspace) : []
+    if (!workspace) throw new ProtocolError('not_found', 'That workspace no longer exists.')
+    return workspace.directoryPath
   }
 
-  /** Changes files in checkouts, after saving every one of them as it is. */
+  /** Changes a workspace's files, after saving them as they are. */
   async function changeFiles(
     session: SessionRow,
     why: 'rewind' | 'undo',
-    checkouts: readonly Checkout[],
-    change: (checkout: Checkout) => Promise<void>,
+    folder: string,
+    change: () => Promise<void>,
   ) {
-    if (checkouts.length === 0) {
-      throw new ProtocolError('not_found', 'That workspace no longer exists.')
-    }
-    let current: Checkout | undefined
     try {
       // Nothing is overwritten or removed that isn't saved first.
       const id = `session-${session.id}-before-${why}-${Date.now()}`
-      for (const checkout of checkouts) {
-        current = checkout
-        await saveCheckpoint(checkout.path, id)
-      }
+      await saveCheckpoint(folder, id)
       console.log(`[sessions] saved ${id} before changing files`)
-      for (const checkout of checkouts) {
-        current = checkout
-        await change(checkout)
-      }
+      await change()
     } catch (error) {
       if (!(error instanceof CheckpointError)) throw error
-      const message = `The files couldn’t be put back. ${error.message}`
-      throw new ProtocolError('invalid_input', current ? about(current, message) : message)
+      throw new ProtocolError('invalid_input', `The files couldn’t be put back. ${error.message}`)
     }
   }
 
@@ -1624,19 +1587,17 @@ export function createSessionService({
       try {
         await dropRunner(sessionId)
         if (files && checkpointId) {
-          const checkouts = checkoutsIn(files)
-          // All are there before any is changed.
-          for (const checkout of checkouts) {
-            await checkpointTree(checkout.path, checkpointId).catch((error) => {
-              if (!(error instanceof CheckpointError)) throw error
-              throw new ProtocolError(
-                'invalid_input',
-                about(checkout, `The files couldn’t be put back. ${error.message}`),
-              )
-            })
-          }
-          await changeFiles(session, 'rewind', checkouts, (checkout) =>
-            restoreCheckpoint(checkout.path, checkpointId),
+          const folder = folderOf(files)
+          // It's there before anything is changed.
+          await checkpointTree(folder, checkpointId).catch((error) => {
+            if (!(error instanceof CheckpointError)) throw error
+            throw new ProtocolError(
+              'invalid_input',
+              `The files couldn’t be put back. ${error.message}`,
+            )
+          })
+          await changeFiles(session, 'rewind', folder, () =>
+            restoreCheckpoint(folder, checkpointId),
           )
         }
         // The message, everything after it, and the messages that were queued among those.
@@ -1694,13 +1655,9 @@ export function createSessionService({
       requireQuietWorkspace(files)
       restoring.add(files)
       try {
-        const checkouts = checkoutsIn(files)
-        const found = requireCheckout(checkouts, path)
-        const old = change.oldPath && requireCheckout(checkouts, change.oldPath).path
-        const paths = old ? [found.path, old] : [found.path]
-        await changeFiles(session, 'undo', [found.checkout], (checkout) =>
-          restorePaths(checkout.path, start, paths),
-        )
+        const folder = folderOf(files)
+        const paths = change.oldPath ? [path, change.oldPath] : [path]
+        await changeFiles(session, 'undo', folder, () => restorePaths(folder, start, paths))
         const reverted: FileReverted = {
           type: 'system',
           subtype: FILE_REVERTED_SUBTYPE,

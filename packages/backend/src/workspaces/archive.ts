@@ -1,5 +1,5 @@
 import { createWriteStream, existsSync } from 'node:fs'
-import { cp, mkdir, readdir, realpath, rename, rm, rmdir, writeFile } from 'node:fs/promises'
+import { cp, mkdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import {
   type ArchiveCheck,
@@ -20,16 +20,16 @@ import type { Database } from '../db/index.ts'
 import type { ArchiveRecord } from '../db/schema.ts'
 import { busyMessage } from '../git/busy.ts'
 import { git } from '../git/git.ts'
-import { about, type Checkout, checkoutsOf, inWorkspace } from './checkouts.ts'
+import { type Checkout, checkoutOf } from './checkouts.ts'
 import { copyIgnoredFiles } from './copy-files.ts'
 import { existingBranches, type WorkspacePaths } from './create.ts'
 import {
   hasSetup,
   runSetupScript,
   type SetupOptions,
-  scriptSteps,
   spawnScript,
   stopSetupScript,
+  workspaceScript,
 } from './setup.ts'
 import { loginShellEnv } from './shell-env.ts'
 
@@ -120,8 +120,6 @@ export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: A
   let closing = false
 
   const contextArchive = (workspaceId: string) => join(paths.archiveDir, workspaceId, 'context')
-  /** Files of a project workspace's folder that are in none of its checkouts. */
-  const looseArchive = (workspaceId: string) => join(paths.archiveDir, workspaceId, 'loose')
   const logPath = (workspaceId: string) => archiveLogPath(paths, workspaceId)
 
   function find(id: string) {
@@ -186,70 +184,42 @@ export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: A
     return state === 'worktree'
   }
 
-  /** Runs the archive scripts; says what failed. */
-  async function runArchiveScripts(repo: RepoRow, workspace: WorkspaceRow): Promise<string | null> {
-    const steps = scriptSteps(db, repo, workspace, 'archiveScript')
-    if (steps.length === 0 || closing) return null
+  /** Runs the archive script; says if it failed. */
+  async function runArchiveScript(repo: RepoRow, workspace: WorkspaceRow): Promise<string | null> {
+    const step = workspaceScript(db, repo, workspace, 'archiveScript')
+    // A worktree that's gone has nothing for its script to do.
+    if (!step || closing || !existsSync(step.cwd)) return null
     await mkdir(dirname(logPath(workspace.id)), { recursive: true })
     const log = createWriteStream(logPath(workspace.id), { flags: 'w' })
     const base = await shellEnv()
-    const failures: string[] = []
-    for (const step of steps) {
-      if (closing) break
-      // A checkout that's gone has nothing for its script to do.
-      if (!existsSync(step.cwd)) continue
-      if (step.folder) log.write(`\n# ${step.folder}\n`)
-      const started = spawnScript(step.script, step.cwd, { ...base, ...step.env }, log)
-      scripts.set(workspace.id, started.stop)
-      const timer = setTimeout(started.stop, SCRIPT_TIMEOUT_MS)
-      const code = await started.done
-      clearTimeout(timer)
-      scripts.delete(workspace.id)
-      await new Promise<void>((resolve) => log.write(`\nExit: ${code}\n`, () => resolve()))
-      if (code !== 0) {
-        const which = step.folder ? `The archive script of ${step.folder}` : 'The archive script'
-        failures.push(`${which} failed (${code}).`)
-      }
-    }
-    await new Promise<void>((resolve) => log.end(() => resolve()))
-    return failures.length ? `${failures.join(' ')} The log is ${log.path}` : null
+    const started = spawnScript(step.script, step.cwd, { ...base, ...step.env }, log)
+    scripts.set(workspace.id, started.stop)
+    const timer = setTimeout(started.stop, SCRIPT_TIMEOUT_MS)
+    const code = await started.done
+    clearTimeout(timer)
+    scripts.delete(workspace.id)
+    await new Promise<void>((resolve) => log.end(`\nExit: ${code}\n`, () => resolve()))
+    return code === 0 ? null : `The archive script failed (${code}). The log is ${log.path}`
   }
 
-  /** Puts `.context/` aside and removes the worktrees. Safe to run again. */
-  async function removeWorktrees(workspace: WorkspaceRow) {
-    const checkouts = checkoutsOf(db, workspace)
-    // A project workspace's own folder holds the checkouts; a repository's is its checkout.
-    const holder = checkouts.some((checkout) => checkout.folder)
-    const folder = workspace.directoryPath
-    const context = join(folder, '.context')
-    const keepContext = async () => {
+  /** Puts `.context/` aside and removes the worktree. Safe to run again. */
+  async function removeWorktree(workspace: WorkspaceRow) {
+    const checkout = checkoutOf(db, workspace)
+    if (!checkout) return
+    if ((await folderState(checkout)) === 'worktree') {
       // Anything already kept (a restore that couldn't copy it back) is added to, not lost.
+      const context = join(checkout.path, '.context')
       if (existsSync(context)) await setAside(context, contextArchive(workspace.id))
+      const removed = await git(checkout.repo.rootPath, [
+        'worktree',
+        'remove',
+        '--force',
+        '--force',
+        checkout.path,
+      ])
+      if (!removed.ok) await rm(checkout.path, { recursive: true, force: true })
     }
-    if (holder) await keepContext()
-    for (const checkout of checkouts) {
-      if ((await folderState(checkout)) === 'worktree') {
-        if (!holder) await keepContext()
-        const removed = await git(checkout.repo.rootPath, [
-          'worktree',
-          'remove',
-          '--force',
-          '--force',
-          checkout.path,
-        ])
-        if (!removed.ok) await rm(checkout.path, { recursive: true, force: true })
-      }
-      await git(checkout.repo.rootPath, ['worktree', 'prune'])
-    }
-    if (!holder || !existsSync(folder)) return
-    const own = new Set(checkouts.map((checkout) => checkout.folder))
-    for (const name of await readdir(folder)) {
-      // A checkout that's still here isn't a worktree of ours: it's left alone.
-      if (!own.has(name)) {
-        await setAside(join(folder, name), join(looseArchive(workspace.id), name))
-      }
-    }
-    if ((await readdir(folder)).length === 0) await rmdir(folder)
+    await git(checkout.repo.rootPath, ['worktree', 'prune'])
   }
 
   /**
@@ -263,14 +233,14 @@ export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: A
     if (!wanted || !record || record.detached) return null
     const tip = await commitOf(repo.rootPath, `refs/heads/${branch}`)
     if (!tip) return null
-    const kept = (why: string) => about(checkout, `Skipped deleting ${branch} because ${why}.`)
+    const kept = (why: string) => `Skipped deleting ${branch} because ${why}.`
     if (branch === repo.defaultBranch) return kept('it is the repo default branch')
     if (branch === targetBranch) return kept('it is the workspace’s target branch')
     if (tip !== record.commit) return kept('it changed while the workspace was being archived')
     const head = await git(repo.rootPath, ['update-ref', archiveHeadRef(workspaceId), tip])
     if (!head.ok) return kept(`its commit couldn’t be kept: ${head.stderr}`)
     const deleted = await git(repo.rootPath, ['branch', '-D', branch])
-    return deleted.ok ? null : about(checkout, `Couldn’t delete ${branch}: ${deleted.stderr}`)
+    return deleted.ok ? null : `Couldn’t delete ${branch}: ${deleted.stderr}`
   }
 
   /** What follows once a workspace is saved and marked archived. */
@@ -286,9 +256,9 @@ export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: A
       }
     }
     const done = (async () => {
-      const states = await Promise.all(checkoutsOf(db, workspace).map(folderState))
-      if (script && states.includes('worktree')) {
-        const failure = await runArchiveScripts(repo, workspace).catch(
+      const checkout = checkoutOf(db, workspace)
+      if (script && checkout && (await folderState(checkout)) === 'worktree') {
+        const failure = await runArchiveScript(repo, workspace).catch(
           (error) => `The archive script couldn’t run: ${(error as Error).message}`,
         )
         if (failure) await warn(failure)
@@ -296,16 +266,14 @@ export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: A
       // Left for the next start if the app is closing.
       if (closing) return
       try {
-        await removeWorktrees(workspace)
+        await removeWorktree(workspace)
       } catch (error) {
         await warn(`The workspace folder couldn’t be removed: ${(error as Error).message}`)
         return
       }
-      const current = db.reads.getWorkspace(workspace.id) ?? workspace
-      for (const checkout of keepBranch ? [] : checkoutsOf(db, current)) {
-        const kept = await deleteBranch(workspace.id, checkout)
-        if (kept) await warn(kept)
-      }
+      const current = checkoutOf(db, db.reads.getWorkspace(workspace.id) ?? workspace)
+      const kept = !keepBranch && current && (await deleteBranch(workspace.id, current))
+      if (kept) await warn(kept)
     })()
       .catch((error) => console.error(`[archive] finishing ${workspace.name}:`, error))
       .finally(() => finishing.delete(workspace.id))
@@ -328,7 +296,7 @@ export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: A
       if (!saved.head) {
         throw new ProtocolError(
           'invalid_input',
-          about(checkout, 'A workspace without any commit can’t be archived.'),
+          'A workspace without any commit can’t be archived.',
         )
       }
       const kept = await git(repo.rootPath, ['update-ref', archiveHeadRef(workspaceId), saved.head])
@@ -341,14 +309,11 @@ export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: A
       }
     } catch (error) {
       if (!(error instanceof CheckpointError)) throw error
-      throw new ProtocolError(
-        'invalid_input',
-        about(checkout, `The workspace couldn’t be saved. ${error.message}`),
-      )
+      throw new ProtocolError('invalid_input', `The workspace couldn’t be saved. ${error.message}`)
     }
   }
 
-  /** How a checkout comes back: its commit, and on which branch. */
+  /** How a workspace comes back: its commit, and on which branch. */
   interface Plan {
     checkout: Checkout
     record: ArchiveRecord
@@ -366,11 +331,7 @@ export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: A
     const tip = await commitOf(root, branchRef)
     if (!newBranch && !record.detached) {
       const conflict = (reason: RestoreConflict['reason']) => ({
-        conflict: {
-          reason,
-          branch: checkout.branch,
-          ...(checkout.folder && { repository: checkout.folder }),
-        },
+        conflict: { reason, branch: checkout.branch },
       })
       if (!tip) return conflict('branchDeleted')
       const used = await git(root, ['for-each-ref', '--format=%(worktreepath)', branchRef])
@@ -379,10 +340,7 @@ export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: A
     }
     const commit = record.commit ? await commitOf(root, record.commit) : tip
     if (!commit) {
-      throw new ProtocolError(
-        'invalid_input',
-        about(checkout, 'Nothing is left to restore this workspace from.'),
-      )
+      throw new ProtocolError('invalid_input', 'Nothing is left to restore this workspace from.')
     }
     return { checkout, record, commit }
   }
@@ -447,19 +405,14 @@ export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: A
     /** What the user should know, or agree to, before a workspace is archived. */
     async check(id: string): Promise<ArchiveCheck> {
       const { workspace } = find(id)
-      let gitOperation: ArchiveCheck['gitOperation'] = null
-      const unsaved: string[] = []
-      for (const checkout of checkoutsOf(db, workspace)) {
-        if (!(await usableFolder(checkout))) continue
-        const found = await inspectCheckout(checkout.path)
-        gitOperation ??= found.gitOperation || null
-        unsaved.push(...found.unsaved.map((path) => inWorkspace(checkout, path)))
-      }
+      const checkout = checkoutOf(db, workspace)
+      const present = !!checkout && (await usableFolder(checkout))
+      const found = present ? await inspectCheckout(checkout.path) : undefined
       return {
         agentsRunning: users.agentsRunning(id),
         actionsRunning: users.actionsRunning(id),
-        gitOperation,
-        unsaved,
+        gitOperation: found?.gitOperation || null,
+        unsaved: found?.unsaved ?? [],
       }
     },
 
@@ -479,20 +432,13 @@ export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: A
         if (workspace.state === 'initializing') {
           throw new ProtocolError('invalid_input', 'The workspace is still being created.')
         }
-        const present = new Set<string>()
-        const unsaved: string[] = []
-        for (const checkout of checkoutsOf(db, workspace)) {
-          if (!(await usableFolder(checkout))) continue
-          present.add(checkout.folder)
-          const found = await inspectCheckout(checkout.path)
-          if (found.gitOperation && !discardGitState) {
-            throw new ProtocolError(
-              'invalid_input',
-              about(checkout, busyMessage(found.gitOperation, 'archiving')),
-            )
-          }
-          unsaved.push(...found.unsaved.map((path) => inWorkspace(checkout, path)))
+        const checkout = checkoutOf(db, workspace)
+        const present = !!checkout && (await usableFolder(checkout))
+        const found = present ? await inspectCheckout(checkout.path) : undefined
+        if (found?.gitOperation && !discardGitState) {
+          throw new ProtocolError('invalid_input', busyMessage(found.gitOperation, 'archiving'))
         }
+        const unsaved = found?.unsaved ?? []
         if (unsaved.length > 0 && !discardUnsaved) {
           throw new ProtocolError(
             'invalid_input',
@@ -506,34 +452,20 @@ export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: A
         await update({ id, state: 'archived', archivedAt, archive: null })
         try {
           await users.stop(id)
-          let own: ArchiveRecord & { branch?: string } = {
-            commit: null,
-            detached: false,
-            files: true,
-          }
-          for (const checkout of checkoutsOf(db, find(id).workspace)) {
-            const record = present.has(checkout.folder)
-              ? await save(checkout, id, discardGitState)
+          const current = checkoutOf(db, find(id).workspace)
+          const record: ArchiveRecord & { branch?: string } =
+            present && current
+              ? await save(current, id, discardGitState)
               : {
-                  commit:
-                    (await commitOf(checkout.repo.rootPath, `refs/heads/${checkout.branch}`)) ??
-                    null,
+                  commit: current
+                    ? ((await commitOf(current.repo.rootPath, `refs/heads/${current.branch}`)) ??
+                      null)
+                    : null,
                   detached: false,
                   files: false,
-                  branch: undefined,
                 }
-            const { branch, ...archive } = record
-            if (checkout.folder) {
-              await db.write('updateCheckout', {
-                workspaceId: id,
-                folder: checkout.folder,
-                archive,
-                // The branch that was checked out, which may not be the one it started on.
-                ...(branch && { branch }),
-              })
-            } else own = record
-          }
-          const { branch, ...archive } = own
+          // The branch that was checked out, which may not be the one it started on.
+          const { branch, ...archive } = record
           // Written last: it says everything is saved.
           const row = await update({
             id,
@@ -581,25 +513,19 @@ export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: A
         }
         const folder = workspace.directoryPath
         // Left over from an archive that didn't finish.
-        if (existsSync(folder)) await removeWorktrees(workspace)
+        if (existsSync(folder)) await removeWorktree(workspace)
         if (existsSync(folder)) {
           throw new ProtocolError('invalid_input', `Can’t unarchive: ${folder} already exists.`)
         }
 
+        const checkout = checkoutOf(db, workspace)
+        if (!checkout) throw new ProtocolError('not_found', 'That workspace no longer exists.')
         // Everything is checked before anything is made.
-        const plans: Plan[] = []
-        for (const checkout of checkoutsOf(db, workspace)) {
-          const planned = await plan(checkout, newBranch)
-          if ('conflict' in planned) return planned
-          plans.push(planned)
-        }
+        const planned = await plan(checkout, newBranch)
+        if ('conflict' in planned) return planned
         let newName: string | undefined
         if (newBranch) {
-          const taken = new Set(
-            (
-              await Promise.all(plans.map((p) => existingBranches(p.checkout.repo.rootPath)))
-            ).flatMap((names) => [...names]),
-          )
+          const taken = await existingBranches(checkout.repo.rootPath)
           newName = `${workspace.branch}-restored`
           for (let n = 2; taken.has(newName); n++) newName = `${workspace.branch}-restored-${n}`
         }
@@ -607,37 +533,12 @@ export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: A
         const row = await db.write('unarchiveWorkspace', { id })
         if (!row) throw new ProtocolError('not_found', 'That workspace no longer exists.')
         const warnings: string[] = []
-        const made: Plan[] = []
-        for (const planned of plans) {
-          const added = await addWorktree(planned, newName, (warning) =>
-            warnings.push(about(planned.checkout, warning)),
-          ).catch(async (error: Error) => {
-            // The ones just made have nothing of the user's in them yet.
-            for (const { checkout } of made) {
-              await git(checkout.repo.rootPath, ['worktree', 'remove', '--force', checkout.path])
-            }
-            if (planned.checkout.folder) await rmdir(folder).catch(() => {})
-            await update({ id, state: 'archived', archivedAt: workspace.archivedAt })
-            throw new ProtocolError('invalid_input', about(planned.checkout, error.message))
-          })
-          made.push(added)
-        }
-        for (const planned of plans) {
-          await fill(planned, id, newBranch, (warning) =>
-            warnings.push(about(planned.checkout, warning)),
-          )
-        }
-        try {
-          const loose = looseArchive(id)
-          if (existsSync(loose)) {
-            await cp(loose, folder, { recursive: true, verbatimSymlinks: true, force: false })
-            await rm(loose, { recursive: true, force: true })
-          }
-        } catch (error) {
-          warnings.push(
-            `Couldn’t restore the files beside the repositories: ${(error as Error).message}`,
-          )
-        }
+        const warn = (warning: string) => warnings.push(warning)
+        await addWorktree(planned, newName, warn).catch(async (error: Error) => {
+          await update({ id, state: 'archived', archivedAt: workspace.archivedAt })
+          throw new ProtocolError('invalid_input', error.message)
+        })
+        await fill(planned, id, newBranch, warn)
         try {
           const kept = contextArchive(id)
           await mkdir(join(folder, '.context'), { recursive: true })
@@ -652,15 +553,6 @@ export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: A
           )
         } catch (error) {
           warnings.push(`Couldn’t restore .context: ${(error as Error).message}`)
-        }
-        for (const { checkout } of plans) {
-          if (!checkout.folder) continue
-          await db.write('updateCheckout', {
-            workspaceId: id,
-            folder: checkout.folder,
-            archive: null,
-            ...(newName && { branch: newName }),
-          })
         }
         const current = db.reads.getWorkspace(id) ?? row
         const ready = await update({
