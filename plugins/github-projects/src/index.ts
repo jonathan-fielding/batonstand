@@ -8,9 +8,9 @@ import { createWork } from './work.ts'
 
 /**
  * GitHub Projects for Batonstand: a board of a project's items, issues handed to Claude in a
- * workspace of their own and moved along the project as the work goes, issues mentioned in
+ * change of their own and moved along the project as the work goes, issues mentioned in
  * messages, and tools for agents to read and comment on them. Nothing is asked of GitHub until
- * you or an agent use it, or a pull request of such a workspace changes.
+ * you or an agent use it, or a pull request of such a change changes.
  */
 
 let close: (() => void) | undefined
@@ -27,13 +27,10 @@ export const activate: Extension['activate'] = (ctx: ExtensionContext) => {
   ctx.boards.registerProvider('github.project', board.provider)
   ctx.mentions.registerProvider('github.issue', createMentions(connection))
   registerTools(ctx.agentTools, connection)
-  ctx.events.on('pullRequest.opened', (event) => work.pullRequest('opened', event))
-  ctx.events.on('pullRequest.merged', (event) => work.pullRequest('merged', event))
-  // Where the app has changes, an item moves with its change, not one workspace.
-  if (ctx.changes) {
-    ctx.events.on('change.pullRequests', (event) => work.changePullRequests(event))
-    ctx.events.on('change.workspace.added', (event) => work.workspaceAdded(event))
-  }
+  // An item moves with its change, not one workspace.
+  ctx.events.on('change.pullRequests', (event) => work.changePullRequests(event))
+  ctx.events.on('change.workspace.added', (event) => work.workspaceAdded(event))
+  work.moveOldAssignments().catch(() => {})
 
   ctx.commands.register('github.connect', () => connection.connect())
   ctx.commands.register('github.chooseProject', () => connection.chooseProject())

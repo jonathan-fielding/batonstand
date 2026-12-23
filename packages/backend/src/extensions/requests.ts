@@ -338,7 +338,7 @@ export function createRequestHandler(context: RequestContext) {
         })
       },
       'repositories.list': () => {
-        needs('workspaces:read', 'workspaces:create')
+        needs('workspaces:read', 'workspaces:create', 'changes:read', 'changes:create')
         return app().repositories(name)
       },
       'workspaces.list': async ({ repositoryId, statuses, includeArchived = false }) => {

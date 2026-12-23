@@ -4,7 +4,6 @@ import type {
   ExtensionContext,
   Json,
   MentionProvider,
-  NewWorkspace,
   SettingValue,
 } from '@batonstand/extension-api'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -24,11 +23,23 @@ let settings: Map<string, SettingValue>
 let answers: (Record<string, string> | null)[]
 let dialogs: Dialog[]
 let toasts: string[]
-let created: NewWorkspace[]
 let opened: string[]
 let reread: number
-/** The app's changes, where it has them; the extension falls back to workspaces where not. */
-let changesApi: Record<string, unknown> | undefined
+type Ticket = {
+  title?: string
+  changeId?: string
+  refs?: { key: string; url: string }[]
+  repositoryIds?: string[]
+  files?: { path: string; contents: string }[]
+  firstMessage?: { message: string }
+}
+type Made = { id: string; title: string; archived: boolean; workspaceIds: string[] }
+/** What the extension asked the app to start, and the changes the app has made. */
+let tickets: Ticket[]
+let made: Made[]
+/** What the user does with the app's dialog: null cancels; else which change it ends in. */
+let choose: (ticket: Ticket) => Made | null
+let changesApi: Record<string, unknown>
 let board: BoardProvider
 let mentions: MentionProvider
 let commands: Map<string, () => unknown>
@@ -96,20 +107,9 @@ function context(): ExtensionContext {
           kind: 'repository',
           remoteUrl: 'git@github.com:Acme/atlas.git',
         },
-        { id: 'p1', name: 'notes', kind: 'project', remoteUrl: null },
       ],
     },
-    workspaces: {
-      create: async (workspace: NewWorkspace) => {
-        created.push(workspace)
-        const id = `w${created.length}`
-        return {
-          workspace: { id, name: workspace.name, branch: workspace.branch ?? null },
-          sessionId: 's1',
-        }
-      },
-    },
-    ...(changesApi && { changes: changesApi }),
+    changes: changesApi,
     workspaceContext: { directory: '.context/ext/github' },
     claude: {
       ask: async (request: { prompt: string; instructions: string }) => {
@@ -157,10 +157,36 @@ beforeEach(() => {
   answers = []
   dialogs = []
   toasts = []
-  created = []
   opened = []
   reread = 0
-  changesApi = undefined
+  tickets = []
+  made = []
+  let count = 0
+  choose = () => {
+    count += 1
+    const change = {
+      id: `c${count}`,
+      title: `Change ${count}`,
+      archived: false,
+      workspaceIds: [`w-c${count}`],
+    }
+    made.push(change)
+    return change
+  }
+  changesApi = {
+    get: async (ids: string[]) => made.filter((c) => ids.includes(c.id)),
+    list: async () => made.filter((c) => !c.archived),
+    start: async (ticket: Ticket) => {
+      tickets.push(ticket)
+      const change = choose(ticket)
+      if (!change) return undefined
+      return {
+        change,
+        workspaces: [{ id: `w-${change.id}`, name: 'atlas', repositoryId: 'r1' }],
+        failed: [],
+      }
+    },
+  }
   commands = new Map()
   events = new Map()
   tools = new Map()
@@ -185,30 +211,30 @@ const connectWithToken = async () => {
   answers.push({ token: TOKEN }, { project: 'PVT_roadmap' })
   await run('github.connect')
 }
-const hear = (name: string, workspaceId: string) =>
-  events.get(name)?.({
-    workspaceId,
-    repository: 'acme/atlas',
-    number: 7,
-    url: 'https://github.com/acme/atlas/pull/7',
-    title: 'Fix it',
-  } as never)
+const heard = (name: string, event: Record<string, unknown>) => events.get(name)?.(event as never)
+/** A change's pull requests, as the app tells them. */
+const pullRequests = (changeId: string, state: 'open' | 'passing' | 'merged') =>
+  heard('change.pullRequests', { changeId, state })
 const cardsOf = async () => {
   await board.getColumns()
   return board.getCards()
 }
+const assign = async (itemId = 'PVTI_1') => {
+  // The first time in a project, where items move is asked.
+  if (![...kv.keys()].some((k) => k.includes('PVT_roadmap'))) answers.push({})
+  await board.runAction?.('assign', itemId)
+}
 const startIssue = async () => {
   await connect()
   await board.getColumns()
-  answers.push({ repository: 'r1', base: ' release ', message: 'Do it' })
-  await board.runAction?.('assign', 'PVTI_1')
+  await assign()
 }
 
 describe('the GitHub Projects extension', () => {
   it('asks GitHub nothing until it’s used', async () => {
     expect(await mentions.search('sign')).toEqual([])
     expect(await mentions.resolve('acme/atlas#1')).toBeUndefined()
-    await hear('pullRequest.opened', 'w1')
+    await pullRequests('c1', 'open')
     expect(github.requests).toEqual([])
   })
 
@@ -526,55 +552,27 @@ describe('the GitHub Projects extension', () => {
     await expect(board.setOption?.('kind', 'Epic')).rejects.toThrow('no such choice')
   })
 
-  it('assigns an issue to Claude, and moves it along as its pull request goes', async () => {
+  it('moves an issue along as its change’s pull requests go', async () => {
     await startIssue()
-    const [dialog] = dialogs.slice(-1)
-    expect(dialog?.title).toBe('Assign acme/atlas#1 to Claude')
-    // The repository the issue is in, found by its remote.
-    expect(dialog?.fields?.[0]?.value).toBe('r1')
-    expect(dialog?.fields?.[2]?.value).toBe(
-      'Read .context/ext/github/atlas-1.md, the GitHub issue acme/atlas#1, and implement it. When you open its pull request, write “Closes acme/atlas#1” in the description.',
-    )
-    expect(created).toHaveLength(1)
-    const [workspace] = created
-    expect(workspace).toMatchObject({
-      repositoryId: 'r1',
-      name: 'issue-1',
-      branch: 'issue/1-fix-the-sign-in-form',
-      baseBranch: 'release',
-      firstSession: { message: 'Do it', title: 'acme/atlas#1' },
-    })
-    const file = workspace?.files?.[0]
-    expect(file?.path).toBe('atlas-1.md')
-    expect(file?.contents).toContain('# acme/atlas#1: Fix the sign-in form')
-    expect(file?.contents).toContain('- Labels: bug')
-    expect(file?.contents).toContain('- Milestone: v1')
-    expect(file?.contents).toContain('- [ ] Signing in works.')
-    expect(file?.contents).toMatch(/### alex, 2026-11-02\n\nFirst\.[\s\S]*### sam, 2026-11-03/)
-
     expect(github.statusOf('PVTI_1')).toBe('In Progress')
     expect(github.comments).toEqual([
       {
         subject: 'I_1',
-        body: 'Work started in Batonstand, in the workspace issue-1 on the branch `issue/1-fix-the-sign-in-form`.',
+        body: 'Work started in Batonstand, in the change Change 1: atlas.',
       },
     ])
     expect(toasts).toEqual([])
-    expect((await board.getCards()).find((card) => card.id === 'PVTI_1')?.linkedWorkspaceId).toBe(
-      'w1',
-    )
-
-    await hear('pullRequest.opened', 'w1')
-    await hear('pullRequest.opened', 'w1')
+    await pullRequests('c1', 'open')
     expect(github.statusOf('PVTI_1')).toBe('In Review')
-    expect(github.comments.slice(1)).toEqual([
-      { subject: 'I_1', body: 'Pull request opened: https://github.com/acme/atlas/pull/7' },
-    ])
-    await hear('pullRequest.merged', 'w1')
+    // Each stage is passed on once.
+    const before = github.requests.length
+    await pullRequests('c1', 'open')
+    expect(github.requests).toHaveLength(before)
+    await pullRequests('c1', 'merged')
     expect(github.statusOf('PVTI_1')).toBe('Done')
-    expect(github.comments).toHaveLength(2)
-    // Another workspace's pull request isn't this item's.
-    await hear('pullRequest.opened', 'w9')
+    expect(github.comments).toHaveLength(1)
+    // Another change's pull requests aren't this item's.
+    await pullRequests('c9', 'open')
     expect(github.statusOf('PVTI_1')).toBe('Done')
   })
 
@@ -582,7 +580,7 @@ describe('the GitHub Projects extension', () => {
     settings.set('moveItems', false)
     settings.set('comment', false)
     await startIssue()
-    await hear('pullRequest.opened', 'w1')
+    await pullRequests('c1', 'open')
     expect(github.statusOf('PVTI_1')).toBe('Todo')
     expect(github.comments).toEqual([])
   })
@@ -590,17 +588,10 @@ describe('the GitHub Projects extension', () => {
   it('moves items to the statuses chosen for the project, from its own', async () => {
     await connect()
     await board.getColumns()
-    answers.push({
-      repository: 'r1',
-      base: '',
-      message: 'Do it',
-      'move.start': 'todo',
-      'move.review': '',
-      'move.done': 'done',
-    })
+    answers.push({ 'move.start': 'todo', 'move.review': '', 'move.done': 'done' })
     await board.runAction?.('assign', 'PVTI_1')
     const asked = dialogs.at(-1)
-    expect(asked?.message).toContain('where Roadmap’s items move')
+    expect(asked?.title).toBe('Statuses in Roadmap')
     // The project's own statuses, guessed from their names until chosen.
     const moves = asked?.fields?.filter((field) => field.id.startsWith('move.'))
     expect(moves?.map((field) => [field.id, field.value])).toEqual([
@@ -619,17 +610,17 @@ describe('the GitHub Projects extension', () => {
       moves: { start: 'todo', review: '', done: 'done' },
     })
     await board.moveCard?.('PVTI_1', 'doing')
-    await hear('pullRequest.opened', 'w1')
+    await pullRequests('c1', 'open')
     // Left where it was.
     expect(github.statusOf('PVTI_1')).toBe('In Progress')
-    await hear('pullRequest.merged', 'w1')
+    await pullRequests('c1', 'merged')
     expect(github.statusOf('PVTI_1')).toBe('Done')
     expect(toasts).toEqual([])
 
     // Asked only the first time in a project.
-    answers.push({ repository: 'r1', base: '', message: 'Do it' })
+    const asks = dialogs.length
     await board.runAction?.('assign', 'PVTI_4')
-    expect(dialogs.at(-1)?.fields?.some((field) => field.id.startsWith('move.'))).toBe(false)
+    expect(dialogs).toHaveLength(asks)
     expect(github.statusOf('PVTI_4')).toBe('Todo')
 
     // And changed from the Project menu.
@@ -646,24 +637,20 @@ describe('the GitHub Projects extension', () => {
     await board.getColumns()
     answers.push({ field: 'F_priority' })
     await board.setOption?.('project', 'columns')
-    answers.push({ repository: 'r1', base: '', message: 'Do it' })
+    answers.push({})
     await board.runAction?.('assign', 'PVTI_1')
     const moves = dialogs.at(-1)?.fields?.filter((field) => field.id.startsWith('move.'))
     expect(moves?.map((field) => field.value)).toEqual(['', '', ''])
-    await hear('pullRequest.opened', 'w1')
+    await pullRequests('c1', 'open')
     expect(github.items[0]?.values).toMatchObject({ F_status: 'todo', F_priority: 'high' })
   })
 
   it('assigns a draft, which has no issue to comment on', async () => {
     await connect()
     await board.getColumns()
-    answers.push({ repository: 'p1', base: 'ignored', message: 'Go' })
-    await board.runAction?.('assign', 'PVTI_4')
-    expect(dialogs.at(-1)?.title).toBe('Assign a draft to Claude')
-    expect(created[0]).toEqual({
-      repositoryId: 'p1',
-      name: 'draft-plan-the-launch',
-      firstSession: { message: 'Go', title: 'Plan the launch' },
+    await assign('PVTI_4')
+    expect(tickets[0]).toMatchObject({
+      title: 'Plan the launch',
       files: [
         {
           path: 'draft-plan-the-launch.md',
@@ -671,7 +658,8 @@ describe('the GitHub Projects extension', () => {
         },
       ],
     })
-    expect(created[0]?.files?.[0]?.contents).toContain('Dates and who.')
+    expect(tickets[0]).not.toHaveProperty('refs')
+    expect(tickets[0]?.files?.[0]?.contents).toContain('Dates and who.')
     expect(github.statusOf('PVTI_4')).toBe('In Progress')
     expect(github.comments).toEqual([])
   })
@@ -691,7 +679,7 @@ describe('the GitHub Projects extension', () => {
     await connect()
     await board.getColumns()
     await expect(board.runAction?.('assign', 'PVTI_3')).rejects.toThrow('That’s a pull request')
-    expect(created).toEqual([])
+    expect(tickets).toEqual([])
   })
 
   it('finds issues after #, among the projects’ owners, and reads one named', async () => {
@@ -890,11 +878,6 @@ describe('the GitHub Projects extension', () => {
   })
 
   it('declares what it uses', () => {
-    // With changes, it hears of them too.
-    deactivate?.()
-    events = new Map()
-    changesApi = {}
-    activate(context())
     const { contributes, permissions } = packageJson.batonstand
     expect(contributes.agentTools.map((tool) => tool.name).sort()).toEqual([...tools.keys()].sort())
     expect(contributes.commands.map((command) => command.id).sort()).toEqual(
@@ -929,65 +912,10 @@ describe('references', () => {
 })
 
 describe('items as changes', () => {
-  type Ticket = {
-    title?: string
-    changeId?: string
-    refs?: { key: string; url: string }[]
-    repositoryIds?: string[]
-    files?: { path: string; contents: string }[]
-    firstMessage?: { message: string }
-  }
-  let tickets: Ticket[]
-  let made: { id: string; title: string; archived: boolean; workspaceIds: string[] }[]
-  let choose: (
-    ticket: Ticket,
-  ) => { id: string; title: string; archived: boolean; workspaceIds: string[] } | null
-
-  beforeEach(() => {
-    deactivate?.()
-    tickets = []
-    made = []
-    let count = 0
-    choose = () => {
-      count += 1
-      const change = {
-        id: `c${count}`,
-        title: `Change ${count}`,
-        archived: false,
-        workspaceIds: [`w-c${count}`],
-      }
-      made.push(change)
-      return change
-    }
-    changesApi = {
-      get: async (ids: string[]) => made.filter((c) => ids.includes(c.id)),
-      start: async (ticket: Ticket) => {
-        tickets.push(ticket)
-        const change = choose(ticket)
-        if (!change) return undefined
-        return {
-          change,
-          workspaces: [{ id: `w-${change.id}`, name: 'atlas', repositoryId: 'r1' }],
-          failed: [],
-        }
-      },
-    }
-    activate(context())
-  })
-  const heard = (name: string, event: Record<string, unknown>) => events.get(name)?.(event as never)
-  const assign = async () => {
-    // The first time in a project, where items move is asked.
-    if (!kv.has('statuses:PVT_roadmap') && ![...kv.keys()].some((k) => k.includes('PVT_roadmap'))) {
-      answers.push({})
-    }
-    await board.runAction?.('assign', 'PVTI_1')
-  }
-
   it('hands the issue to the app’s dialog, each repository told how to refer to it', async () => {
     await connect()
     await board.getColumns()
     await assign()
-    expect(created).toEqual([])
     expect(tickets[0]).toMatchObject({
       title: 'acme/atlas#1: Fix the sign-in form',
       refs: [
@@ -1019,14 +947,14 @@ describe('items as changes', () => {
     await connect()
     await board.getColumns()
     await assign()
-    await heard('change.pullRequests', { changeId: 'c1', state: 'open' })
+    await pullRequests('c1', 'open')
     expect(github.statusOf('PVTI_1')).toBe('In Review')
     await heard('change.workspace.added', { changeId: 'c1', workspaceId: 'w2' })
     expect(github.statusOf('PVTI_1')).toBe('In Progress')
-    await heard('change.pullRequests', { changeId: 'c1', state: 'open' })
-    await heard('change.pullRequests', { changeId: 'c1', state: 'merged' })
+    await pullRequests('c1', 'open')
+    await pullRequests('c1', 'merged')
     expect(github.statusOf('PVTI_1')).toBe('Done')
-    await heard('change.pullRequests', { changeId: 'c9', state: 'open' })
+    await pullRequests('c9', 'open')
     expect(toasts).toEqual([])
   })
 
@@ -1039,5 +967,32 @@ describe('items as changes', () => {
     for (const change of made) change.archived = true
     await assign()
     expect(tickets[2]?.changeId).toBeUndefined()
+  })
+
+  it('moves an issue assigned from a workspace, before changes, onto its change', async () => {
+    // What was kept then: the workspace's item, and the item's workspace.
+    const link = {
+      projectId: 'PVT_roadmap',
+      itemId: 'PVTI_1',
+      reference: 'acme/atlas#1',
+      subject: 'I_1',
+    }
+    kv.set('workspace:w1', link)
+    kv.set('item:PVTI_1', 'w1')
+    kv.set('workspace:gone', { projectId: 'PVT_roadmap', itemId: 'PVTI_2' })
+    made.push({ id: 'w1', title: 'acme/atlas#1', archived: false, workspaceIds: ['w1'] })
+    deactivate?.()
+    activate(context())
+    await vi.waitFor(() => expect(kv.has('workspace:w1')).toBe(false))
+    expect(kv.get('change:PVTI_1')).toBe('w1')
+    expect(kv.get('links:w1')).toEqual([link])
+    // A workspace no change has any more is forgotten.
+    expect(kv.has('workspace:gone')).toBe(false)
+    expect(kv.has('change:PVTI_2')).toBe(false)
+    // Its change now moves the item.
+    await connect()
+    await board.getColumns()
+    await pullRequests('w1', 'open')
+    expect(github.statusOf('PVTI_1')).toBe('In Review')
   })
 })

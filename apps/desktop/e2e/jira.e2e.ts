@@ -1,6 +1,14 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ACCESS_TOKEN, createFakeJira } from '@batonstand/jira/fake-jira'
@@ -294,28 +302,30 @@ describe('the Jira extension in the packaged app', () => {
     expect(await card('BE-1').count()).toBe(0)
   }, 40_000)
 
-  it('assigns a ticket to the agent', async () => {
+  it('assigns a ticket to the agent, as a change', async () => {
     await choose('AB-1', 'Fix the sign-in form', 'Assign to Claude…')
-    const dialog = page.getByRole('dialog', { name: 'Assign AB-1 to Claude' })
+    const dialog = page.getByRole('dialog', { name: 'Start a change: AB-1: Fix the sign-in form' })
     await dialog.waitFor({ timeout: 15_000 })
-    expect(await dialog.getByRole('textbox', { name: 'First message' }).inputValue()).toBe(
-      `Read ${folder}/AB-1.md, the Jira ticket AB-1, and implement it.`,
+    expect(await dialog.textContent()).toContain('Linked to AB-1')
+    expect(await dialog.getByRole('textbox', { name: 'What should change?' }).inputValue()).toBe(
+      'Fix the sign-in form',
     )
     await shot('jira-assign')
-    await dialog.getByRole('button', { name: 'Start' }).click()
+    await dialog.getByRole('button', { name: 'Create 1 workspace' }).click()
     await expect.poll(() => inColumn('In Progress'), { timeout: 20_000 }).toEqual(['AB-1'])
+    await expect.poll(async () => (await workspaces())[0]?.state, { timeout: 20_000 }).toBe('ready')
+    const [workspace] = await workspaces()
     await expect
       .poll(() => card('AB-1').getByTestId('card-workspace').textContent(), { timeout: 20_000 })
-      .toBe('AB-1')
+      .toBe(workspace?.name)
     await expect.poll(() => comments().length).toBe(1)
     // The move Jira refused is old news now.
     expect(await board().getByRole('alert').textContent()).toBe('')
-    const branch = 'jira/AB-1-fix-the-sign-in-form'
-    expect(JSON.stringify(comments()[0]?.body)).toContain(branch)
-    await expect.poll(async () => (await workspaces())[0]?.state, { timeout: 20_000 }).toBe('ready')
-    const [workspace] = await workspaces()
-    expect(workspace).toMatchObject({ name: 'AB-1', branch })
-    const ticket = readFileSync(join(workspace?.directoryPath ?? '', folder, 'AB-1.md'), 'utf8')
+    expect(JSON.stringify(comments()[0]?.body)).toContain('in the change')
+    const file = join(workspace?.directoryPath ?? '', folder, 'AB-1.md')
+    // Written once the workspace is set up, as the agent starts.
+    await expect.poll(() => existsSync(file), { timeout: 20_000 }).toBe(true)
+    const ticket = readFileSync(file, 'utf8')
     expect(ticket).toContain('# AB-1: Fix the sign-in form')
     expect(ticket).toContain('The button does nothing.')
     expect(ticket).toContain('Signing in works.')
@@ -328,7 +338,11 @@ describe('the Jira extension in the packaged app', () => {
       .getByRole('button', { name: /Fix the sign-in form/ })
       .first()
       .click()
-    await page.getByTestId('card-details').getByRole('button', { name: 'Open AB-1' }).click()
+    const [started] = await workspaces()
+    await page
+      .getByTestId('card-details')
+      .getByRole('button', { name: `Open ${started?.name}` })
+      .click()
     const plan = page.locator('[data-testid="approval"][data-kind="plan"]')
     await plan.waitFor({ timeout: 30_000 })
     await shot('jira-plan')
@@ -371,7 +385,10 @@ describe('the Jira extension in the packaged app', () => {
     await page.getByRole('button', { name: 'Jira', exact: true }).click()
     await card('AB-1').waitFor({ timeout: 20_000 })
     expect(await page.getByRole('dialog').count()).toBe(0)
-    await expect.poll(() => card('AB-1').getByTestId('card-workspace').textContent()).toBe('AB-1')
+    const [workspace] = await workspaces()
+    await expect
+      .poll(() => card('AB-1').getByTestId('card-workspace').textContent())
+      .toBe(workspace?.name)
   }, 40_000)
 
   it('gives chats its tools, showing a comment before it’s posted', async () => {

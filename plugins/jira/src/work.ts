@@ -1,9 +1,9 @@
-import type { ExtensionContext, PullRequestEvent } from '@batonstand/extension-api'
+import type { ExtensionContext } from '@batonstand/extension-api'
 import { columnsOf, moveToColumn } from './columns.ts'
 import type { Connection } from './connection.ts'
 import type { Jira } from './jira.ts'
 import { columnFor, movesOf, type Step } from './moves.ts'
-import { slug, ticketFile } from './ticket.ts'
+import { ticketFile } from './ticket.ts'
 
 /** Tickets handed to Claude, and moved along as the work goes. */
 
@@ -55,7 +55,6 @@ export function createWork(ctx: ExtensionContext, connection: Connection) {
     /** A badge for each of these tickets that has a change: its name and how many workspaces. */
     async changes(keys: string[]): Promise<Map<string, string>> {
       const found = new Map<string, string>()
-      if (typeof ctx.changes?.get !== 'function') return found
       const stored = new Set(await ctx.storage.kv.keys())
       const ids = new Map<string, string>()
       for (const key of keys) {
@@ -88,15 +87,40 @@ export function createWork(ctx: ExtensionContext, connection: Connection) {
       return found
     },
 
-    /**
-     * Hands the ticket to Claude: through the app's own dialog, as a change (a new one, or one
-     * that exists), when the app has changes; else as a workspace of its own.
-     */
+    /** Hands the ticket to Claude, as a change: a new one, or one that exists. */
     async assign(key: string): Promise<void> {
       const jira = await connection.jira()
       if (!jira) throw new Error(NOT_CONNECTED)
-      if (typeof ctx.changes?.start === 'function') return api.assignToChange(jira, key)
-      return api.assignWorkspace(jira, key)
+      return api.assignToChange(jira, key)
+    },
+
+    /**
+     * Tickets assigned before changes were kept per workspace (`workspace:<id>`) move to the
+     * change that workspace is in, where the rest of this looks for them. Done once: what was
+     * moved is deleted.
+     */
+    async moveOldAssignments(): Promise<void> {
+      const old = (await ctx.storage.kv.keys()).filter((name) => name.startsWith('workspace:'))
+      if (old.length === 0) return
+      const changes = await ctx.changes.list({ includeArchived: true })
+      for (const name of old) {
+        const workspaceId = name.slice('workspace:'.length)
+        const key = await ctx.storage.kv.get<string>(name)
+        const change = changes.find((one) => one.workspaceIds.includes(workspaceId))
+        if (key && change) {
+          if (!(await ctx.storage.kv.get(`change:${key}`))) {
+            await ctx.storage.kv.set(`change:${key}`, change.id)
+          }
+          const keys = await ticketsOf(change.id)
+          if (!keys.includes(key)) await ctx.storage.kv.set(`tickets:${change.id}`, [...keys, key])
+          const board = await ctx.storage.kv.get<number>(`board:${workspaceId}`)
+          if (board !== undefined && !(await ctx.storage.kv.get(`board:change:${change.id}`))) {
+            await ctx.storage.kv.set(`board:change:${change.id}`, board)
+          }
+        }
+        await ctx.storage.kv.delete(name)
+        await ctx.storage.kv.delete(`board:${workspaceId}`)
+      }
     },
 
     /** The change the ticket is for: its own, or its epic's, as the setting says. */
@@ -225,109 +249,6 @@ export function createWork(ctx: ExtensionContext, connection: Connection) {
           moveTo(jira, key, 'start', `change:${event.changeId}`),
         )
       }
-      changed()
-    },
-
-    /** Asks how, then starts a workspace whose agent works on the ticket. */
-    async assignWorkspace(jira: Jira, key: string): Promise<void> {
-      const [repositories, issue, comments, started, last] = await Promise.all([
-        ctx.repositories.list(),
-        jira.issue(key),
-        jira.comments(key),
-        ctx.storage.kv.get<string>(`ticket:${key}`),
-        ctx.storage.kv.get<string>('repository'),
-      ])
-      if (repositories.length === 0) {
-        throw new Error(
-          'Jira has no repository to work in: add one to Batonstand, or turn Jira on in one’s settings.',
-        )
-      }
-      const filename = `${key}.md`
-      const summary = issue.fields.summary ?? ''
-      const answer = await ctx.ui.showDialog({
-        title: `Assign ${key} to Claude`,
-        message: [
-          summary,
-          'Claude gets the ticket as a file, in a new workspace.',
-          started ? 'A workspace was already started for this ticket; this makes another.' : '',
-        ]
-          .filter(Boolean)
-          .join('\n\n')
-          .slice(0, 2000),
-        confirmLabel: 'Start',
-        fields: [
-          {
-            id: 'repository',
-            label: 'Repository',
-            type: 'select',
-            value: last,
-            options: repositories.slice(0, 200).map(({ id, name }) => ({ value: id, label: name })),
-          },
-          { id: 'base', label: 'Base branch (empty for the repository’s default)' },
-          {
-            id: 'message',
-            label: 'First message',
-            type: 'multiline',
-            value: `Read ${ctx.workspaceContext.directory}/${filename}, the Jira ticket ${key}, and implement it.`,
-            required: true,
-          },
-        ],
-      })
-      if (!answer) return
-      const repository = repositories.find((one) => one.id === answer.repository)
-      if (!repository) throw new Error('That repository is gone.')
-      const end = slug(summary)
-      const { workspace } = await ctx.workspaces.create({
-        repositoryId: repository.id,
-        name: key,
-        // A project has no branches.
-        ...(repository.kind === 'repository'
-          ? {
-              branch: `jira/${key}${end ? `-${end}` : ''}`,
-              baseBranch: answer.base?.trim() || undefined,
-            }
-          : {}),
-        firstSession: { message: answer.message ?? '', title: key },
-        files: [{ path: filename, contents: ticketFile(jira.site, issue, comments) }],
-      })
-      await ctx.storage.kv.set(`ticket:${key}`, workspace.id)
-      await ctx.storage.kv.set(`workspace:${workspace.id}`, key)
-      // Its moves are those of the board it was assigned from.
-      const board = (await connection.current())?.board.id
-      if (board !== undefined) await ctx.storage.kv.set(`board:${workspace.id}`, board)
-      await ctx.storage.kv.set('repository', repository.id)
-      changed()
-      const where = workspace.branch ? ` on the branch ${workspace.branch}` : ''
-      await attempt(
-        `Started ${key}, but not all of it reached Jira.`,
-        () => moveTo(jira, key, 'start', workspace.id),
-        async () => {
-          if (!on('comment')) return
-          const text = `Work started in Batonstand, in the workspace ${workspace.name}${where}.`
-          await jira.comment(key, text)
-        },
-      )
-      changed()
-    },
-
-    /** Passes on to the ticket that its workspace's pull request was opened or merged. */
-    async pullRequest(what: 'opened' | 'merged', event: PullRequestEvent): Promise<void> {
-      const key = await ctx.storage.kv.get<string>(`workspace:${event.workspaceId}`)
-      if (!key) return
-      // Each is passed on once, however often it's heard.
-      const done = `told:${what}:${event.url}`
-      if (await ctx.storage.kv.get(done)) return
-      const jira = await connection.jira()
-      if (!jira) return
-      const told = await attempt(
-        `${key}’s pull request was ${what}, but not all of it reached Jira.`,
-        () => moveTo(jira, key, what === 'opened' ? 'opened' : 'merged', event.workspaceId),
-        async () => {
-          if (what !== 'opened' || !on('comment')) return
-          await jira.comment(key, 'Pull request opened: ', event.url)
-        },
-      )
-      if (told) await ctx.storage.kv.set(done, true)
       changed()
     },
   }
