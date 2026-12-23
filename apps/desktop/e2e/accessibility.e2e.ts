@@ -237,6 +237,7 @@ describe('accessibility', () => {
         .toBe(mode)
       await everyScreen(mode)
     }
+    mkdirSync(join(import.meta.dirname, 'output'), { recursive: true })
     writeFileSync(join(import.meta.dirname, 'output', 'axe.txt'), found.join('\n\n'))
     expect(found).toEqual([])
   }, 150_000)
@@ -253,8 +254,10 @@ describe('accessibility', () => {
 
   it('moves along the chat tabs with the arrow keys', async () => {
     await myRow().click()
-    await app.clickMenuItem('new-chat')
     const tabs = page.getByRole('tablist', { name: 'Workspace' }).getByRole('tab')
+    // Its first chat is made as it opens: a new one goes after it.
+    await expect.poll(() => tabs.count()).toBe(1)
+    await app.clickMenuItem('new-chat')
     await expect.poll(() => tabs.count()).toBe(2)
     await tabs.nth(1).focus()
     await page.keyboard.press('ArrowLeft')

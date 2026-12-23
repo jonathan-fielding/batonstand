@@ -85,6 +85,7 @@ beforeAll(async () => {
 }, 600_000)
 
 afterAll(async () => {
+  mkdirSync(join(import.meta.dirname, 'output'), { recursive: true })
   writeFileSync(join(import.meta.dirname, 'output', 'scale.txt'), `${figures.join('\n')}\n`)
   await app?.close()
   rmSync(fixtures, { recursive: true, force: true })
@@ -173,7 +174,9 @@ describe('a change with a large diff', () => {
     }
     await page.evaluate((id) => window.api.invoke('changes.get', { id }), info?.id ?? '')
     await timed('open the change page with 20,000 new lines', 15_000, async () => {
-      await page.locator('[data-change] button[data-open-change]').first().click({ force: true })
+      await page
+        .locator(`[data-change="${info?.id}"] button[data-open-change]`)
+        .click({ force: true })
       await page.locator('[data-change-page]').waitFor()
       await expect
         .poll(
