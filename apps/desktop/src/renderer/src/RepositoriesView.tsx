@@ -1,9 +1,13 @@
 import type { Repo, Workspace } from '@batonstand/protocol'
+import { useState } from 'react'
 import { useRemoveRequest } from './RemoveRepository.tsx'
 import { useAddRepository } from './repositories.ts'
 import { InitRepositoryDialog } from './Sidebar.tsx'
 import { useSelection } from './selection.ts'
 import { BUTTON, PAGE_TITLE, PRIMARY } from './ui.tsx'
+
+/** More repositories than this get a search box. */
+const SEARCH_FROM = 6
 
 /** Every repository added to the app: where it is, and its workspaces. */
 export function RepositoriesView({
@@ -16,6 +20,15 @@ export function RepositoriesView({
 }) {
   const select = useSelection((state) => state.select)
   const add = useAddRepository()
+  const [query, setQuery] = useState('')
+  const wanted = query.trim().toLowerCase()
+  const shown = wanted
+    ? repos.filter((repo) =>
+        [repo.name, repo.rootPath, repo.remoteUrl ?? ''].some((text) =>
+          text.toLowerCase().includes(wanted),
+        ),
+      )
+    : repos
   return (
     <section
       aria-label="Repositories"
@@ -51,45 +64,62 @@ export function RepositoriesView({
           onCancel={add.cancelInit}
         />
       )}
-      <ul className="flex flex-col gap-2">
-        {repos.length === 0 && (
-          <li className="py-8 text-center text-sm text-fg-muted">
-            No repositories yet. Add one to begin.
-          </li>
-        )}
-        {repos.map((repo) => {
+      {repos.length > SEARCH_FROM && (
+        <input
+          type="search"
+          aria-label="Search repositories"
+          placeholder="Search repositories"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          className="w-full max-w-sm rounded-md border border-border bg-bg px-3 py-1.5 text-sm"
+        />
+      )}
+      {repos.length === 0 && (
+        <p className="py-8 text-center text-sm text-fg-muted">
+          No repositories yet. Add one to begin.
+        </p>
+      )}
+      {repos.length > 0 && shown.length === 0 && (
+        <p className="py-8 text-center text-sm text-fg-muted">No repository matches “{query}”.</p>
+      )}
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-3">
+        {shown.map((repo) => {
           const own = workspaces.filter((w) => w.repoId === repo.id)
           const live = own.filter((w) => w.state !== 'archived').length
           return (
             <li
               key={repo.id}
               data-repo-row={repo.name}
-              className="flex items-center gap-4 rounded-lg border border-border bg-bg-elevated px-4 py-3"
+              className="flex flex-col gap-3 rounded-lg border border-border bg-bg-elevated p-4"
             >
-              <div className="flex min-w-0 flex-1 flex-col">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="truncate text-sm font-medium">{repo.name}</span>
-                <span className="truncate text-xs text-fg-muted select-text">{repo.rootPath}</span>
+                <span className="truncate text-xs text-fg-muted select-text" title={repo.rootPath}>
+                  {repo.rootPath}
+                </span>
                 <span className="truncate text-xs text-fg-muted select-text">
                   {repo.remoteUrl ?? 'No remote'} · default branch {repo.defaultBranch}
                 </span>
               </div>
-              <span className="shrink-0 text-xs text-fg-muted">
-                {live} open · {own.length - live} archived
-              </span>
-              <button
-                type="button"
-                className={BUTTON}
-                onClick={() => select({ kind: 'repo', id: repo.id })}
-              >
-                Settings
-              </button>
-              <button
-                type="button"
-                className={BUTTON}
-                onClick={() => useRemoveRequest.getState().ask(repo.id)}
-              >
-                Remove…
-              </button>
+              <div className="flex items-center gap-2">
+                <span className="mr-auto text-xs text-fg-muted">
+                  {live} open · {own.length - live} archived
+                </span>
+                <button
+                  type="button"
+                  className={BUTTON}
+                  onClick={() => select({ kind: 'repo', id: repo.id })}
+                >
+                  Settings
+                </button>
+                <button
+                  type="button"
+                  className={BUTTON}
+                  onClick={() => useRemoveRequest.getState().ask(repo.id)}
+                >
+                  Remove…
+                </button>
+              </div>
             </li>
           )
         })}
