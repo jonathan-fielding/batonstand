@@ -148,3 +148,13 @@ the change that isn't archived reaches it (each repository's own pull request st
 request events carry `changeId`. An extension turned off in a repository doesn't hear of a change
 until it is on in at least one of its workspaces' repositories. Move a ticket on the change's
 events, not on one workspace's: the Jira and GitHub Projects plugins do.
+
+### What plugins need to update for changes
+
+Nothing breaks: every existing call and event works as before. A workspace an extension makes
+is a change of one, so `ctx.workspaces.create` is unchanged, and workspace, session and pull
+request events only gain a `changeId`. To work with changes, ask for the `changes` permission
+and `^1.6.0`. A plugin that moves a ticket should do it on `change.pullRequests`, not on one
+workspace's `pullRequest.*`, or a ticket in a change of several moves when the first repository
+is ready; Jira and GitHub Projects show how. An older app has no `ctx.changes`: check for it
+before using it if the plugin also has to run there.
