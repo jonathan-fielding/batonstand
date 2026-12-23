@@ -105,6 +105,26 @@ describe('migrations', { timeout: 20_000 }, () => {
     after.close()
   })
 
+  it('open a database that already had rows pointing at nothing', () => {
+    const dbPath = join(dir, 'orphans.db')
+    const folder = join(dir, 'before-orphans')
+    cpSync(migrationsFolder, folder, { recursive: true })
+    const journalPath = join(folder, 'meta/_journal.json')
+    const journal = JSON.parse(readFileSync(journalPath, 'utf8'))
+    journal.entries = journal.entries.filter((entry: { idx: number }) => entry.idx < 30)
+    writeFileSync(journalPath, JSON.stringify(journal))
+    runMigrations(dbPath, folder)
+    const before = openConnection(dbPath)
+    // A chat of a workspace that isn't there: left by something other than these migrations.
+    before.sqlite.pragma('foreign_keys = OFF')
+    before.sqlite.exec(
+      "insert into sessions (id, workspace_id, agent_type, created_at, updated_at) values ('s', 'gone', 'claude', 0, 0)",
+    )
+    before.close()
+    expect(() => runMigrations(dbPath, migrationsFolder)).not.toThrow()
+    expect(() => runMigrations(dbPath, migrationsFolder)).not.toThrow()
+  })
+
   it('put every workspace made before changes into a change of its own, losing nothing', () => {
     // The migrations as they were before changes (0030 on).
     const folder = join(dir, 'before-changes')

@@ -72,6 +72,13 @@ describe('merge order', () => {
       { workspaceId: 'web', releaseFirstWorkspaceId: 'api', reason: 'needs the endpoint' },
     ]
     expect(mergeWarning(list[0] as MergeMember, list, notice)).toContain('maintenance window')
+    // A breaking notice doesn't hide the order the user chose: api is meant to go first.
+    const noted = [{ workspaceId: 'web', releaseFirstWorkspaceId: null, reason: 'new field' }]
+    expect(mergeWarning(list[0] as MergeMember, list, noted)).toContain(
+      'Merge api first'.replace('Merge', 'merge'),
+    )
+    const alone = [member('web', null, pull('open')), member('api', null, pull('open'))]
+    expect(mergeWarning(alone[0] as MergeMember, alone, noted)).toContain('can’t work alone')
     const merged = [member('web', 'api', pull('open')), member('api', null, pull('merged'))]
     expect(mergeWarning(merged[0] as MergeMember, merged, [])).toBeNull()
   })

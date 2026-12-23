@@ -83,9 +83,13 @@ export function mergeWarning(
   const notice = breaking.find((b) => b.workspaceId === member.id)
   if (notice) {
     const first = notice.releaseFirstWorkspaceId
-    return unmerged(first)
-      ? `${member.repo} can’t work alone (${notice.reason}), and ${name(first)} isn’t merged yet. Merging it first could break production until ${name(first)} is released. Safer: merge ${name(first)} first, or put the new behaviour behind a flag, or use a maintenance window.`
-      : `${member.repo} can’t work alone (${notice.reason}). Make sure what it needs is already released.`
+    if (unmerged(first)) {
+      return `${member.repo} can’t work alone (${notice.reason}), and ${name(first)} isn’t merged yet. Merging it first could break production until ${name(first)} is released. Safer: merge ${name(first)} first, or put the new behaviour behind a flag, or use a maintenance window.`
+    }
+    // What it needs is released, but the order the user chose may still be broken.
+    if (!unmerged(member.dependsOn)) {
+      return `${member.repo} can’t work alone (${notice.reason}). Make sure what it needs is already released.`
+    }
   }
   if (unmerged(member.dependsOn)) {
     return `${name(member.dependsOn)} is meant to be released before ${member.repo}. Merging out of that order may break things that rely on it. Safer: merge ${name(member.dependsOn)} first.`

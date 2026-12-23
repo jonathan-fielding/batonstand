@@ -47,6 +47,8 @@ export interface AttentionInput {
   /** Whether its workspace failed to set up. */
   setupFailed?: boolean
   activity: 'working' | 'waiting' | 'error' | 'idle'
+  /** Its pull request is merged and none is open: nothing left to merge here. */
+  merged?: boolean
   /** Its open pull requests. */
   pullRequests: readonly {
     checksState: 'success' | 'failure' | 'pending' | null
@@ -74,9 +76,11 @@ export function changeAttention(
     }
     if (prs.some((pr) => pr.mergeable === 'CONFLICTING')) say(workspace.id, 'conflicts')
   }
+  // A merged part is done and waits for nothing; the rest must all be ready.
+  const left = workspaces.filter((w) => !w.merged)
   const ready =
-    workspaces.length > 0 &&
-    workspaces.every(
+    left.length > 0 &&
+    left.every(
       (w) =>
         w.pullRequests.length > 0 &&
         w.pullRequests.every(
