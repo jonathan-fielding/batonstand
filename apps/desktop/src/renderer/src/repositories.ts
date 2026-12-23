@@ -17,8 +17,7 @@ const reposKey = ['repos'] as const
 export function useRepoDescription(repoId: string) {
   return useQuery({
     queryKey: ['repo-description', repoId],
-    queryFn: async () =>
-      unwrap(await window.api.invoke('repos.description', { id: repoId })).description,
+    queryFn: async () => unwrap(await window.api.invoke('repos.description', { id: repoId })),
     staleTime: 10 * 60_000,
     retry: false,
   })

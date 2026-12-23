@@ -958,8 +958,7 @@ export function createCommandHandlers({
     'repos.description': async ({ id }) => {
       const repo = db.reads.getRepo(id)
       if (!repo) throw new ProtocolError('not_found', 'That repository no longer exists.')
-      const found = await describeRepository(repo, githubApi)
-      return { description: found && { text: found.description, source: found.source } }
+      return await describeRepository(repo, githubApi)
     },
     'repos.remove': async ({ id }) => {
       await remover.remove(id)

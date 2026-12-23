@@ -377,6 +377,8 @@ export const commands = {
       description: z
         .object({ text: z.string(), source: z.enum(['github', 'package.json']) })
         .nullable(),
+      /** The website it says it has: GitHub's, else its package.json's. */
+      homepage: z.string().nullable(),
     }),
   }),
   /**

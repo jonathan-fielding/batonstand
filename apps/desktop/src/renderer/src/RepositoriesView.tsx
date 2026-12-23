@@ -9,18 +9,34 @@ import { BUTTON, PAGE_TITLE, PRIMARY } from './ui.tsx'
 /** More repositories than this get a search box. */
 const SEARCH_FROM = 6
 
-/** What the repository says it is, under its name; nothing while it's looked up or if it's silent. */
-function Description({ repoId }: { repoId: string }) {
+/** What the repository says it is, and its website, under its name; nothing if it's silent. */
+function About({ repoId }: { repoId: string }) {
   const found = useRepoDescription(repoId).data
-  if (!found) return null
+  if (!found || (!found.description && !found.homepage)) return null
+  const { description, homepage } = found
   return (
-    <p
-      data-testid="repo-description"
-      title={found.source === 'github' ? 'From GitHub' : 'From package.json'}
-      className="line-clamp-2 pb-1 text-sm text-fg-muted"
-    >
-      {found.text}
-    </p>
+    <div className="flex flex-col gap-0.5 pb-1">
+      {description && (
+        <p
+          data-testid="repo-description"
+          title={description.source === 'github' ? 'From GitHub' : 'From package.json'}
+          className="line-clamp-2 text-sm text-fg-muted"
+        >
+          {description.text}
+        </p>
+      )}
+      {homepage && (
+        <a
+          data-testid="repo-homepage"
+          href={homepage}
+          target="_blank"
+          rel="noreferrer"
+          className="truncate text-xs text-accent hover:underline"
+        >
+          {homepage.replace(/^https?:\/\//, '').replace(/\/$/, '')}
+        </a>
+      )}
+    </div>
   )
 }
 
@@ -109,7 +125,7 @@ export function RepositoriesView({
             >
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="truncate text-sm font-medium">{repo.name}</span>
-                <Description repoId={repo.id} />
+                <About repoId={repo.id} />
                 <span className="truncate text-xs text-fg-muted select-text" title={repo.rootPath}>
                   {repo.rootPath}
                 </span>

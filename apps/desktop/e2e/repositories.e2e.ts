@@ -115,10 +115,14 @@ describe('adding a repository, end to end in the packaged app', () => {
       .toContain('“my-app” is already added.')
   })
 
-  it('says on its card what a repository is, from its package.json when it isn’t on GitHub', async () => {
+  it('says on its card what a repository is and where its website is, from its package.json when it isn’t on GitHub', async () => {
     writeFileSync(
       join(fixtures, 'service', 'package.json'),
-      JSON.stringify({ name: 'service', description: 'The billing service.' }),
+      JSON.stringify({
+        name: 'service',
+        description: 'The billing service.',
+        homepage: 'https://billing.example.com/',
+      }),
     )
     await page.getByRole('button', { name: 'Repositories', exact: true }).click()
     const card = (name: string) => page.locator(`li[data-repo-row="${name}"]`)
@@ -126,7 +130,11 @@ describe('adding a repository, end to end in the packaged app', () => {
     await expect
       .poll(() => card('service').getByTestId('repo-description').textContent())
       .toBe('The billing service.')
+    const link = card('service').getByTestId('repo-homepage')
+    expect(await link.getAttribute('href')).toBe('https://billing.example.com/')
+    expect(await link.textContent()).toBe('billing.example.com')
     // One with nothing to say has no line for it.
     expect(await card('my-app').getByTestId('repo-description').count()).toBe(0)
+    expect(await card('my-app').getByTestId('repo-homepage').count()).toBe(0)
   })
 })
