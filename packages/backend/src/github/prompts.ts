@@ -25,10 +25,8 @@ export interface ActionContext {
   preferences?: string
   /** The repository's own instructions for this action, added after the app's wording. */
   instructions?: string
-  /** A project's workspace, one of its checkouts: where the work is to be done. */
-  folder?: string
-  /** A project's workspace as a whole: every checkout. */
-  checkouts?: readonly { folder: string; targetBranch: string; remote?: string }[]
+  /** Create pull request: what to say about the change it is part of (several workspaces). */
+  change?: string
 }
 
 /** The pull request named in a prompt, or the branch's when there's no number. */
@@ -119,6 +117,7 @@ export function createPullRequestPrompt(context: ActionContext): string {
     `5. Create it with \`gh pr create --base ${targetBranch}${draft ? ' --draft' : ''}\`.`,
     '6. Reply with the pull request’s URL.',
     '',
+    ...(context.change ? [context.change, ''] : []),
     ...words,
   ].join('\n')
 }
@@ -145,74 +144,8 @@ export function reviewPrompt({ remote, targetBranch, preferences }: ActionContex
   ].join('\n')
 }
 
-/** One line for each checkout, with what it merges into. */
-const checkoutList = (checkouts: NonNullable<ActionContext['checkouts']>) =>
-  checkouts.map(
-    ({ folder, targetBranch, remote }) =>
-      `- \`${folder}/\`, merging into \`${remote ? `${remote}/` : ''}${targetBranch}\``,
-  )
-
-/** The actions that can be about every repository of a project's workspace at once. */
-function projectPrompt(action: AgentAction, context: ActionContext): string | undefined {
-  const { checkouts, branch, draft, title, body, preferences } = context
-  if (!checkouts) return undefined
-  const intro =
-    'This workspace holds a git worktree for each repository of a project, each on the branch ' +
-    `\`${branch}\`:`
-  const head = [intro, ...checkoutList(checkouts), '']
-  if (action === 'commitAndPush') {
-    return [
-      'Commit and push all changes, in every repository.',
-      '',
-      ...head,
-      'In each folder with changes, run `git status`, commit everything that isn’t committed yet with a short message that says what changed, and push with `git push -u <remote> HEAD`. A repository without a remote has nothing to push to.',
-    ].join('\n')
-  }
-  if (action === 'createPullRequest') {
-    return [
-      `Create ${draft ? 'draft ' : ''}pull requests for this work.`,
-      '',
-      ...head,
-      'For each repository whose branch changes something compared with its target (`git diff <target>...`), and has a remote:',
-      '1. Commit anything that isn’t committed yet and push the branch with `git push -u <remote> HEAD`.',
-      `2. In its folder, run \`gh pr create --base <target branch>${draft ? ' --draft' : ''}\`, following the repository’s pull request template if it has one.`,
-      'Then add to each description a line linking the others, with `gh pr edit`, and reply with all the URLs.',
-      ...(title !== undefined
-        ? [
-            '',
-            'Use this title and description:',
-            '',
-            '<title>',
-            title,
-            '</title>',
-            '<description>',
-            body ?? '',
-            '</description>',
-          ]
-        : []),
-    ].join('\n')
-  }
-  if (action === 'review') {
-    const wanted = preferences?.trim()
-    return [
-      'Review the changes in this workspace. Don’t change any files.',
-      '',
-      ...head,
-      'Look for problems these changes introduce that the author would want to fix, including ones between the repositories, such as one side of an interface changed and not the other. Report only what you can point to in the code and explain.',
-      '',
-      '1. Read the diff with the GetWorkspaceDiff tool: first with `stat` for the list of files, then file by file. Without that tool, run `git diff $(git merge-base HEAD <target>)` in each folder.',
-      '2. Post each problem once with the DiffComment tool, on the line it is about, with the path starting at the repository’s folder.',
-      '3. Finish by listing the findings here, the most serious first.',
-      ...(wanted
-        ? ['', 'The user’s code review preferences:', '', '<preferences>', wanted, '</preferences>']
-        : []),
-    ].join('\n')
-  }
-  return undefined
-}
-
 export function agentActionPrompt(action: AgentAction, context: ActionContext): string {
-  return withInstructions(action, basePrompt(action, context), context.instructions)
+  return withInstructions(action, actionPrompt(action, context), context.instructions)
 }
 
 /** The repository's own instructions, after the app's wording. The review has its own place for them. */
@@ -227,18 +160,6 @@ function withInstructions(action: AgentAction, prompt: string, instructions?: st
     '<instructions>',
     wanted,
     '</instructions>',
-  ].join('\n')
-}
-
-function basePrompt(action: AgentAction, context: ActionContext): string {
-  const whole = projectPrompt(action, context)
-  if (whole) return whole
-  const prompt = actionPrompt(action, context)
-  if (!context.folder) return prompt
-  return [
-    `This is about the repository in the \`${context.folder}/\` folder of the workspace: run git and gh there.`,
-    '',
-    prompt,
   ].join('\n')
 }
 
@@ -260,7 +181,7 @@ function actionPrompt(action: AgentAction, context: ActionContext): string {
 }
 
 /** What an action sends with `text` as the repository's instructions, with example details. */
-export function promptPreview(key: RepoPromptKey, project: boolean, text: string): string {
+export function promptPreview(key: RepoPromptKey, text: string): string {
   const instructions = text.trim() || undefined
   if (key === 'general') {
     return [
@@ -276,12 +197,6 @@ export function promptPreview(key: RepoPromptKey, project: boolean, text: string
     remote: 'origin',
     pullRequest: { number: 42, githubRepo: 'owner/name' },
     failedChecks: [{ name: 'test', url: 'https://github.com/owner/name/actions/runs/1' }],
-    ...(project && {
-      checkouts: [
-        { folder: 'web', targetBranch: 'main', remote: 'origin' },
-        { folder: 'api', targetBranch: 'main', remote: 'origin' },
-      ],
-    }),
     ...(key === 'review' ? { preferences: instructions } : { instructions }),
   }
   return agentActionPrompt(key, context)

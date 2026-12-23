@@ -44,7 +44,7 @@ beforeAll(async () => {
   await app.setPickedFolder(repo)
   await app.clickMenuItem('add-repository')
   await page.waitForSelector('[data-repo="cafe"]')
-  await page.locator('[data-repo="cafe"] > div > button').first().click()
+  await page.locator('[data-repo="cafe"] > div > button:not([aria-expanded])').first().click()
   await page
     .getByLabel('Setup script')
     .fill(`while [ ! -f '${gate}' ]; do sleep 0.2; done\necho ready`)

@@ -7,6 +7,7 @@ import {
   MAX_ATTACHMENTS,
   MessageAttachment,
 } from './attachments.ts'
+import { ChangeAttention } from './change-status.ts'
 import { diffCommands } from './diff.ts'
 import { ExtensionEvent, extensionCommands } from './extensions.ts'
 import { fileCommands } from './files.ts'
@@ -29,7 +30,6 @@ import { Notice } from './notices.ts'
 import { openInCommands } from './open-in.ts'
 import { pluginCommands } from './plugins.ts'
 import { MAX_PREVIEW_URLS, PreviewUrl } from './preview.ts'
-import { Checkout, projectCommands } from './projects.ts'
 import { FOLLOW_UP_MODES } from './queue.ts'
 import { RepoPromptKey, RepoPrompts } from './repo-prompts.ts'
 import { reviewCommands } from './review.ts'
@@ -114,9 +114,6 @@ const MessageText = z
 export const Repo = z.object({
   id: z.string(),
   name: z.string(),
-  /** A project has no folder of its own: it groups the repositories in `memberRepoIds`. */
-  kind: z.enum(['repository', 'project']),
-  memberRepoIds: z.array(z.string()),
   /** The repository's top-level folder. */
   rootPath: z.string(),
   remoteUrl: z.string().nullable(),
@@ -143,10 +140,6 @@ export const Repo = z.object({
   excludedMcpServers: z.array(z.string()),
   /** Extensions (by package name) turned off here: they see and do nothing in it. */
   excludedExtensions: z.array(z.string()),
-  /** The sidebar group it's in (Groups layout); null when ungrouped. */
-  groupId: z.string().nullable(),
-  /** Its position within its group, or among the ungrouped. */
-  groupSortOrder: z.number(),
   createdAt: z.number(),
 })
 export type Repo = z.infer<typeof Repo>
@@ -165,15 +158,21 @@ export type WorkspaceActivity = z.infer<typeof WorkspaceActivity>
 export const Workspace = z.object({
   id: z.string(),
   repoId: z.string(),
+  /** The change it is part of: its own, unless other workspaces share it. */
+  changeId: z.string(),
+  /** Its place among its change's workspaces; lower comes first. */
+  changePosition: z.number(),
+  /** The workspace in its change better released before this one, if any. */
+  dependsOn: z.string().nullable(),
   name: z.string(),
   /** The user gave it that name. */
   renamed: z.boolean(),
   branch: z.string(),
   targetBranch: z.string(),
   directoryPath: z.string(),
-  /** Its repositories' checkouts: one, or for a project's workspace one for each. */
-  checkouts: z.array(Checkout),
   state: WorkspaceState,
+  /** Its setup script is waiting for others to finish: only so many run at once. */
+  setupWaiting: z.boolean(),
   /** The first of the ports set aside for it (`BATONSTAND_PORT`). */
   port: z.number().nullable(),
   /** Why it failed, for the user. */
@@ -183,12 +182,6 @@ export const Workspace = z.object({
   createdAt: z.number(),
   /** When it was archived; null while it isn't. */
   archivedAt: z.number().nullable(),
-  // Sidebar.
-  pinned: z.boolean(),
-  /** The custom section it's in, if any. */
-  sectionId: z.string().nullable(),
-  /** Position among the pinned workspaces or within its section. */
-  sortOrder: z.number(),
   /** When a turn last started or ended. */
   lastActivityAt: z.number().nullable(),
   /** What its chats are doing: from the busiest session. */
@@ -203,6 +196,73 @@ export const Workspace = z.object({
   status: WorkspaceStatus,
 })
 export type Workspace = z.infer<typeof Workspace>
+
+/** A ticket or issue a change is for, from Jira, GitHub or another plugin. */
+export const ChangeRef = z.object({
+  /** Who it is from, such as `jira` or `github`. */
+  kind: z.string(),
+  /** Its key, such as `PAY-142` or `org/web#101`. */
+  key: z.string(),
+  url: z.string(),
+  title: z.string().nullable(),
+})
+export type ChangeRef = z.infer<typeof ChangeRef>
+
+/**
+ * The first message of a new workspace's chat (the New workspace dialog): queued in a new chat
+ * and sent once the workspace is set up.
+ */
+export const FirstMessage = z.object({
+  message: z
+    .string()
+    .min(1)
+    .max(1024 * 1024),
+  model: z.string().max(100).optional(),
+  effort: z.enum(EFFORT_LEVELS).optional(),
+  planMode: z.boolean().optional(),
+  /** Files saved with `attachments.add` for no workspace yet; they move into it. */
+  files: z.array(z.string().max(4096)).max(MAX_ATTACHMENTS).optional(),
+})
+export type FirstMessage = z.infer<typeof FirstMessage>
+
+/** A part of a change that can't work alone, as its agent reported it. */
+export const BreakingNotice = z.object({
+  id: z.string(),
+  /** The workspace that can't work alone. */
+  workspaceId: z.string(),
+  /** Why, in the agent's words. */
+  reason: z.string(),
+  /** The workspace that has to be released first, if one does. */
+  releaseFirstWorkspaceId: z.string().nullable(),
+  at: z.number(),
+})
+export type BreakingNotice = z.infer<typeof BreakingNotice>
+
+/** One goal carried out in one or more workspaces, each in its own repository. */
+export const Change = z.object({
+  id: z.string(),
+  /** What it's called: the user's name for it, or else its first workspace's. */
+  title: z.string(),
+  /** The user gave it that name. */
+  named: z.boolean(),
+  /** What it is for, as the user put it when starting it. */
+  goal: z.string().nullable(),
+  /** The branch name each new workspace starts on. */
+  branch: z.string().nullable(),
+  /** Its workspaces in order, archived ones included. */
+  workspaceIds: z.array(z.string()),
+  refs: z.array(ChangeRef),
+  /** Parts that can't work alone: shown until the user clears them. */
+  breaking: z.array(BreakingNotice),
+  /** Its coordinator chat, once it has one. */
+  coordinatorSessionId: z.string().nullable(),
+  /** Where it stands: the user's choice, or else worked out from its workspaces (`changeStatus`). */
+  status: WorkspaceStatus,
+  createdAt: z.number(),
+  /** When it was archived; null while it isn't. */
+  archivedAt: z.number().nullable(),
+})
+export type Change = z.infer<typeof Change>
 
 /** What archiving a workspace would stop, or can't keep. */
 export const ArchiveCheck = z.object({
@@ -219,27 +279,8 @@ export type ArchiveCheck = z.infer<typeof ArchiveCheck>
 export const RestoreConflict = z.object({
   reason: z.enum(['branchTaken', 'branchDiverged', 'branchDeleted']),
   branch: z.string(),
-  /** In a project's workspace, the checkout it's about. */
-  repository: z.string().optional(),
 })
 export type RestoreConflict = z.infer<typeof RestoreConflict>
-
-/** A user-made sidebar section. */
-export const SidebarSection = z.object({
-  id: z.string(),
-  name: z.string(),
-  icon: z.string().nullable(),
-  sortOrder: z.number(),
-  collapsed: z.boolean(),
-})
-export type SidebarSection = z.infer<typeof SidebarSection>
-
-/** A user-made sidebar group of repositories and projects (the Groups layout). */
-export const SidebarGroup = SidebarSection
-export type SidebarGroup = SidebarSection
-
-const sectionName = z.string().trim().min(1).max(100)
-const sectionIcon = z.string().max(16).nullable()
 
 /** Every command the backend serves. */
 export const commands = {
@@ -326,26 +367,30 @@ export const commands = {
     input: z.object({ id: z.string() }),
     output: RepoHealth,
   }),
-  /** Groups repositories into a project, listed with them. */
-  'projects.create': defineCommand({
-    input: projectCommands.create.input,
-    output: z.object({ repo: Repo }),
-  }),
-  'projects.update': defineCommand({
-    input: projectCommands.update.input,
-    output: z.object({ repo: Repo }),
+  /**
+   * What a repository says it is, for its card: its description on GitHub when its remote is
+   * there and the user is signed in, else the one in its package.json; null when neither has one.
+   */
+  'repos.description': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({
+      description: z
+        .object({ text: z.string(), source: z.enum(['github', 'package.json']) })
+        .nullable(),
+      /** The website it says it has: GitHub's, else its package.json's. */
+      homepage: z.string().nullable(),
+    }),
   }),
   /**
-   * Takes a repository or project out of the app, with its workspaces and their chats. Its
-   * workspaces are archived first, keeping their branches; the repository's folder isn't
-   * touched. Fails, changing nothing, while a project has the repository or a workspace needs
-   * the user's say before it can be archived. Returns once the worktrees are gone.
+   * Takes a repository out of the app, with its workspaces and their chats. Its workspaces are
+   * archived first, keeping their branches; the repository's folder isn't touched. Fails,
+   * changing nothing, while a workspace needs the user's say before it can be archived. Returns once the worktrees are gone.
    */
   'repos.remove': defineCommand({
     input: z.object({ id: z.string() }),
     output: z.object({}),
   }),
-  /** Changes a repository's or project's settings. */
+  /** Changes a repository's settings. */
   'repos.update': defineCommand({
     input: z.object({
       id: z.string(),
@@ -378,6 +423,216 @@ export const commands = {
     output: z.object({ text: z.string() }),
   }),
   /** Workspaces oldest first; or, with `archived`, the archived ones, newest first. */
+  /**
+   * Starts a change in several repositories at once: a workspace in each, on the change's
+   * branch, each with `initialMessage` queued in a first chat. A repository that fails is
+   * reported in `failed` and the others go on; if none can start, nothing is kept.
+   */
+  'changes.create': defineCommand({
+    input: z.object({
+      title: z.string().min(1).max(200).optional(),
+      goal: z.string().max(10_000).optional(),
+      /** The branch each workspace starts on; a placeholder name when left out. */
+      branch: z.string().min(1).max(255).optional(),
+      workspaces: z
+        .array(
+          z.object({
+            repoId: z.string(),
+            targetBranch: z.string().min(1).max(255).optional(),
+          }),
+        )
+        .min(1)
+        .max(20),
+      refs: z
+        .array(ChangeRef.extend({ title: z.string().nullable().optional() }))
+        .max(50)
+        .optional(),
+      agent: z.enum(AGENT_TYPES).optional(),
+      initialMessage: FirstMessage.optional(),
+    }),
+    output: z.object({
+      change: Change,
+      workspaces: z.array(Workspace),
+      failed: z.array(z.object({ repoId: z.string(), message: z.string() })),
+    }),
+  }),
+  /** Names a change, or says what it is for. */
+  'changes.update': defineCommand({
+    input: z.object({
+      id: z.string(),
+      title: z.string().min(1).max(200).nullable().optional(),
+      goal: z.string().max(10_000).nullable().optional(),
+    }),
+    output: z.object({ change: Change }),
+  }),
+  /** Puts workspaces, each in a change of its own now, together into one change. */
+  'changes.group': defineCommand({
+    input: z.object({
+      workspaceIds: z.array(z.string()).min(2).max(20),
+      title: z.string().min(1).max(200).optional(),
+    }),
+    output: z.object({ change: Change }),
+  }),
+  /**
+   * Puts a workspace that is in a change of its own into an existing change, which has none in
+   * its repository yet.
+   */
+  'changes.join': defineCommand({
+    input: z.object({ workspaceId: z.string(), changeId: z.string() }),
+    output: z.object({ change: Change }),
+  }),
+  /** Takes a workspace out of its change, into a change of its own. */
+  'changes.removeWorkspace': defineCommand({
+    input: z.object({ workspaceId: z.string() }),
+    output: z.object({ workspace: Workspace }),
+  }),
+  /**
+   * Archives a change and its workspaces, each as archiving one would. One that can't be (an
+   * agent working, say) is in `failed`, and the change stays until all of them are archived.
+   */
+  'changes.archive': defineCommand({
+    /** With `workspaceIds`, only those; the change goes once none is left. */
+    input: z.object({ id: z.string(), workspaceIds: z.array(z.string()).optional() }),
+    output: z.object({
+      change: Change,
+      failed: z.array(z.object({ workspaceId: z.string(), message: z.string() })),
+    }),
+  }),
+  /** Brings a change back with its workspaces; one that can't come back is in `failed`. */
+  'changes.restore': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({
+      change: Change,
+      failed: z.array(z.object({ workspaceId: z.string(), message: z.string() })),
+    }),
+  }),
+  /** Puts a change's workspaces in this order (all of them, each once). */
+  'changes.reorder': defineCommand({
+    input: z.object({ id: z.string(), workspaceIds: z.array(z.string()).min(1).max(50) }),
+    output: z.object({ change: Change }),
+  }),
+  /**
+   * Says which workspace of the same change is better released before this one, or none. It's
+   * advice for shipping: no agent waits for it.
+   */
+  'changes.setDependsOn': defineCommand({
+    input: z.object({ workspaceId: z.string(), dependsOn: z.string().nullable() }),
+    output: z.object({ workspace: Workspace }),
+  }),
+  /** The user has dealt with a breaking-change notice (or doesn't need telling again). */
+  'changes.clearBreaking': defineCommand({
+    input: z.object({ id: z.string(), noticeId: z.string() }),
+    output: z.object({ change: Change }),
+  }),
+  /** Puts a change in a column; the one it would be in by itself goes back to following. */
+  'changes.setStatus': defineCommand({
+    input: z.object({ id: z.string(), status: WorkspaceStatus }),
+    output: z.object({ change: Change }),
+  }),
+  /** What in the live changes needs the user: the Dashboard's Needs you. */
+  'changes.attention': defineCommand({
+    input: z.object({}),
+    output: z.object({ items: z.array(ChangeAttention) }),
+  }),
+  /**
+   * Starts each live workspace's run script (or the first action its repository has), all at
+   * once; ports are set aside per workspace, so they don't clash. One already running is left.
+   */
+  'changes.run': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({
+      workspaces: z.array(
+        z.object({
+          workspaceId: z.string(),
+          /** What was started; absent when the repository has nothing to run, or it failed. */
+          action: z.string().optional(),
+          error: z.string().optional(),
+        }),
+      ),
+    }),
+  }),
+  /** Stops everything running in a change's workspaces; how many actions were stopped. */
+  'changes.stopRun': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({ stopped: z.int() }),
+  }),
+  /** Where each of a change's live workspaces stands against its own target branch. */
+  'changes.branchStatus': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({
+      workspaces: z.array(
+        z.object({
+          workspaceId: z.string(),
+          /** Why it couldn't be read, such as no files; the status is then absent. */
+          error: z.string().optional(),
+          status: BranchStatus.optional(),
+        }),
+      ),
+    }),
+  }),
+  /**
+   * Pulls the latest target branch into each live workspace, one at a time. One that conflicts
+   * stops where it is, and its own agent is asked to resolve the conflicts; the others go on.
+   */
+  'changes.pullLatest': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({
+      workspaces: z.array(
+        z.object({
+          workspaceId: z.string(),
+          result: PullLatestResult.optional(),
+          error: z.string().optional(),
+        }),
+      ),
+    }),
+  }),
+  /**
+   * Asks each live workspace's agent, one after another, to open its pull request, each told
+   * about the change, its tickets and the release order. Nothing is merged.
+   */
+  'changes.openPullRequests': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({
+      asked: z.array(z.object({ workspaceId: z.string(), error: z.string().optional() })),
+    }),
+  }),
+  /**
+   * What a change's chats have used: tokens and estimated cost, summed over all of them
+   * (workspaces', archived ones included, the coordinator and other chats), worked out on read.
+   */
+  'changes.usage': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({
+      parts: z.array(
+        z.object({
+          /** A repository's name, `Coordinator` or `Other chats`. */
+          label: z.string(),
+          tokens: z.int(),
+          costUsd: z.number().nullable(),
+          /** Chats that reported tokens but no cost (Copilot's). */
+          withoutCost: z.int(),
+        }),
+      ),
+    }),
+  }),
+  /** A change's shared notes: Markdown its workspaces' agents read and write. */
+  'changes.notes': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({ text: z.string() }),
+  }),
+  'changes.setNotes': defineCommand({
+    input: z.object({ id: z.string(), text: z.string().max(1024 * 1024) }),
+    output: z.object({}),
+  }),
+  /** Changes, oldest first; archived ones instead, latest first, with `archived`. */
+  'changes.list': defineCommand({
+    input: z.object({ archived: z.boolean().optional() }),
+    output: z.object({ changes: z.array(Change) }),
+  }),
+  'changes.get': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({ change: Change }),
+  }),
   'workspaces.list': defineCommand({
     input: z.object({ archived: z.boolean().optional() }),
     output: z.object({ workspaces: z.array(Workspace) }),
@@ -416,6 +671,8 @@ export const commands = {
   'workspaces.create': defineCommand({
     input: z.object({
       repoId: z.string(),
+      /** The change to join; it starts a change of its own otherwise. */
+      changeId: z.string().optional(),
       targetBranch: z.string().min(1).max(255).optional(),
       /** Start from a branch, a pull request (whose base it then targets) or an issue. */
       from: WorkspaceSource.optional(),
@@ -425,19 +682,7 @@ export const commands = {
        * The first message (the New workspace dialog): queued in a new chat and sent once the
        * workspace is set up.
        */
-      initialMessage: z
-        .object({
-          message: z
-            .string()
-            .min(1)
-            .max(1024 * 1024),
-          model: z.string().max(100).optional(),
-          effort: z.enum(EFFORT_LEVELS).optional(),
-          planMode: z.boolean().optional(),
-          /** Files saved with `attachments.add` for no workspace yet; they move into it. */
-          files: z.array(z.string().max(4096)).max(MAX_ATTACHMENTS).optional(),
-        })
-        .optional(),
+      initialMessage: FirstMessage.optional(),
     }),
     output: z.object({ workspace: Workspace, sessionId: z.string().optional() }),
   }),
@@ -477,77 +722,6 @@ export const commands = {
     input: z.object({ id: z.string() }),
     output: z.object({}),
   }),
-  /**
-   * Moves a workspace in the sidebar: pin or unpin it, put it in a section (null for the main
-   * list), and set its position there.
-   */
-  'workspaces.place': defineCommand({
-    input: z.object({
-      id: z.string(),
-      pinned: z.boolean().optional(),
-      sectionId: z.string().nullable().optional(),
-      sortOrder: z.number().optional(),
-    }),
-    output: z.object({}),
-  }),
-  'sections.list': defineCommand({
-    input: z.object({}),
-    output: z.object({ sections: z.array(SidebarSection) }),
-  }),
-  'sections.create': defineCommand({
-    input: z.object({ name: sectionName, icon: sectionIcon.optional() }),
-    output: z.object({ section: SidebarSection }),
-  }),
-  'sections.update': defineCommand({
-    input: z.object({
-      id: z.string(),
-      name: sectionName.optional(),
-      icon: sectionIcon.optional(),
-      collapsed: z.boolean().optional(),
-      sortOrder: z.number().optional(),
-    }),
-    output: z.object({ section: SidebarSection }),
-  }),
-  /** Deletes a section; its workspaces go back to the main list. */
-  'sections.delete': defineCommand({
-    input: z.object({ id: z.string() }),
-    output: z.object({}),
-  }),
-  /**
-   * Moves a repository or project in the Groups layout: into a group (null: ungrouped), at a
-   * position there.
-   */
-  'repos.place': defineCommand({
-    input: z.object({
-      id: z.string(),
-      groupId: z.string().nullable().optional(),
-      sortOrder: z.number().optional(),
-    }),
-    output: z.object({}),
-  }),
-  'groups.list': defineCommand({
-    input: z.object({}),
-    output: z.object({ groups: z.array(SidebarGroup) }),
-  }),
-  'groups.create': defineCommand({
-    input: z.object({ name: sectionName, icon: sectionIcon.optional() }),
-    output: z.object({ group: SidebarGroup }),
-  }),
-  'groups.update': defineCommand({
-    input: z.object({
-      id: z.string(),
-      name: sectionName.optional(),
-      icon: sectionIcon.optional(),
-      collapsed: z.boolean().optional(),
-      sortOrder: z.number().optional(),
-    }),
-    output: z.object({ group: SidebarGroup }),
-  }),
-  /** Deletes a group; its repositories become ungrouped. */
-  'groups.delete': defineCommand({
-    input: z.object({ id: z.string() }),
-    output: z.object({}),
-  }),
   /** Runs the setup script again (retry after a failure, or "run again"). Returns at once. */
   'workspaces.runSetup': defineCommand({
     input: z.object({ id: z.string() }),
@@ -580,6 +754,30 @@ export const commands = {
    * Changes the agent of a chat nothing has been said in (picking the other agent's model in
    * the composer). A chat keeps its agent once it has a message.
    */
+  /** The change's coordinator chat, which talks to its workspaces' agents; made if need be. */
+  'changes.coordinator': defineCommand({
+    input: z.object({ id: z.string(), agent: z.enum(AGENT_TYPES).optional() }),
+    output: z.object({ session: Session }),
+  }),
+  /** What each live workspace's agent said last, cut short: the coordinator's labelled replies. */
+  'changes.replies': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({
+      replies: z.array(
+        z.object({ workspaceId: z.string(), repo: z.string(), text: z.string().nullable() }),
+      ),
+    }),
+  }),
+  /** A change's open chats other than its coordinator, oldest first. */
+  'changes.chats': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({ sessions: z.array(Session) }),
+  }),
+  /** A chat about a whole change, not in any one workspace. */
+  'changes.createChat': defineCommand({
+    input: z.object({ changeId: z.string(), agent: z.enum(AGENT_TYPES).optional() }),
+    output: z.object({ session: Session }),
+  }),
   'sessions.setAgent': defineCommand({
     input: z.object({ sessionId: z.string(), agent: z.enum(AGENT_TYPES) }),
     output: z.object({ session: Session }),
@@ -717,28 +915,26 @@ export const commands = {
   'pullRequests.resolveThread': defineCommand(pullRequestCommands.resolveThread),
   /** Where the workspace's branch stands: uncommitted files, ahead and behind. */
   'git.branchStatus': defineCommand({
-    /** `folder`: which checkout of a project's workspace; the first when left out. */
-    input: z.object({ workspaceId: z.string(), folder: z.string().optional() }),
+    input: z.object({ workspaceId: z.string() }),
     output: BranchStatus,
   }),
   /** Fetches and brings the branch up to date with its target, as `pull.rebase` says. */
   'git.pullLatest': defineCommand({
-    input: z.object({ workspaceId: z.string(), folder: z.string().optional() }),
+    input: z.object({ workspaceId: z.string() }),
     output: PullLatestResult,
   }),
-  /** The branches of a checkout's repository a workspace can target: remote ones first. */
+  /** The branches of a workspace's repository it can target: remote ones first. */
   'git.branches': defineCommand({
-    input: z.object({ workspaceId: z.string(), folder: z.string().optional() }),
+    input: z.object({ workspaceId: z.string() }),
     output: z.object({ branches: z.array(z.string()) }),
   }),
   /**
-   * Changes the branch a checkout is compared with and its pull request targets. A pull request
+   * Changes the branch a workspace is compared with and its pull request targets. A pull request
    * that's open keeps its base on GitHub.
    */
   'git.setTargetBranch': defineCommand({
     input: z.object({
       workspaceId: z.string(),
-      folder: z.string().optional(),
       targetBranch: z.string().min(1),
     }),
     output: z.object({}),
@@ -811,6 +1007,7 @@ export const commands = {
   'extensions.laneAction': defineCommand(extensionCommands.laneAction),
   'extensions.setBoardOption': defineCommand(extensionCommands.setBoardOption),
   'extensions.openBoardSettings': defineCommand(extensionCommands.openBoardSettings),
+  'extensions.answerStart': defineCommand(extensionCommands.answerStart),
   'extensions.answerDialog': defineCommand(extensionCommands.answerDialog),
   'extensions.searchDialog': defineCommand(extensionCommands.searchDialog),
   'extensions.searchMentions': defineCommand(extensionCommands.searchMentions),
@@ -982,7 +1179,7 @@ export const streams = {
    * A signal whenever workspaces, their chats' status or the sidebar sections change: list
    * them again. Sent once on subscribing too, so a reconnect catches up.
    */
-  'workspaces.changes': defineStream({
+  'sidebar.updated': defineStream({
     input: z.object({}),
     item: z.object({ at: z.number() }),
   }),

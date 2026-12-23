@@ -182,6 +182,109 @@ Use British spelling.
   })
 })
 
+describe('a workspace in a change of several', () => {
+  it('is told of the others and the shared notes, in this exact text', async () => {
+    const text = await enrichMessage(
+      {
+        message: 'Add the invoices endpoint',
+        first: true,
+        workspace: {
+          ...workspace,
+          placeholderBranch: false,
+          branch: 'feat/billing',
+          change: {
+            title: 'Team billing',
+            notes: '.context/change-notes.md',
+            others: [{ repo: 'web', directory: '/work/web/elm', branch: 'feat/billing' }],
+          },
+        },
+      },
+      fakeIo().io,
+    )
+    expect(text).toBe(`<system_instruction>
+You are working in Batonstand, a Mac app that runs coding agents side by side, each in its own git worktree.
+Your workspace is /work/demo/oak, a worktree set up for this task. Work only there; don't change the user's own checkout at /code/demo.
+/work/demo/oak/.context is ignored by git: use it for notes, screenshots and files to share with other agents.
+This workspace is part of a change, "Team billing", carried out with other workspaces, each with an agent of its own:
+- web: /work/web/elm, on the branch feat/billing.
+Notes shared by all of them are in .context/change-notes.md: read them before you start, and write there what the others need to know, such as the shape of an API you add.
+The repositories may be released in any order, and one may not be released at all, so each workspace’s part must work and ship on its own: add new things alongside the old, accept old and new shapes while both are in use, put new behaviour behind a flag or a default, and never assume another repository has changed.
+If a part can’t work without another, say so with ReportBreakingChange: why, and which repository has to be released first. The user is told, with ways to ship it safely.
+The work will merge into origin/main. See your changes with \`git diff origin/main...\`.
+Open a pull request with \`gh pr create --base main\`. Batonstand shows the pull request of the branch that is checked out, so if you open one from another branch, check that branch out afterwards.
+You are on the branch feat/billing. Keep it unless the user asks you to rename it.
+
+The user usually reads only your last message, so make it complete on its own.
+Save screenshots under .context and show them with Markdown image syntax.
+If the user asks for something unrelated to this task, suggest doing it in a new workspace.
+If a message looks like it was meant for a different chat, ask before acting on it.
+</system_instruction>
+
+Add the invoices endpoint`)
+  })
+})
+
+describe('a chat about a whole change', () => {
+  const change = {
+    title: 'Team billing',
+    goal: 'Teams can subscribe and see their invoices.',
+    workspaces: [
+      { repo: 'api', directory: '/work/api/oak', branch: 'feat/billing', targetBranch: 'main' },
+      {
+        repo: 'web',
+        directory: '/work/web/elm',
+        branch: 'feat/billing-page',
+        targetBranch: 'develop',
+      },
+    ],
+  }
+  const first = (role: 'coordinator' | 'context') =>
+    enrichMessage(
+      {
+        message: 'What is left?',
+        first: true,
+        workspace: { directory: '/data/changes/c1', role, change },
+      },
+      fakeIo().io,
+    )
+  const opening = `You are working in Batonstand, a Mac app that runs coding agents side by side, each in its own git worktree.`
+  const listed = `What it is for: Teams can subscribe and see their invoices.
+Its workspaces:
+- api: /work/api/oak, on the branch feat/billing, to merge into main.
+- web: /work/web/elm, on the branch feat/billing-page, to merge into develop.`
+  const closing = `
+The user usually reads only your last message, so make it complete on its own.
+Save screenshots under .context and show them with Markdown image syntax.
+If the user asks for something unrelated to this task, suggest doing it in a new workspace.
+If a message looks like it was meant for a different chat, ask before acting on it.
+</system_instruction>
+
+What is left?`
+
+  it('gives the coordinator this exact text before its first message', async () => {
+    expect(await first('coordinator')).toBe(`<system_instruction>
+${opening}
+You coordinate a change, "Team billing", carried out in several workspaces, each with an agent of its own.
+${listed}
+Plan the work across them, then give each agent its part with MessageWorkspace. You are told when one finishes; ReadChange, ReadWorkspaceDiff and WaitForWorkspaces show where things stand.
+The repositories may be released in any order, and one may not be released at all, so each workspace’s part must work and ship on its own: add new things alongside the old, accept old and new shapes while both are in use, put new behaviour behind a flag or a default, and never assume another repository has changed.
+If a part can’t work without another, say so with ReportBreakingChange: why, and which repository has to be released first. The user is told, with ways to ship it safely.
+Keep decisions and contracts in the change’s notes with UpdateNotes: every agent reads them.
+You don't change files in the workspaces, open pull requests or merge: their agents and the user do. Your own folder is /data/changes/c1, for your notes and files.
+${closing}`)
+  })
+
+  it('gives any other chat of the change this exact text: it only reads', async () => {
+    expect(await first('context')).toBe(`<system_instruction>
+${opening}
+This chat is about a change, "Team billing", carried out in several workspaces, each with an agent of its own.
+${listed}
+ReadChange and ReadWorkspaceDiff show where things stand. You only read: the workspaces’ agents make the changes, and you don’t message them.
+Your own folder is /data/changes/c1: use it for notes and files.
+${closing}`)
+  })
+})
+
 describe('a message that runs a command', () => {
   it('starts with the command, with what it’s told kept apart', async () => {
     const { io } = fakeIo()

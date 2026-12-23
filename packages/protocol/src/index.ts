@@ -95,6 +95,23 @@ export {
   type PreviewRequest,
 } from './browser-tools.ts'
 export {
+  ATTENTION_REASONS,
+  type AttentionInput,
+  AttentionReason,
+  ChangeAttention,
+  changeAttention,
+  changeStatus,
+  mergeOrder,
+} from './change-status.ts'
+export {
+  CHANGE_TOOLS_FOR,
+  type ChangeChatRole,
+  type ChangeToolInput,
+  type ChangeToolName,
+  changeToolInputs,
+  SAFE_RELEASE_APPROACHES,
+} from './change-tools.ts'
+export {
   type ClientEndpoint,
   type ClientOptions,
   createClient,
@@ -112,7 +129,6 @@ export {
   ModelItem,
   RepositoryItem,
   RepositorySettings,
-  SectionItem,
   SessionItem,
   TOOL_ERROR_CODES,
   ToolError,
@@ -121,6 +137,9 @@ export {
 } from './control-tools.ts'
 export {
   ArchiveCheck,
+  BreakingNotice,
+  Change,
+  ChangeRef,
   type CommandDefinition,
   type CommandInput,
   type CommandName,
@@ -131,8 +150,6 @@ export {
   Repo,
   RestoreConflict,
   SecretStatus,
-  SidebarGroup,
-  SidebarSection,
   type StreamDefinition,
   type StreamInput,
   type StreamItem,
@@ -279,7 +296,6 @@ export {
   siteElsewhere,
   withPort,
 } from './preview.ts'
-export { Checkout, MAX_PROJECT_REPOS, MIN_PROJECT_REPOS, ProjectName } from './projects.ts'
 export {
   awaitsExtensionPlan,
   EXPAND_TOOL_CALLS_SETTING,
@@ -340,8 +356,6 @@ export {
   type SettingKey,
   type SettingKeyOf,
   type SettingType,
-  SIDEBAR_LAYOUT_SETTING,
-  SidebarLayout,
   settingDefinition,
 } from './settings.ts'
 export {

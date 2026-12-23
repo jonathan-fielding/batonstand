@@ -25,8 +25,7 @@ function fakeDb({ workspaces = 10, prState = 'open' as string | null } = {}) {
   return {
     reads: {
       listRepos: () => [{ id: 'r1', remoteUrl: 'git@github.com:acme/widgets.git' }],
-      getRepo: () => ({ id: 'r1', kind: 'repository' }),
-      listCheckouts: () => [],
+      getRepo: () => ({ id: 'r1' }),
       listWorkspaces: () => list,
       listPullRequests: (id: string) => [{ workspaceId: id, state: prState }],
     },

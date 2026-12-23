@@ -124,70 +124,18 @@ describe('the sidebar, end to end in the packaged app', () => {
     expect(await countWith('unread')).toBe(3)
   })
 
-  it('pins by dragging, and reorders pinned workspaces by dragging', async () => {
-    const [first, second] = names as [string, string]
-    const pinned = page.getByRole('list', { name: 'Pinned workspaces' })
-    const order = () =>
-      pinned
-        .locator('li[data-workspace]')
-        .evaluateAll((items) => items.map((i) => i.dataset.workspace))
-    const pinnedRow = (name: string) => pinned.locator(`li[data-workspace="${name}"]`)
-
-    await row(first).dragTo(pinned.getByTestId('drop-hint'))
-    await expect.poll(order).toEqual([first])
-    // Dropping on a row puts the dragged workspace before it.
-    await row(second).dragTo(pinnedRow(first))
-    await expect.poll(order).toEqual([second, first])
-    await pinnedRow(first).dragTo(pinnedRow(second))
-    await expect.poll(order).toEqual([first, second])
-  })
-
-  it('makes a section, moves a workspace in by drag and by menu, and deletes it', async () => {
-    const third = names[2] ?? ''
-    const fourth = names[3] ?? ''
-    await page.getByRole('button', { name: 'New section' }).click()
-    await page.getByRole('textbox', { name: 'New section name' }).fill('🐛 Bugs')
-    await page.keyboard.press('Enter')
-    const section = page.getByRole('list', { name: 'Workspaces in section Bugs' })
-    await expect
-      .poll(() => section.getByTestId('drop-hint').textContent())
-      .toBe('Drag a workspace here')
-    expect(await page.locator('[data-section="Bugs"]').textContent()).toContain('🐛')
-
-    await row(third).dragTo(section)
-    await expect.poll(() => section.locator('li[data-workspace]').count()).toBe(1)
-
-    await row(fourth).locator('button[data-row]').click({ button: 'right' })
-    await page.getByRole('menuitem', { name: 'Move to section' }).click()
-    await page.getByRole('menuitem', { name: '🐛 Bugs' }).click()
-    await expect.poll(() => section.locator('li[data-workspace]').count()).toBe(2)
-    await sidebarShot('sidebar-sections')
-
-    // Deleting the section sends its workspaces back to the main list.
-    await page.locator('[data-section="Bugs"]').hover()
-    await page.getByRole('button', { name: 'Bugs options' }).click()
-    await page.getByRole('menuitem', { name: 'Delete section' }).click()
-    await expect.poll(() => page.locator('[data-section]').count()).toBe(0)
-    expect(
-      await page
-        .getByRole('list', { name: 'Workspaces in web' })
-        .locator('li[data-workspace]')
-        .count(),
-    ).toBe(3)
-  })
-
-  it('reorders the items under Home by dragging and by menu', async () => {
+  it('reorders the items above the repositories by dragging and by menu', async () => {
     const items = page.locator('aside[aria-label="Sidebar"] [data-nav]')
     const order = () => items.evaluateAll((all) => all.map((item) => item.getAttribute('data-nav')))
     const item = (id: string) => page.locator(`[data-nav="${id}"]`)
-    await expect.poll(order).toEqual(['dashboard', 'artifacts'])
+    await expect.poll(order).toEqual(['dashboard', 'repositories', 'artifacts'])
 
     await item('artifacts').dragTo(item('dashboard'), { targetPosition: { x: 20, y: 4 } })
-    await expect.poll(order).toEqual(['artifacts', 'dashboard'])
+    await expect.poll(order).toEqual(['artifacts', 'dashboard', 'repositories'])
 
     await item('artifacts').click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Move down' }).click()
-    await expect.poll(order).toEqual(['dashboard', 'artifacts'])
+    await expect.poll(order).toEqual(['dashboard', 'artifacts', 'repositories'])
   })
 
   it('groups by status from the view menu', async () => {
@@ -196,66 +144,35 @@ describe('the sidebar, end to end in the packaged app', () => {
     await page.keyboard.press('Escape')
     const unread = page.getByRole('list', { name: 'Workspaces: Unread' })
     const idle = page.getByRole('list', { name: 'Workspaces: Idle' })
-    // Two of the three unpinned workspaces were never opened; the third (opened last) is idle.
-    expect(await unread.locator('li[data-workspace]').count()).toBe(2)
-    expect(await idle.locator('li[data-workspace]').count()).toBe(1)
+    // Three were never opened; the two that were are idle.
+    expect(await unread.locator('li[data-workspace]').count()).toBe(3)
+    expect(await idle.locator('li[data-workspace]').count()).toBe(2)
   })
 
-  it('switches to the Groups layout, groups a repository by drag, and switches back', async () => {
-    const layout = async (name: 'Workspaces' | 'Groups') => {
-      await app.clickMenuItem('open-settings')
-      await page
-        .getByRole('navigation', { name: 'Settings' })
-        .getByRole('button', { name: 'Appearance' })
-        .click()
-      // The radio is visually hidden; its label is what's clicked.
-      await page.locator('label', { has: page.getByRole('radio', { name }) }).click()
-    }
-    await layout('Groups')
-    // Pinned and sections give way: every workspace is under its repository.
-    await expect.poll(() => page.getByRole('region', { name: 'Pinned' }).count()).toBe(0)
-    const web = page.getByRole('list', { name: 'Workspaces in web' })
-    await expect.poll(() => web.locator('li[data-workspace]').count()).toBe(5)
+  it('groups by change from the view menu: each workspace on its own has a header', async () => {
+    await page.getByTestId('sidebar').getByRole('button', { name: 'View options' }).click()
+    await page.getByRole('menuitemradio', { name: 'Change' }).click()
+    await page.keyboard.press('Escape')
+    await expect.poll(() => page.locator('[data-change]').count()).toBe(5)
+    expect(await page.locator('[data-change] li[data-workspace]').count()).toBe(5)
+  })
 
-    await page.getByRole('button', { name: 'New group' }).click()
-    await page.getByRole('textbox', { name: 'New group name' }).fill('💼 Work')
-    await page.keyboard.press('Enter')
-    const group = page.getByRole('list', { name: 'Repositories in group Work' })
-    await expect
-      .poll(() => group.getByTestId('drop-hint').textContent())
-      .toBe('Drag a repository here')
-    expect(await page.locator('[data-group="Work"]').textContent()).toContain('💼')
-
-    await page.locator('li[data-repo="web"]').dragTo(group)
-    await expect.poll(() => group.locator('li[data-repo="web"]').count()).toBe(1)
-    expect(await group.locator('li[data-workspace]').count()).toBe(5)
-    await sidebarShot('sidebar-groups')
-
-    // Out again by dragging it onto Other projects, even closed.
-    const other = page.getByRole('region', { name: 'Other projects' })
-    await other.getByRole('button', { name: 'Other projects' }).click()
-    await page.locator('li[data-repo="web"]').dragTo(other)
-    await expect.poll(() => group.locator('li[data-repo="web"]').count()).toBe(0)
-    await other.getByRole('button', { name: 'Other projects' }).click()
-    const ungrouped = page.getByRole('list', { name: 'Ungrouped repositories' })
-    await expect.poll(() => ungrouped.locator('li[data-repo="web"]').count()).toBe(1)
-
-    // And in and out from its menu.
-    await page.locator('li[data-repo="web"] > div').click({ button: 'right' })
-    await page.getByRole('menuitem', { name: 'Move to group' }).click()
-    await page.getByRole('menuitem', { name: /Work/ }).click()
-    await expect.poll(() => group.locator('li[data-repo="web"]').count()).toBe(1)
-    await page.locator('li[data-repo="web"] > div').click({ button: 'right' })
-    await page.getByRole('menuitem', { name: 'Move to group' }).click()
-    await page.getByRole('menuitem', { name: 'Remove from group' }).click()
-    await expect.poll(() => ungrouped.locator('li[data-repo="web"]').count()).toBe(1)
-
-    // The other layout is as it was.
-    await layout('Workspaces')
-    await expect
-      .poll(() =>
-        page.getByRole('list', { name: 'Pinned workspaces' }).locator('li[data-workspace]').count(),
-      )
-      .toBe(2)
+  it('regroups from Settings → Appearance, the same choice as the view menu', async () => {
+    // Grouped by change from the last test.
+    expect(await page.locator('[data-change]').count()).toBe(5)
+    await app.clickMenuItem('open-settings')
+    await page
+      .getByRole('navigation', { name: 'Settings' })
+      .getByRole('button', { name: 'Appearance', exact: true })
+      .click()
+    await page.getByLabel('Group workspaces by').selectOption('project')
+    await expect.poll(() => page.locator('[data-change]').count()).toBe(0)
+    await expect.poll(() => page.locator('[data-repo="web"]').count()).toBe(1)
+    // And back, from the sidebar's own menu.
+    await page.getByTestId('sidebar').getByRole('button', { name: 'View options' }).click()
+    expect(
+      await page.getByRole('menuitemradio', { name: 'Repository' }).getAttribute('aria-checked'),
+    ).toBe('true')
+    await page.keyboard.press('Escape')
   })
 })

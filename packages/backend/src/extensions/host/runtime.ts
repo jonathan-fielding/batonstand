@@ -172,6 +172,16 @@ export function runExtensionHost(port: MessagePortLike, loadModule: Load = load)
         create: (workspace) => request('workspaces.create', workspace),
         setStatus: (id, status) => done('workspaces.setStatus', { workspaceId: id, status }),
       },
+      changes: {
+        list: (filter = {}) => request('changes.list', filter),
+        get: (ids) => request('changes.get', { ids }),
+        create: (change) => request('changes.create', change),
+        addWorkspace: (changeId, workspace) =>
+          request('changes.addWorkspace', { changeId, ...workspace }),
+        start: async (ticket) => (await request('changes.start', ticket)) ?? undefined,
+        setNotes: (changeId, text) => done('changes.setNotes', { changeId, text }),
+        link: (changeId, refs) => request('changes.link', { changeId, refs }),
+      },
       sessions: {
         create: (session) => request('sessions.create', session),
         send: (sessionId, text, options) =>
@@ -182,6 +192,9 @@ export function runExtensionHost(port: MessagePortLike, loadModule: Load = load)
           const permission = `events:${name.startsWith('usage.') ? 'usage' : name}`
           if (!init.permissions.includes(permission)) {
             throw new Error(`This extension didn’t ask for the ${permission} permission.`)
+          }
+          if (name.startsWith('change.') && !init.permissions.includes('changes:read')) {
+            throw new Error('This extension didn’t ask for the changes:read permission.')
           }
           const heard = listeners.get(name) ?? new Set()
           listeners.set(name, heard.add(handler))

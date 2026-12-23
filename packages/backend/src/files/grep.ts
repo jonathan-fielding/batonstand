@@ -80,8 +80,6 @@ export function createContentSearch(db: Database, rgPath = 'rg') {
         '--no-config',
         '--hidden',
         '--glob=!.git',
-        // A project workspace's folder isn't a checkout, so nothing there ignores its notes.
-        ...(db.reads.listCheckouts(workspaceId).length > 0 ? ['--glob=!/.context'] : []),
         '--max-filesize=5M',
         `--max-count=${PER_FILE}`,
         caseSensitive ? '--case-sensitive' : '--ignore-case',

@@ -6,8 +6,9 @@ import {
   artifactTemplates,
   artifactTemplateVersions,
   artifactVersions,
+  changeRefs,
+  changes,
   mcpServers,
-  projectRepos,
   pullRequests,
   repos,
   reviewComments,
@@ -15,14 +16,66 @@ import {
   sessionEvents,
   sessions,
   settings,
-  sidebarGroups,
-  sidebarSections,
   spotlights,
   terminals,
   viewedFiles,
-  workspaceCheckouts,
   workspaces,
 } from './schema.ts'
+
+/**
+ * Deletes a change nothing is left in: no workspace, and no chat of its own. Returns whether it
+ * did.
+ */
+function dropIfEmpty(db: Db, id: string): boolean {
+  const member = db
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .where(eq(workspaces.changeId, id))
+    .get()
+  const chat = db.select({ id: sessions.id }).from(sessions).where(eq(sessions.changeId, id)).get()
+  if (member || chat) return false
+  db.delete(changes).where(eq(changes.id, id)).run()
+  return true
+}
+
+/**
+ * Where a new workspace goes: into `changeId`, after its other workspaces, or else into a change
+ * of its own that has the workspace's id and starts on its branch.
+ */
+function changeFor(db: Db, workspaceId: string, branch: string, changeId?: string) {
+  if (!changeId) {
+    db.insert(changes).values({ id: workspaceId, branch }).run()
+    return { changeId: workspaceId, changePosition: 0 }
+  }
+  const found = db.select({ id: changes.id }).from(changes).where(eq(changes.id, changeId)).get()
+  if (!found) throw new Error(`No change ${changeId}`)
+  const [last] = db
+    .select({ position: max(workspaces.changePosition) })
+    .from(workspaces)
+    .where(eq(workspaces.changeId, changeId))
+    .all()
+  return { changeId, changePosition: (last?.position ?? -1) + 1 }
+}
+
+/**
+ * The branch a workspace joining `changeId` starts on: the change's, unless another workspace
+ * of the same repository already has it (a branch is checked out in one worktree at a time).
+ */
+function changeBranch(db: Db, repoId: string, changeId: string | undefined) {
+  if (!changeId) return undefined
+  const proposed = db
+    .select({ branch: changes.branch })
+    .from(changes)
+    .where(eq(changes.id, changeId))
+    .get()?.branch
+  if (!proposed) return undefined
+  const taken = db
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .where(and(eq(workspaces.repoId, repoId), eq(workspaces.branch, proposed)))
+    .get()
+  return taken ? undefined : proposed
+}
 
 /** Ports are set aside ten at a time, from here. */
 export const FIRST_PORT = 55_000
@@ -192,50 +245,168 @@ export const writeOps = {
     return row as typeof repos.$inferSelect
   },
 
-  /** Makes a project, or changes one, with its repositories in order. */
-  saveProject(db: Db, { id, name, repoIds }: { id: string; name: string; repoIds?: string[] }) {
-    // A new one goes after what's there already.
-    const [{ last } = { last: null }] = db
-      .select({ last: max(repos.displayOrder) })
-      .from(repos)
-      .all()
-    const [row] = db
-      .insert(repos)
-      // Its root path names nothing on disk, so no git command can run there.
-      .values({
-        id,
-        name,
-        kind: 'project',
-        rootPath: `batonstand-project:${id}`,
-        displayOrder: (last ?? -1) + 1,
-      })
-      .onConflictDoUpdate({ target: repos.id, set: { name, updatedAt: Date.now() } })
-      .returning()
-      .all()
-    if (repoIds) {
-      db.delete(projectRepos).where(eq(projectRepos.projectId, id)).run()
-      db.insert(projectRepos)
-        .values(repoIds.map((repoId, position) => ({ projectId: id, repoId, position })))
-        .run()
-    }
-    return row as typeof repos.$inferSelect
-  },
-
-  updateCheckout(
+  /** Records that a part of a change can't work alone; the same part is told of once. */
+  addBreakingNotice(
     db: Db,
     {
+      changeId,
       workspaceId,
-      folder,
+      reason,
+      releaseFirstWorkspaceId,
+    }: {
+      changeId: string
+      workspaceId: string
+      reason: string
+      releaseFirstWorkspaceId: string | null
+    },
+  ) {
+    const change = db.select().from(changes).where(eq(changes.id, changeId)).get()
+    if (!change) return undefined
+    const notice = {
+      id: crypto.randomUUID(),
+      workspaceId,
+      reason,
+      releaseFirstWorkspaceId,
+      at: Date.now(),
+    }
+    // A newer report of the same part replaces the older one.
+    const breaking = [...change.breaking.filter((one) => one.workspaceId !== workspaceId), notice]
+    db.update(changes).set({ breaking }).where(eq(changes.id, changeId)).run()
+    return notice
+  },
+
+  /** The user has dealt with a notice. */
+  clearBreakingNotice(db: Db, { changeId, noticeId }: { changeId: string; noticeId: string }) {
+    const change = db.select().from(changes).where(eq(changes.id, changeId)).get()
+    if (!change) return
+    const breaking = change.breaking.filter((one) => one.id !== noticeId)
+    db.update(changes).set({ breaking }).where(eq(changes.id, changeId)).run()
+  },
+
+  /** A change with no workspaces yet: they join it as they're made. */
+  createChange(
+    db: Db,
+    values: { title?: string | null; goal?: string | null; branch?: string | null },
+  ) {
+    return db.insert(changes).values(values).returning().get()
+  },
+
+  /** Deletes a change that has nothing left in it: no workspaces, and no chats of its own. */
+  deleteEmptyChange(db: Db, { id }: { id: string }) {
+    return dropIfEmpty(db, id)
+  },
+
+  /** Puts a change's workspaces in the order given. */
+  reorderChange(db: Db, { workspaceIds }: { workspaceIds: string[] }) {
+    workspaceIds.forEach((id, position) => {
+      db.update(workspaces).set({ changePosition: position }).where(eq(workspaces.id, id)).run()
+    })
+  },
+
+  /** Moves a workspace out of its change into a change of its own, on its branch. */
+  detachWorkspace(db: Db, { workspaceId }: { workspaceId: string }) {
+    const workspace = db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).get()
+    if (!workspace) return undefined
+    const own = db
+      .insert(changes)
+      .values({ branch: workspace.branch, archivedAt: workspace.archivedAt })
+      .returning()
+      .get()
+    // Nothing else in the change waits on it any more.
+    db.update(workspaces)
+      .set({ dependsOn: null })
+      .where(
+        and(eq(workspaces.changeId, workspace.changeId), eq(workspaces.dependsOn, workspaceId)),
+      )
+      .run()
+    return db
+      .update(workspaces)
+      .set({ changeId: own.id, changePosition: 0, dependsOn: null })
+      .where(eq(workspaces.id, workspaceId))
+      .returning()
+      .get()
+  },
+
+  /**
+   * Puts existing workspaces together into one new change, in the order given. The changes
+   * they leave empty go, unless chats of their own are kept there.
+   */
+  groupWorkspaces(db: Db, { workspaceIds, title }: { workspaceIds: string[]; title?: string }) {
+    const rows = workspaceIds
+      .map((id) => db.select().from(workspaces).where(eq(workspaces.id, id)).get())
+      .filter((row): row is NonNullable<typeof row> => row !== undefined)
+    const first = rows[0]
+    if (!first) return undefined
+    const made = db
+      .insert(changes)
+      .values({ branch: first.branch, ...(title && { title }) })
+      .returning()
+      .get()
+    const left = new Set(rows.map((row) => row.changeId))
+    rows.forEach((row, position) => {
+      db.update(workspaces)
+        .set({ changeId: made.id, changePosition: position, dependsOn: null })
+        .where(eq(workspaces.id, row.id))
+        .run()
+    })
+    for (const id of left) dropIfEmpty(db, id)
+    return made
+  },
+
+  /**
+   * Moves a workspace into another change, last in its order. The change it leaves goes if it
+   * is empty, unless chats of its own are kept there.
+   */
+  joinChange(db: Db, { workspaceId, changeId }: { workspaceId: string; changeId: string }) {
+    const workspace = db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).get()
+    if (!workspace) return undefined
+    const last = db
+      .select({ position: workspaces.changePosition })
+      .from(workspaces)
+      .where(eq(workspaces.changeId, changeId))
+      .all()
+      .reduce((most, row) => Math.max(most, row.position), -1)
+    const moved = db
+      .update(workspaces)
+      .set({ changeId, changePosition: last + 1, dependsOn: null })
+      .where(eq(workspaces.id, workspaceId))
+      .returning()
+      .get()
+    dropIfEmpty(db, workspace.changeId)
+    return moved
+  },
+
+  /** Names a change, says what it is for, or archives or restores it (`archivedAt`). */
+  updateChange(
+    db: Db,
+    {
+      id,
       ...values
-    }: { workspaceId: string; folder: string } & Partial<
-      Pick<typeof workspaceCheckouts.$inferInsert, 'branch' | 'targetBranch' | 'archive'>
+    }: { id: string } & Partial<
+      Pick<
+        typeof changes.$inferInsert,
+        'title' | 'goal' | 'branch' | 'manualStatus' | 'archivedAt' | 'coordinatorSessionId'
+      >
     >,
   ) {
-    db.update(workspaceCheckouts)
-      .set(values)
-      .where(
-        and(eq(workspaceCheckouts.workspaceId, workspaceId), eq(workspaceCheckouts.folder, folder)),
-      )
+    return db.update(changes).set(values).where(eq(changes.id, id)).returning().get()
+  },
+
+  /** Adds tickets to a change; one it already has is left as it is. */
+  addChangeRefs(
+    db: Db,
+    {
+      changeId,
+      refs,
+    }: {
+      changeId: string
+      refs: { kind: string; key: string; url: string; title?: string | null }[]
+    },
+  ) {
+    if (refs.length === 0) return
+    db.insert(changeRefs)
+      .values(refs.map((ref) => ({ ...ref, changeId })))
+      .onConflictDoNothing()
       .run()
   },
 
@@ -247,11 +418,15 @@ export const writeOps = {
       branch: string
       directoryPath: string
       targetBranch?: string
+      /** The change to join; a change of its own otherwise. */
+      changeId?: string
     },
   ) {
+    const { changeId, ...rest } = values
+    const id = crypto.randomUUID()
     const [row] = db
       .insert(workspaces)
-      .values({ ...values, port: freePort(db) })
+      .values({ ...rest, id, ...changeFor(db, id, rest.branch, changeId), port: freePort(db) })
       .returning()
       .all()
     return row as typeof workspaces.$inferSelect
@@ -270,12 +445,10 @@ export const writeOps = {
       parentDir,
       targetBranch,
       branch,
-      id,
-      checkouts = [],
+      id = crypto.randomUUID(),
+      changeId,
     }: {
       repoId: string
-      /** For a project's workspace, its repositories; each is on the workspace's branch. */
-      checkouts?: { folder: string; repoId: string; targetBranch: string }[]
       candidates: string[]
       branchPrefix: string
       parentDir: string
@@ -284,6 +457,8 @@ export const writeOps = {
       branch?: string
       /** Chosen by the caller (an agent's CreateWorkspace); generated otherwise. */
       id?: string
+      /** The change to join; a change of its own otherwise. */
+      changeId?: string
     },
   ) {
     const used = new Set(
@@ -296,33 +471,22 @@ export const writeOps = {
     )
     const name = candidates.find((candidate) => !used.has(candidate))
     if (!name) return undefined
+    const branchName = branch ?? changeBranch(db, repoId, changeId) ?? `${branchPrefix}${name}`
     const [row] = db
       .insert(workspaces)
       .values({
-        ...(id && { id }),
+        id,
+        ...changeFor(db, id, branchName, changeId),
         repoId,
         name,
-        branch: branch ?? `${branchPrefix}${name}`,
+        branch: branchName,
         directoryPath: `${parentDir}/${name}`,
         targetBranch,
         port: freePort(db),
       })
       .returning()
       .all()
-    const made = row as typeof workspaces.$inferSelect
-    if (checkouts.length > 0) {
-      db.insert(workspaceCheckouts)
-        .values(
-          checkouts.map((checkout, position) => ({
-            ...checkout,
-            workspaceId: made.id,
-            branch: made.branch,
-            position,
-          })),
-        )
-        .run()
-    }
-    return made
+    return row as typeof workspaces.$inferSelect
   },
 
   updateWorkspace(
@@ -342,19 +506,32 @@ export const writeOps = {
         | 'initLogPath'
         | 'setupLogPath'
         | 'trackedFileCount'
-        | 'pinnedAt'
-        | 'sectionId'
-        | 'sortOrder'
         | 'manualStatus'
         | 'lastActivityAt'
         | 'lastViewedAt'
         | 'archivedAt'
         | 'archive'
+        | 'dependsOn'
       >
     >,
   ) {
     const [row] = db.update(workspaces).set(values).where(eq(workspaces.id, id)).returning().all()
-    return row as typeof workspaces.$inferSelect | undefined
+    const updated = row as typeof workspaces.$inferSelect | undefined
+    // A change of one proposes its workspace's branch, so the next to join starts on it too.
+    if (updated && values.branch) {
+      const members = db
+        .select({ id: workspaces.id })
+        .from(workspaces)
+        .where(eq(workspaces.changeId, updated.changeId))
+        .all()
+      if (members.length === 1) {
+        db.update(changes)
+          .set({ branch: values.branch })
+          .where(eq(changes.id, updated.changeId))
+          .run()
+      }
+    }
+    return updated
   },
 
   /** Brings an archived workspace back to `initializing`, with ports no other now has. */
@@ -382,83 +559,8 @@ export const writeOps = {
     return row as typeof workspaces.$inferSelect
   },
 
-  createSection(
-    db: Db,
-    values: { name: string; icon?: string | null; sortOrder?: number; id?: string },
-  ) {
-    const [row] = db.insert(sidebarSections).values(values).returning().all()
-    return row as typeof sidebarSections.$inferSelect
-  },
-
-  updateSection(
-    db: Db,
-    {
-      id,
-      ...values
-    }: { id: string } & Partial<
-      Pick<typeof sidebarSections.$inferInsert, 'name' | 'icon' | 'sortOrder' | 'collapsed'>
-    >,
-  ) {
-    const [row] = db
-      .update(sidebarSections)
-      .set(values)
-      .where(eq(sidebarSections.id, id))
-      .returning()
-      .all()
-    return row as typeof sidebarSections.$inferSelect | undefined
-  },
-
-  /** Deletes a section; its workspaces go back to the main list. */
-  deleteSection(db: Db, { id }: { id: string }) {
-    db.update(workspaces).set({ sectionId: null }).where(eq(workspaces.sectionId, id)).run()
-    db.delete(sidebarSections).where(eq(sidebarSections.id, id)).run()
-    return {}
-  },
-
-  createGroup(
-    db: Db,
-    values: { name: string; icon?: string | null; sortOrder?: number; id?: string },
-  ) {
-    const [row] = db.insert(sidebarGroups).values(values).returning().all()
-    return row as typeof sidebarGroups.$inferSelect
-  },
-
-  updateGroup(
-    db: Db,
-    {
-      id,
-      ...values
-    }: { id: string } & Partial<
-      Pick<typeof sidebarGroups.$inferInsert, 'name' | 'icon' | 'sortOrder' | 'collapsed'>
-    >,
-  ) {
-    const [row] = db
-      .update(sidebarGroups)
-      .set(values)
-      .where(eq(sidebarGroups.id, id))
-      .returning()
-      .all()
-    return row as typeof sidebarGroups.$inferSelect | undefined
-  },
-
-  /** Deletes a group; its repositories become ungrouped. */
-  deleteGroup(db: Db, { id }: { id: string }) {
-    db.update(repos).set({ groupId: null }).where(eq(repos.groupId, id)).run()
-    db.delete(sidebarGroups).where(eq(sidebarGroups.id, id)).run()
-    return {}
-  },
-
-  /** Moves a repository or project into a sidebar group (null: ungrouped) and orders it there. */
-  placeRepo(
-    db: Db,
-    { id, ...values }: { id: string; groupId?: string | null; groupSortOrder?: number },
-  ) {
-    db.update(repos).set(values).where(eq(repos.id, id)).run()
-    return {}
-  },
-
   /**
-   * Forgets a repository or project, with its workspaces, their chats and everything else the
+   * Forgets a repository, with its workspaces, their chats and everything else the
    * database holds about them. Nothing on disk is touched.
    */
   removeRepo(db: Db, { id }: { id: string }) {
@@ -478,8 +580,10 @@ export const writeOps = {
 
   createSession(
     db: Db,
-    values: {
-      workspaceId: string
+    values: (
+      | { workspaceId: string; changeId?: never }
+      | { changeId: string; workspaceId?: never }
+    ) & {
       agentType: string
       model?: string
       title?: string

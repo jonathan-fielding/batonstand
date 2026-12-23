@@ -14,9 +14,7 @@ import { Plus, X } from 'lucide-react'
 import { type ReactNode, useId, useState } from 'react'
 import { EnvironmentEditor } from './EnvironmentEditor.tsx'
 import { useMcpServers } from './mcp.ts'
-import { ProjectMembers } from './ProjectViews.tsx'
 import { useInstalledPlugins } from './plugins.ts'
-import { projectMembers } from './projects.ts'
 import { removeLabel, useRemoveRequest } from './RemoveRepository.tsx'
 import { usePromptPreview, useUpdateRepository } from './repositories.ts'
 import { useShortcuts } from './shortcuts.ts'
@@ -239,14 +237,12 @@ function PromptsEditor({
 }
 
 /** A repository's details, scripts and actions. */
-export function RepositoryView({ repo, repos }: { repo: Repo; repos: Repo[] }) {
-  const project = repo.kind === 'project'
+export function RepositoryView({ repo }: { repo: Repo }) {
   const shortcut = useShortcuts()
   const [draft, setDraft] = useState(() => draftOf(repo))
   const update = useUpdateRepository()
   const mcpServers = useMcpServers().data
   const extensions = useInstalledPlugins().data?.plugins.filter((p) => p.kind === 'extension') ?? []
-  const members = project ? projectMembers(repo, repos) : []
   const changed = JSON.stringify(draft) !== JSON.stringify(draftOf(repo))
   const complete = draft.actions.every((a) => a.name.trim() && a.command.trim())
   const urls = lines(draft.previewUrls)
@@ -258,30 +254,18 @@ export function RepositoryView({ repo, repos }: { repo: Repo; repos: Repo[] }) {
 
   return (
     <section
-      aria-label={`${project ? 'Project' : 'Repository'} ${repo.name}`}
+      aria-label={`Repository ${repo.name}`}
       className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6"
     >
       <header>
         <h1 className={PAGE_TITLE}>{repo.name}</h1>
-        {project ? (
-          <p className="truncate text-sm text-fg-muted">
-            Project ·{' '}
-            {projectMembers(repo, repos)
-              .map((member) => member.name)
-              .join(', ')}
-          </p>
-        ) : (
-          <>
-            <p className="truncate text-sm text-fg-muted select-text" title={repo.rootPath}>
-              {repo.rootPath}
-            </p>
-            <p className="truncate text-sm text-fg-muted select-text">
-              {repo.remoteUrl ?? 'No remote'} · default branch {repo.defaultBranch}
-            </p>
-          </>
-        )}
+        <p className="truncate text-sm text-fg-muted select-text" title={repo.rootPath}>
+          {repo.rootPath}
+        </p>
+        <p className="truncate text-sm text-fg-muted select-text">
+          {repo.remoteUrl ?? 'No remote'} · default branch {repo.defaultBranch}
+        </p>
       </header>
-      {project && <ProjectMembers key={repo.id} project={repo} repos={repos} />}
       <form
         className="flex flex-col gap-5"
         onSubmit={(event) => {
@@ -307,21 +291,14 @@ export function RepositoryView({ repo, repos }: { repo: Repo; repos: Repo[] }) {
         }}
       >
         <p className="text-xs text-fg-muted">
-          Scripts run with zsh from a workspace’s folder. They can use{' '}
-          {VARIABLES.filter((name) => !project || name !== 'BATONSTAND_ROOT_PATH').join(', ')}.
+          Scripts run with zsh from a workspace’s folder. They can use {VARIABLES.join(', ')}.
         </p>
         <ScriptField
           label="Setup script"
-          hint={
-            project
-              ? 'Runs in each new workspace’s folder, after each repository’s own setup script.'
-              : 'Runs in each new workspace.'
-          }
+          hint="Runs in each new workspace."
           rows={6}
           value={draft.setupScript}
-          placeholder={
-            project ? 'docker compose up -d' : 'npm install\ncp "$BATONSTAND_ROOT_PATH/.env" .'
-          }
+          placeholder={'npm install\ncp "$BATONSTAND_ROOT_PATH/.env" .'}
           onChange={(setupScript) => edit({ setupScript })}
         />
         <ScriptField
@@ -351,7 +328,7 @@ export function RepositoryView({ repo, repos }: { repo: Repo; repos: Repo[] }) {
             </label>
           ))}
         </fieldset>
-        <div className={`flex items-start justify-between gap-4 ${project ? 'hidden' : ''}`}>
+        <div className="flex items-start justify-between gap-4">
           <div className="flex flex-col gap-1">
             <p className="text-sm font-medium">Use spotlight testing</p>
             <p className="text-xs text-fg-muted">
@@ -449,26 +426,21 @@ export function RepositoryView({ repo, repos }: { repo: Repo; repos: Repo[] }) {
           <fieldset className="flex flex-col gap-2 text-sm">
             <legend className="mb-1 font-medium">Extensions</legend>
             <p className="text-xs text-fg-muted">
-              Which of your extensions work here. One that’s off can’t see or change this{' '}
-              {project ? 'project' : 'repository'} or its workspaces through Batonstand, and its
-              mentions and agent tools aren’t offered in their chats.
+              Which of your extensions work here. One that’s off can’t see or change this repository
+              or its workspaces through Batonstand, and its mentions and agent tools aren’t offered
+              in their chats.
             </p>
             {extensions.map(({ name, enabled }) => {
-              /** A project's workspaces hold its repositories' files, so theirs counts too. */
-              const offThere = members.find((one) => one.excludedExtensions.includes(name))
               return (
                 <div key={name} className="flex items-center justify-between gap-4">
                   <span className="break-all">
                     {name}
                     {!enabled && <span className="text-xs text-fg-muted"> · off in Settings</span>}
-                    {offThere && (
-                      <span className="text-xs text-fg-muted"> · off in {offThere.name}</span>
-                    )}
                   </span>
                   <Switch
-                    label={`Use ${name} in this ${project ? 'project' : 'repository'}`}
-                    disabled={!enabled || !!offThere}
-                    checked={enabled && !offThere && !draft.excludedExtensions.includes(name)}
+                    label={`Use ${name} in this repository`}
+                    disabled={!enabled}
+                    checked={enabled && !draft.excludedExtensions.includes(name)}
                     onChange={(on) =>
                       edit({
                         excludedExtensions: on
@@ -499,11 +471,7 @@ export function RepositoryView({ repo, repos }: { repo: Repo; repos: Repo[] }) {
         )}
         <ScriptField
           label="Archive script"
-          hint={
-            project
-              ? 'Runs in a workspace’s folder before it’s archived, after each repository’s own.'
-              : 'Runs in a workspace before it’s archived.'
-          }
+          hint="Runs in a workspace before it’s archived."
           rows={3}
           value={draft.archiveScript}
           placeholder="docker compose down"
@@ -512,16 +480,15 @@ export function RepositoryView({ repo, repos }: { repo: Repo; repos: Repo[] }) {
         <section aria-label="Environment variables" className="flex flex-col gap-2">
           <h2 className="text-sm font-medium">Environment variables</h2>
           <p className="text-xs text-fg-muted">
-            Passed to {project ? 'this project’s' : 'this repository’s'} chats, terminals and
-            scripts, on top of the ones in Settings → Environment. A change applies at once and
-            reaches what starts afterwards.
+            Passed to this repository’s chats, terminals and scripts, on top of the ones in Settings
+            → Environment. A change applies at once and reaches what starts afterwards.
           </p>
           <EnvironmentEditor
             settingKey={repoEnvironmentSetting(repo.id)}
             inheritedKey={ENVIRONMENT_SETTING}
           />
         </section>
-        <label className={`flex items-center gap-2 text-sm ${project ? 'hidden' : ''}`}>
+        <label className="flex items-center gap-2 text-sm">
           <span className="font-medium">When a workspace is archived</span>
           <select
             aria-label="When a workspace is archived"
@@ -593,8 +560,7 @@ export function RepositoryView({ repo, repos }: { repo: Repo; repos: Repo[] }) {
         <div className="flex flex-col gap-1">
           <h2 className="text-sm font-medium">{removeLabel(repo)}</h2>
           <p className="text-xs text-fg-muted">
-            Takes it and its workspaces out of Batonstand.{' '}
-            {project ? 'Its repositories stay.' : 'Its folder and branches are kept.'}
+            Takes it and its workspaces out of Batonstand. Its folder and branches are kept.
           </p>
         </div>
         <button

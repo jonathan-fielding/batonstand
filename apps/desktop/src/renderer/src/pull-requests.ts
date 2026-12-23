@@ -8,32 +8,59 @@ import {
   unwrap,
 } from '@batonstand/protocol'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useCallback, useSyncExternalStore } from 'react'
 import { create } from 'zustand'
 import { useActiveChats } from './chats.ts'
 import { useCenterTabs } from './diffs.ts'
 import { keepSubscribed } from './subscribe.ts'
 
+/** One subscription for each workspace being watched, shared by everything that shows it. */
+type Watch = { list: PullRequest[] | undefined; listeners: Set<() => void>; stop: () => void }
+const watched = new Map<string, Watch>()
+
+function watchPullRequests(workspaceId: string, listener: () => void): () => void {
+  let entry = watched.get(workspaceId)
+  if (!entry) {
+    const made: Watch = {
+      list: undefined,
+      listeners: new Set(),
+      stop: keepSubscribed((retry) =>
+        window.api.subscribe(
+          'pullRequests.list',
+          { workspaceId },
+          {
+            onItem: ({ pullRequests }) => {
+              made.list = pullRequests
+              for (const each of made.listeners) each()
+            },
+            onEnd: () => retry(),
+          },
+        ),
+      ),
+    }
+    entry = made
+    watched.set(workspaceId, entry)
+  }
+  entry.listeners.add(listener)
+  const mine = entry
+  return () => {
+    mine.listeners.delete(listener)
+    if (mine.listeners.size > 0) return
+    mine.stop()
+    if (watched.get(workspaceId) === mine) watched.delete(workspaceId)
+  }
+}
+
 /**
  * A workspace's linked pull requests, live; undefined until the backend answers, and with no
- * workspace ('').
+ * workspace (''). Everything showing the same workspace shares one subscription.
  */
 export function usePullRequests(workspaceId: string): PullRequest[] | undefined {
-  const [list, setList] = useState<{ workspaceId: string; pullRequests: PullRequest[] }>()
-  useEffect(() => {
-    if (!workspaceId) return
-    return keepSubscribed((retry) =>
-      window.api.subscribe(
-        'pullRequests.list',
-        { workspaceId },
-        {
-          onItem: ({ pullRequests }) => setList({ workspaceId, pullRequests }),
-          onEnd: () => retry(),
-        },
-      ),
-    )
-  }, [workspaceId])
-  return list?.workspaceId === workspaceId ? list.pullRequests : undefined
+  const subscribe = useCallback(
+    (listener: () => void) => (workspaceId ? watchPullRequests(workspaceId, listener) : () => {}),
+    [workspaceId],
+  )
+  return useSyncExternalStore(subscribe, () => watched.get(workspaceId)?.list)
 }
 
 /** The pull request the git header shows: an open one first, else the newest link. */
@@ -79,11 +106,10 @@ export function useAgentAction(workspaceId: string) {
  * Where the workspace's branch stands. Refreshed when its files change (the diff stream), and
  * every so often for what that doesn't see, such as a push from a terminal.
  */
-export function useBranchStatus(workspaceId: string, enabled: boolean, folder?: string) {
+export function useBranchStatus(workspaceId: string, enabled: boolean) {
   return useQuery({
-    queryKey: ['branch-status', workspaceId, folder ?? ''],
-    queryFn: async () =>
-      unwrap(await window.api.invoke('git.branchStatus', { workspaceId, folder })),
+    queryKey: ['branch-status', workspaceId],
+    queryFn: async () => unwrap(await window.api.invoke('git.branchStatus', { workspaceId })),
     enabled,
     refetchInterval: 10_000,
     retry: false,
@@ -91,11 +117,10 @@ export function useBranchStatus(workspaceId: string, enabled: boolean, folder?: 
 }
 
 /** Pulls the target branch into the workspace; the branch status is read again after. */
-export function usePullLatest(workspaceId: string, folder?: string) {
+export function usePullLatest(workspaceId: string) {
   const queryClient = useQueryClient()
   return useMutation<PullLatestResult, ProtocolError>({
-    mutationFn: async () =>
-      unwrap(await window.api.invoke('git.pullLatest', { workspaceId, folder })),
+    mutationFn: async () => unwrap(await window.api.invoke('git.pullLatest', { workspaceId })),
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: ['branch-status', workspaceId] })
       void window.api.invoke('pullRequests.refresh', { workspaceId })
@@ -103,22 +128,22 @@ export function usePullLatest(workspaceId: string, folder?: string) {
   })
 }
 
-/** The repository's branches a checkout can target; read when the picker opens. */
-export function useTargetBranches(workspaceId: string, enabled: boolean, folder?: string) {
+/** The repository's branches a workspace can target; read when the picker opens. */
+export function useTargetBranches(workspaceId: string, enabled: boolean) {
   return useQuery({
-    queryKey: ['target-branches', workspaceId, folder ?? ''],
-    queryFn: async () => unwrap(await window.api.invoke('git.branches', { workspaceId, folder })),
+    queryKey: ['target-branches', workspaceId],
+    queryFn: async () => unwrap(await window.api.invoke('git.branches', { workspaceId })),
     enabled,
     retry: false,
   })
 }
 
-/** Changes a checkout's target branch; the diff and git header are read again after. */
-export function useSetTargetBranch(workspaceId: string, folder?: string) {
+/** Changes a workspace's target branch; the diff and git header are read again after. */
+export function useSetTargetBranch(workspaceId: string) {
   const queryClient = useQueryClient()
   return useMutation<unknown, ProtocolError, string>({
     mutationFn: async (targetBranch) =>
-      unwrap(await window.api.invoke('git.setTargetBranch', { workspaceId, folder, targetBranch })),
+      unwrap(await window.api.invoke('git.setTargetBranch', { workspaceId, targetBranch })),
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['diff', workspaceId] }),

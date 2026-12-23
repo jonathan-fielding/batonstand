@@ -22,7 +22,7 @@ export function useWorkspaces() {
   return useQuery({
     queryKey: workspacesKey,
     queryFn: async () => unwrap(await window.api.invoke('workspaces.list', {})).workspaces,
-    // Kept current by the workspaces.changes stream (useSidebarChanges).
+    // Kept current by the sidebar.updated stream (useSidebarChanges).
   })
 }
 

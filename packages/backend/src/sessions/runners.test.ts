@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type RecordedTurn, recordedQuery } from '@batonstand/agent-claude'
-import { ANTHROPIC_API_KEY_SECRET } from '@batonstand/protocol'
+import { type RecordedTurn, recordedQuery, serverTools } from '@batonstand/agent-claude'
+import { ANTHROPIC_API_KEY_SECRET, SESSION_TOOLS_SERVER } from '@batonstand/protocol'
 import { describe, expect, it } from 'vitest'
 import { FakeAgent } from '../../../agent-copilot/src/fake-agent.ts'
 import { loginShellEnv } from '../workspaces/shell-env.ts'
@@ -23,6 +23,7 @@ const turns: RecordedTurn[] = JSON.parse(
 
 const rows = {
   session: { id: 'session-1', harnessSessionId: null },
+  cwd: '/work/oak',
   workspace: {
     id: 'w1',
     name: 'oak',
@@ -51,6 +52,66 @@ async function optionsFor(apiKey: string | undefined) {
   runner.close()
   return replay.runs[0]?.options
 }
+
+/** The names of the app's tools a chat starts with, by its part in a change. */
+async function appToolNames(change?: {
+  id: string
+  role: 'coordinator' | 'context' | 'workspace'
+}) {
+  const replay = recordedQuery(turns)
+  const tool = async () => ''
+  const factory = claudeRunnerFactory({
+    query: replay.fake,
+    secrets: { get: async () => undefined },
+    changeTools: () => ({
+      ReadChange: tool,
+      ReadWorkspaceDiff: tool,
+      MessageWorkspace: tool,
+      WaitForWorkspaces: tool,
+      ReportBreakingChange: tool,
+      UpdateNotes: tool,
+    }),
+  })
+  const context = change
+    ? {
+        ...rows,
+        ...(change.role !== 'workspace' && { workspace: undefined, repo: undefined }),
+        change,
+      }
+    : rows
+  let idle: () => void = () => {}
+  const done = new Promise<void>((resolve) => (idle = resolve))
+  const runner = await factory(context, {
+    onOutput: () => {},
+    onStatus: (status) => status === 'idle' && idle(),
+  })
+  runner.send({ turnId: 't1', userMessageId: 'm1', prompt: 'hi' })
+  await done
+  runner.close()
+  const options = replay.runs[0]?.options
+  const server = options?.mcpServers?.[SESSION_TOOLS_SERVER]
+  return { tools: server ? serverTools(server).map((t) => t.name) : [] }
+}
+
+describe('the change tools a chat starts with', () => {
+  it('follow its part in the change', async () => {
+    expect((await appToolNames({ id: 'c', role: 'coordinator' })).tools).toEqual([
+      'ReadChange',
+      'ReadWorkspaceDiff',
+      'MessageWorkspace',
+      'WaitForWorkspaces',
+      'ReportBreakingChange',
+      'UpdateNotes',
+    ])
+    expect((await appToolNames({ id: 'c', role: 'context' })).tools).toEqual([
+      'ReadChange',
+      'ReadWorkspaceDiff',
+    ])
+    const workspace = await appToolNames({ id: 'c', role: 'workspace' })
+    expect(workspace.tools).toEqual(['ReadChange', 'MessageWorkspace', 'ReportBreakingChange'])
+    expect((await appToolNames()).tools).toEqual([])
+  })
+})
 
 describe('claudeRunnerFactory', () => {
   it('signs Claude Code in with the API key from Settings when there is one', async () => {
@@ -140,6 +201,79 @@ describe('copilotRunnerFactory', () => {
     runner.close()
     expect(agent.methods()).toEqual(['initialize', 'session/load', 'session/prompt'])
     expect(agent.received[1]?.params.sessionId).toBe('earlier')
+  })
+})
+
+describe('the change tools of a Copilot chat', () => {
+  /** What Copilot is offered as the app's tools, and what asking for each does. */
+  async function coordinator() {
+    const agent = fakeCopilot()
+    const calls: string[] = []
+    const tool = (name: string) => async () => {
+      calls.push(name)
+      return `${name} done`
+    }
+    const factory = copilotRunnerFactory({
+      copilotConnect: agent.connect,
+      changeTools: () => ({
+        ReadChange: tool('ReadChange'),
+        ReadWorkspaceDiff: tool('ReadWorkspaceDiff'),
+        MessageWorkspace: tool('MessageWorkspace'),
+        WaitForWorkspaces: tool('WaitForWorkspaces'),
+        ReportBreakingChange: tool('ReportBreakingChange'),
+        UpdateNotes: tool('UpdateNotes'),
+      }),
+    })
+    let idle: () => void = () => {}
+    const done = new Promise<void>((resolve) => (idle = resolve))
+    const runner = await factory(
+      {
+        ...rows,
+        workspace: undefined,
+        repo: undefined,
+        session: { id: 'coordinator', harnessSessionId: null, agentType: 'copilot' },
+        change: { id: 'c', role: 'coordinator' },
+      } as unknown as Parameters<RunnerFactory>[0],
+      { onOutput: () => {}, onStatus: (status) => status === 'idle' && idle() },
+    )
+    runner.send({ turnId: 't1', userMessageId: 'm1', prompt: 'hi' })
+    await done
+    return { agent, runner, calls }
+  }
+
+  it('gives a coordinator on Copilot the same tools, and they work', async () => {
+    const { agent, runner, calls } = await coordinator()
+    const servers = (agent.received.find((m) => m.method === 'session/new')?.params.mcpServers ??
+      []) as { name: string; url: string; headers: { name: string; value: string }[] }[]
+    const ours = servers.find((server) => server.name === SESSION_TOOLS_SERVER)
+    expect(ours).toBeDefined()
+    const ask = async (method: string, params?: unknown) => {
+      const response = await fetch(ours?.url ?? '', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: ours?.headers[0]?.value ?? '',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      })
+      return (await response.json()) as { result: Record<string, unknown> }
+    }
+    const listed = (await ask('tools/list')).result.tools as { name: string }[]
+    expect(listed.map((t) => t.name)).toEqual([
+      'ReadChange',
+      'ReadWorkspaceDiff',
+      'MessageWorkspace',
+      'WaitForWorkspaces',
+      'ReportBreakingChange',
+      'UpdateNotes',
+    ])
+    const sent = await ask('tools/call', {
+      name: 'MessageWorkspace',
+      arguments: { workspace: 'web', message: 'Add the field.' },
+    })
+    expect(JSON.stringify(sent.result)).toContain('MessageWorkspace done')
+    expect(calls).toEqual(['MessageWorkspace'])
+    runner.close()
   })
 })
 

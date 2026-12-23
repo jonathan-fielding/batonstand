@@ -54,7 +54,7 @@ async function openWorkspace() {
 }
 
 const openSettings = async () => {
-  await page.locator('[data-repo="loom"] > div > button').first().click()
+  await page.locator('[data-repo="loom"] > div > button:not([aria-expanded])').first().click()
   const settings = page.getByRole('region', { name: 'Repository loom' })
   await settings.waitFor()
   return settings

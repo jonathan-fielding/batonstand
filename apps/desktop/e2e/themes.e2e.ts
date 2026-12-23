@@ -157,8 +157,8 @@ describe('themes, end to end in the packaged app', () => {
     await app.clickMenuItem('open-settings')
     await page.getByRole('button', { name: 'Appearance' }).click()
     const settings = page.getByRole('region', { name: 'Appearance' })
-    // The sidebar layout's two, and the seven built-in themes: no light/dark/system choice.
-    expect(await settings.getByRole('radio').count()).toBe(2 + 7)
+    // The seven built-in themes: no light/dark/system choice.
+    expect(await settings.getByRole('radio').count()).toBe(7)
     expect(await settings.getByRole('radio', { name: 'System' }).count()).toBe(0)
     expect(await settings.getByRole('img', { name: /^Hard to read/ }).count()).toBe(0)
     // The three light themes first, then the four dark ones.
@@ -218,6 +218,71 @@ describe('themes, end to end in the packaged app', () => {
     await expect.poll(() => keyword(file)).toBe(css(NORD.keyword))
     await expect.poll(() => drawn(NORD.red)).toBe(true)
     expect(await page.evaluate(() => 'sameDocument' in window)).toBe(true)
+  }, 60_000)
+
+  it('draws the Dashboard and a change page in the theme: light text on dark, dark on light', async () => {
+    // A change needs two repositories to be a card of its own.
+    const press = join(fixtures, 'press')
+    mkdirSync(press)
+    const git = (...args: string[]) =>
+      execFileSync('git', [
+        '-C',
+        press,
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=t@example.invalid',
+        ...args,
+      ])
+    git('init', '--quiet', '--initial-branch', 'main')
+    git('commit', '--quiet', '--allow-empty', '-m', 'x')
+    await app.setPickedFolder(press)
+    await app.clickMenuItem('add-repository')
+    await expect
+      .poll(() =>
+        page.evaluate(async () => {
+          const repos = await window.api.invoke('repos.list', {})
+          return repos.ok ? repos.value.repos.length : 0
+        }),
+      )
+      .toBe(2)
+    await page.evaluate(async () => {
+      const repos = await window.api.invoke('repos.list', {})
+      await window.api.invoke('changes.create', {
+        title: 'Weave billing',
+        workspaces: (repos.ok ? repos.value.repos : []).map((r) => ({ repoId: r.id })),
+      })
+    })
+    const luminance = async (selector: string) =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate((element) => {
+          const [r = 0, g = 0, b = 0] = (getComputedStyle(element).color.match(/\d+/g) ?? []).map(
+            Number,
+          )
+          return (0.299 * r + 0.587 * g + 0.114 * b) / 255
+        })
+    await page
+      .getByTestId('sidebar')
+      .getByRole('button', { name: 'Dashboard', exact: true })
+      .click()
+    const card = page.locator('li[data-card="Weave billing"] button').first()
+    await card.waitFor()
+    expect(
+      await luminance('li[data-card="Weave billing"] button span.font-medium'),
+    ).toBeGreaterThan(0.5)
+    await shot('dashboard-nord')
+    await card.click()
+    await page.locator('[data-change-page]').waitFor()
+    expect(await luminance('[data-change-page] [aria-label="Change name"]')).toBeGreaterThan(0.5)
+    await shot('change-nord')
+    await toggleTheme()
+    await expect.poll(background).toBe(css(LIGHT.bg))
+    expect(await luminance('[data-change-page] [aria-label="Change name"]')).toBeLessThan(0.5)
+    await shot('change-light')
+    await toggleTheme()
+    await expect.poll(background).toBe(css(NORD.bg))
   }, 60_000)
 
   it('starts in the chosen theme the next time', async () => {

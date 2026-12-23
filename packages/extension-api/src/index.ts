@@ -126,7 +126,9 @@ export type WorkspaceStatus = 'backlog' | 'in-progress' | 'in-review' | 'done' |
 export interface Repository {
   id: string
   name: string
-  /** A project groups repositories, and has no branches to choose. */
+  /**
+   * @deprecated Always `'repository'`: projects became changes, one workspace per repository.
+   */
   kind: 'repository' | 'project'
   defaultBranch: string
   remoteUrl: string | null
@@ -144,12 +146,14 @@ export interface Workspace {
   status: WorkspaceStatus
   /** Its open chats. */
   sessionIds: string[]
+  /** The change it is part of; a workspace on its own is a change of one. */
+  changeId: string
   createdAt: number
   lastActivityAt: number | null
 }
 
 /**
- * Needs `workspaces:read` (or `create`). Repositories the user has turned the extension off in
+ * Needs `workspaces:read` (or `create`), or `changes:read` (or `create`). Repositories the user has turned the extension off in
  * are left out, with their workspaces, and no event about them is heard.
  */
 export interface Repositories {
@@ -158,9 +162,14 @@ export interface Repositories {
 
 export interface NewWorkspace {
   repositoryId: string
+  /**
+   * Joins this change, starting on its branch and reading its notes; without it, the workspace
+   * is a change of one.
+   */
+  changeId?: string
   /** Letters, digits, `.`, `_` and `-`; one is chosen if left out, or if it's taken. */
   name?: string
-  /** The new branch's name; not for a project. */
+  /** The new branch's name. */
   branch?: string
   /** What it starts from; the repository's default branch if left out. */
   baseBranch?: string
@@ -188,6 +197,109 @@ export interface Workspaces {
   setStatus(id: string, status: WorkspaceStatus): Promise<void>
 }
 
+/** A ticket or issue a change is for. */
+export interface ChangeRef {
+  /** Who it is from, such as `jira` or `github`. */
+  kind: string
+  /** Such as `PAY-142` or `org/web#101`. */
+  key: string
+  /** An http or https address. */
+  url: string
+  title?: string | null
+}
+
+/** Work across one or more workspaces: a goal carried out in several repositories. */
+export interface Change {
+  id: string
+  title: string
+  goal: string | null
+  /** The branch each of its workspaces starts on. */
+  branch: string | null
+  /** Its workspaces, in order, archived ones too. */
+  workspaceIds: string[]
+  refs: ChangeRef[]
+  status: WorkspaceStatus
+  archived: boolean
+  createdAt: number
+}
+
+export interface NewChange {
+  /** What it's called; the first workspace's name if left out. */
+  title?: string
+  /** What it is for. */
+  goal?: string
+  /** The branch each workspace starts on; one is chosen if left out. */
+  branch?: string
+  /** One workspace is made in each repository, up to 20. */
+  repositories: { repositoryId: string; baseBranch?: string }[]
+  /** The tickets it is for. */
+  refs?: ChangeRef[]
+  /** The first message to each workspace's agent, sent once it is set up. */
+  firstMessage: { message: string; model?: string }
+  /** Put in every workspace's `ctx.workspaceContext.directory`; needs `workspaceContext`. */
+  files?: { path: string; contents: string }[]
+}
+
+/** Needs the `changes` permission: `read`, `create` or `update` as each says. */
+export interface Changes {
+  /** Needs `changes:read`. Archived ones are left out unless asked for. */
+  list(filter?: { includeArchived?: boolean }): Promise<Change[]>
+  /** Needs `changes:read`. Those that don't exist are left out. */
+  get(ids: string[]): Promise<Change[]>
+  /**
+   * Needs `changes:create`. The change and a workspace in each repository, with the first
+   * message sent to each agent once it is set up. A repository that fails is in `failed`.
+   */
+  create(change: NewChange): Promise<{
+    change: Change
+    workspaces: Workspace[]
+    failed: { repositoryId: string; message: string }[]
+  }>
+  /**
+   * Needs `changes:create`. One more workspace in the change, in a repository it has none in.
+   * It starts on the change's branch and reads the change's notes.
+   */
+  addWorkspace(
+    changeId: string,
+    workspace: {
+      repositoryId: string
+      baseBranch?: string
+      firstMessage: { message: string; model?: string }
+      /** Needs `workspaceContext`. */
+      files?: { path: string; contents: string }[]
+    },
+  ): Promise<{ workspace: Workspace; sessionId: string }>
+  /**
+   * Needs `changes:create`. Opens the app's own New change dialog filled from a ticket, so the
+   * user picks the repositories and whether it is a new change or one that exists. Resolves
+   * with what was made, or `undefined` if they cancelled. The first message defaults to the
+   * goal as they left it; `files` (needs `workspaceContext`) reach every workspace.
+   */
+  start(ticket: {
+    title?: string
+    /** What the change is for; the user may edit it. */
+    goal?: string
+    refs?: ChangeRef[]
+    /** Repositories ticked to begin with. */
+    repositoryIds?: string[]
+    /** A change the dialog offers to add to, to begin with. */
+    changeId?: string
+    firstMessage?: { message?: string; model?: string }
+    files?: { path: string; contents: string }[]
+  }): Promise<
+    | {
+        change: Change
+        workspaces: Workspace[]
+        failed: { repositoryId: string; message: string }[]
+      }
+    | undefined
+  >
+  /** Needs `changes:update`. Replaces the change's shared notes. */
+  setNotes(changeId: string, text: string): Promise<void>
+  /** Needs `changes:update`. Adds the tickets the change is for; one already there is kept. */
+  link(changeId: string, refs: ChangeRef[]): Promise<Change>
+}
+
 export interface Sessions {
   /** Needs `sessions:create`, and `sessions:send` for a message. */
   create(session: {
@@ -205,17 +317,36 @@ export interface Sessions {
 }
 
 export interface AppEvents {
-  'workspace.status': { workspaceId: string; status: WorkspaceStatus; previous: WorkspaceStatus }
+  'workspace.status': {
+    workspaceId: string
+    /** The change it is part of. */
+    changeId: string
+    status: WorkspaceStatus
+    previous: WorkspaceStatus
+  }
   'session.state': {
     sessionId: string
     workspaceId: string
+    changeId: string
     state: 'idle' | 'running' | 'waiting_for_user' | 'error'
     previous: 'idle' | 'running' | 'waiting_for_user' | 'error'
   }
   'pullRequest.opened': PullRequestEvent
   'pullRequest.merged': PullRequestEvent
+  /** Each of the following needs `changes: ["read"]` as well as its `events:` permission. */
+  'change.created': { changeId: string }
+  'change.workspace.added': { changeId: string; workspaceId: string }
+  'change.workspace.removed': { changeId: string; workspaceId: string }
+  'change.status': { changeId: string; status: WorkspaceStatus; previous: WorkspaceStatus }
+  /**
+   * Every workspace of the change that isn't archived has a pull request that is `open`, then
+   * every one's checks are `passing`, then every one is `merged`. Fired as the change reaches
+   * each, once; `pullRequest.*` fires for each repository's own.
+   */
+  'change.pullRequests': { changeId: string; state: 'open' | 'passing' | 'merged' }
+  'change.archived': { changeId: string }
   'usage.launch': { version: string; platform: UsagePlatform; extensionsOn: number }
-  'usage.chat.started': { chatKey: string; model: ModelFamily }
+  'usage.chat.started': { chatKey: string; model: ModelFamily; changeCode?: string }
   'usage.message.sent': {
     chatKey: string
     source: 'user' | 'extension' | 'agent'
@@ -230,6 +361,8 @@ export interface AppEvents {
     approvalsAsked: number
     approvalsDenied: number
     outcome: 'completed' | 'stopped' | 'error' | 'usageLimit'
+    /** A private code for the change the chat belongs to, if it does. */
+    changeCode?: string
   }
   'usage.tool.used': { chatKey: string; tool: UsageTool; mcpServer?: string }
   'usage.approval.decided': {
@@ -240,8 +373,25 @@ export interface AppEvents {
   }
   'usage.workspace.changed': {
     action: 'created' | 'archived' | 'removed'
+    /** @deprecated Always `'repository'`. */
     kind: 'repository' | 'project'
   }
+  /** `changeCode` is a code that only means something on this Mac, as `chatKey` is. */
+  'usage.change.created': {
+    changeCode: string
+    workspaces: number
+    repositories: number
+    fromTicket: boolean
+  }
+  'usage.change.workspace': { changeCode: string; action: 'added' | 'removed' }
+  'usage.change.message': { changeCode: string }
+  'usage.change.shipped': {
+    changeCode: string
+    stage: 'open' | 'merged'
+    durationMs: number
+    breaking: boolean
+  }
+  'usage.change.archived': { changeCode: string }
   'usage.pullRequest': { state: 'opened' | 'merged' }
   'usage.ui.used': {
     surface:
@@ -269,6 +419,8 @@ export type UsageTool = string
 
 export interface PullRequestEvent {
   workspaceId: string
+  /** The change the workspace is part of. */
+  changeId: string
   /** `owner/name`. */
   repository: string
   number: number
@@ -484,6 +636,7 @@ export interface ExtensionContext {
   repositories: Repositories
   workspaces: Workspaces
   sessions: Sessions
+  changes: Changes
   events: Events
   workspaceContext: WorkspaceContext
   boards: Boards

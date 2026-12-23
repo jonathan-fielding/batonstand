@@ -370,3 +370,31 @@ describe('permissions, as someone deciding is shown them', () => {
     expect(groupPermissions([])).toEqual([])
   })
 })
+
+describe('permissions for changes', () => {
+  const manifest = (permissions: object) =>
+    ExtensionManifest.safeParse({ kind: 'extension', main: './host.mjs', permissions })
+
+  it('are listed with what the extension asked for', () => {
+    const parsed = manifest({ changes: ['read', 'create'], events: ['change.status'] })
+    expect(parsed.success).toBe(true)
+    if (!parsed.success) return
+    expect(manifestPermissions(parsed.data)).toEqual([
+      'changes:read',
+      'changes:create',
+      'events:change.status',
+    ])
+    expect(describePermission('changes:update')).toMatch(/notes, tickets and status/)
+    expect(groupPermissions(['changes:read', 'events:change.archived'])[0]?.title).toBe(
+      'Workspaces and chats',
+    )
+  })
+
+  it('are needed to hear of a change, and nothing else is', () => {
+    expect(manifest({ events: ['change.created'] }).success).toBe(false)
+    expect(manifest({ changes: ['create'], events: ['change.created'] }).success).toBe(false)
+    expect(manifest({ changes: ['read'], events: ['change.created'] }).success).toBe(true)
+    expect(manifest({ events: ['pullRequest.opened'] }).success).toBe(true)
+    expect(manifest({ changes: ['everything'] }).success).toBe(false)
+  })
+})

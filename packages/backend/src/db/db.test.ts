@@ -43,20 +43,18 @@ describe('migrations', { timeout: 20_000 }, () => {
       'artifact_templates',
       'artifact_versions',
       'artifacts',
+      'change_refs',
+      'changes',
       'mcp_servers',
-      'project_repos',
       'pull_requests',
       'repos',
       'review_comments',
       'session_events',
       'sessions',
       'settings',
-      'sidebar_groups',
-      'sidebar_sections',
       'spotlights',
       'terminals',
       'viewed_files',
-      'workspace_checkouts',
       'workspaces',
     ])
   })
@@ -102,6 +100,176 @@ describe('migrations', { timeout: 20_000 }, () => {
       run_mode: 'concurrent',
       actions: '[]',
     })
+    after.close()
+  })
+
+  it('open a database that already had rows pointing at nothing', () => {
+    const dbPath = join(dir, 'orphans.db')
+    const folder = join(dir, 'before-orphans')
+    cpSync(migrationsFolder, folder, { recursive: true })
+    const journalPath = join(folder, 'meta/_journal.json')
+    const journal = JSON.parse(readFileSync(journalPath, 'utf8'))
+    journal.entries = journal.entries.filter((entry: { idx: number }) => entry.idx < 30)
+    writeFileSync(journalPath, JSON.stringify(journal))
+    runMigrations(dbPath, folder)
+    const before = openConnection(dbPath)
+    // A chat of a workspace that isn't there: left by something other than these migrations.
+    before.sqlite.pragma('foreign_keys = OFF')
+    before.sqlite.exec(
+      "insert into sessions (id, workspace_id, agent_type, created_at, updated_at) values ('s', 'gone', 'claude', 0, 0)",
+    )
+    before.close()
+    expect(() => runMigrations(dbPath, migrationsFolder)).not.toThrow()
+    expect(() => runMigrations(dbPath, migrationsFolder)).not.toThrow()
+  })
+
+  it('put every workspace made before changes into a change of its own, losing nothing', () => {
+    // The migrations as they were before changes (0030 on).
+    const folder = join(dir, 'before-changes')
+    cpSync(migrationsFolder, folder, { recursive: true })
+    const journalPath = join(folder, 'meta/_journal.json')
+    const journal = JSON.parse(readFileSync(journalPath, 'utf8'))
+    journal.entries = journal.entries.filter((entry: { idx: number }) => entry.idx < 30)
+    writeFileSync(journalPath, JSON.stringify(journal))
+    const dbPath = join(dir, 'before-changes.db')
+    runMigrations(dbPath, folder)
+    const before = openConnection(dbPath)
+    before.sqlite.exec(`
+      insert into repos (id, name, root_path, created_at, updated_at)
+        values ('r', 'demo', '/demo', 0, 0);
+      insert into workspaces (id, repo_id, name, branch, directory_path, state, created_at, updated_at, archived_at)
+        values ('a', 'r', 'oak', 'feat/oak', '/oak', 'ready', 1, 2, null),
+               ('b', 'r', 'elm', 'elm', '/elm', 'archived', 3, 4, 5);
+      insert into sessions (id, workspace_id, agent_type, created_at, updated_at)
+        values ('s', 'a', 'claude', 0, 0);
+      insert into session_events (session_id, session_index, event_id, event_type, content, received_at)
+        values ('s', 0, 'e', 'userMessage', '{}', 0);
+      insert into viewed_files (workspace_id, path, version) values ('a', 'x.ts', 'v');
+    `)
+    before.close()
+
+    runMigrations(dbPath, migrationsFolder)
+    const after = openConnection(dbPath, { readonly: true })
+    const all = (query: string) => after.sqlite.prepare(query).all()
+    expect(
+      all('select id, title, branch, created_at, archived_at from changes order by id'),
+    ).toEqual([
+      { id: 'a', title: null, branch: 'feat/oak', created_at: 1, archived_at: null },
+      { id: 'b', title: null, branch: 'elm', created_at: 3, archived_at: 5 },
+    ])
+    expect(all('select id, change_id, change_position, state from workspaces order by id')).toEqual(
+      [
+        { id: 'a', change_id: 'a', change_position: 0, state: 'ready' },
+        { id: 'b', change_id: 'b', change_position: 0, state: 'archived' },
+      ],
+    )
+    // Rebuilding the workspaces table deleted nothing that points at it.
+    expect(all('select id from sessions')).toEqual([{ id: 's' }])
+    expect(all('select event_id from session_events')).toEqual([{ event_id: 'e' }])
+    expect(all('select path from viewed_files')).toEqual([{ path: 'x.ts' }])
+    expect(all('pragma foreign_key_check')).toEqual([])
+    after.close()
+  })
+
+  it('turn each project workspace into a change of one workspace per repository', () => {
+    // The migrations as they were while projects could still be made (0035 on).
+    const folder = join(dir, 'before-split')
+    cpSync(migrationsFolder, folder, { recursive: true })
+    const journalPath = join(folder, 'meta/_journal.json')
+    const journal = JSON.parse(readFileSync(journalPath, 'utf8'))
+    journal.entries = journal.entries.filter((entry: { idx: number }) => entry.idx < 35)
+    writeFileSync(journalPath, JSON.stringify(journal))
+    const dbPath = join(dir, 'before-split.db')
+    runMigrations(dbPath, folder)
+    const before = openConnection(dbPath)
+    before.sqlite.exec(`
+      insert into repos (id, name, kind, root_path, remote_url, created_at, updated_at)
+        values ('web', 'web', 'repository', '/web', 'git@github.com:acme/web.git', 0, 0),
+               ('api', 'api', 'repository', '/api', 'https://github.com/acme/api', 0, 0),
+               ('p', 'shop', 'project', '/shop', null, 0, 0),
+               ('q', 'empty', 'project', '/empty', null, 0, 0);
+      insert into project_repos (project_id, repo_id, position) values ('p', 'web', 0), ('p', 'api', 1);
+      insert into changes (id, created_at, updated_at) values ('c', 0, 0), ('d', 0, 0), ('e', 0, 0);
+      insert into workspaces (id, repo_id, change_id, name, title, branch, directory_path, state, port, created_at, updated_at)
+        values ('pw', 'p', 'c', 'oak', 'Checkout flow', 'oak', '/ws/oak', 'ready', 5000, 1, 2),
+               ('plain', 'web', 'd', 'elm', null, 'elm', '/ws/elm', 'ready', 5010, 1, 2),
+               ('broken', 'q', 'e', 'ash', null, 'ash', '/ws/ash', 'failed', null, 1, 2);
+      insert into workspace_checkouts (workspace_id, folder, repo_id, branch, target_branch, position)
+        values ('pw', 'api', 'api', 'feat/api', 'develop', 1),
+               ('pw', 'web', 'web', 'feat/web', 'main', 0);
+      insert into sessions (id, workspace_id, agent_type, created_at, updated_at)
+        values ('s', 'pw', 'claude', 0, 0), ('t', 'broken', 'claude', 0, 0);
+      insert into session_events (session_id, session_index, event_id, event_type, content, received_at)
+        values ('s', 0, 'e', 'userMessage', '{}', 0);
+      insert into pull_requests (id, workspace_id, github_repo, number, url, linked_by, linked_at)
+        values ('pr1', 'pw', 'acme/api', 7, 'u', 'agent', 0),
+               ('pr2', 'pw', 'acme/web', 8, 'u', 'agent', 0);
+      insert into viewed_files (workspace_id, path, version) values ('pw', 'web/x.ts', 'v');
+    `)
+    before.close()
+
+    runMigrations(dbPath, migrationsFolder)
+    const after = openConnection(dbPath, { readonly: true })
+    const all = (query: string) => after.sqlite.prepare(query).all()
+    const one = (query: string) => after.sqlite.prepare(query).get() as Record<string, unknown>
+    expect(all('select id, name from repos order by id')).toEqual([
+      { id: 'api', name: 'api' },
+      { id: 'web', name: 'web' },
+    ])
+    expect(
+      all(
+        `select repo_id, change_id, name, title, branch, target_branch, directory_path, port
+         from workspaces order by change_id, change_position`,
+      ),
+    ).toEqual([
+      {
+        repo_id: 'web',
+        change_id: 'c',
+        name: 'web',
+        title: null,
+        branch: 'feat/web',
+        target_branch: 'main',
+        directory_path: '/ws/oak/web',
+        port: 5000,
+      },
+      {
+        repo_id: 'api',
+        change_id: 'c',
+        name: 'api',
+        title: null,
+        branch: 'feat/api',
+        target_branch: 'develop',
+        directory_path: '/ws/oak/api',
+        port: null,
+      },
+      {
+        repo_id: 'web',
+        change_id: 'd',
+        name: 'elm',
+        title: null,
+        branch: 'elm',
+        target_branch: 'main',
+        directory_path: '/ws/elm',
+        port: 5010,
+      },
+    ])
+    expect(one("select title from changes where id = 'c'")).toEqual({ title: 'Checkout flow' })
+    const web = one("select id from workspaces where change_id = 'c' and repo_id = 'web'").id
+    const api = one("select id from workspaces where change_id = 'c' and repo_id = 'api'").id
+    // The chat goes with the first repository, each pull request with its own.
+    expect(all('select id, workspace_id, change_id from sessions order by id')).toEqual([
+      { id: 's', workspace_id: web, change_id: null },
+      { id: 't', workspace_id: null, change_id: 'e' },
+    ])
+    expect(all('select event_id from session_events')).toEqual([{ event_id: 'e' }])
+    expect(all('select id, workspace_id from pull_requests order by id')).toEqual([
+      { id: 'pr1', workspace_id: api },
+      { id: 'pr2', workspace_id: web },
+    ])
+    expect(all('select * from viewed_files')).toEqual([])
+    expect(tables(dbPath)).not.toContain('workspace_checkouts')
+    expect(tables(dbPath)).not.toContain('project_repos')
+    expect(all('pragma foreign_key_check')).toEqual([])
     after.close()
   })
 
@@ -249,6 +417,35 @@ describe('database', () => {
     const [old, future] = db.reads.listSessionEvents(sessionId)
     expect(old?.receivedAt).toBe(past)
     expect(future?.receivedAt).toBeLessThanOrEqual(Date.now())
+  })
+
+  it('puts a new workspace in a change of its own, or after the others in the one it joins', async () => {
+    const repo = await db.write('createRepo', { name: 'web', rootPath: '/tmp/web' })
+    const alone = await db.write('createWorkspace', {
+      repoId: repo.id,
+      name: 'oak',
+      branch: 'feat/oak',
+      directoryPath: '/tmp/web-oak',
+    })
+    expect(alone).toMatchObject({ changeId: alone.id, changePosition: 0 })
+    const joined = await db.write('insertWorkspace', {
+      repoId: repo.id,
+      candidates: ['elm'],
+      branchPrefix: '',
+      parentDir: '/tmp/web',
+      targetBranch: 'main',
+      changeId: alone.id,
+    })
+    expect(joined).toMatchObject({ changeId: alone.id, changePosition: 1 })
+    await expect(
+      db.write('createWorkspace', {
+        repoId: repo.id,
+        name: 'ash',
+        branch: 'ash',
+        directoryPath: '/tmp/web-ash',
+        changeId: 'missing',
+      }),
+    ).rejects.toThrow('No change missing')
   })
 
   it('bumps a setting’s version on every write', async () => {

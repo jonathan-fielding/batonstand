@@ -9,6 +9,7 @@ import {
   BRANCH_PREFIX_SETTING,
   CLAUDE_EXECUTABLE_SETTING,
   CLAUDE_TOOL_APPROVALS_SETTING,
+  type CommandInput,
   DISABLE_EXTENSIONS_SETTING,
   derivedStatus,
   describeZodError,
@@ -24,15 +25,15 @@ import {
   type RepoPromptKey,
   repoPrompt,
   type SettingKeyOf,
-  type SidebarGroup,
-  type SidebarSection,
   type StoredSessionEvent,
   settingDefinition,
   type Workspace,
 } from '@batonstand/protocol'
 import type { ArtifactService } from './artifacts/service.ts'
 import { createAttachmentService } from './attachments/service.ts'
-import type { Changes } from './changes.ts'
+import { createChangeCommands } from './changes/commands.ts'
+import { changeMapper } from './changes/mapper.ts'
+import { changePullRequestNote } from './changes/pull-requests.ts'
 import type { Database } from './db/index.ts'
 import { settingWrite } from './db/writes.ts'
 import { createDiffService } from './diff/service.ts'
@@ -84,6 +85,7 @@ import type { McpService } from './mcp/service.ts'
 import type { Notices } from './notices.ts'
 import { createOpenIn, type OpenInOptions } from './open-in/service.ts'
 import type { PluginService } from './plugins/service.ts'
+import { describeRepository } from './repos/description.ts'
 import { createReviewService } from './reviews/service.ts'
 import type { CommandHandlers, StreamHandlers } from './rpc-server.ts'
 import type { Secrets } from './secrets.ts'
@@ -91,18 +93,24 @@ import { createSessionLog } from './sessions/log.ts'
 import { locateClaude } from './sessions/runners.ts'
 import type { SessionService } from './sessions/service.ts'
 import { chatTranscript, HANDOFF_PROMPT, lastReply } from './sessions/transcript.ts'
+import type { SidebarUpdates } from './sidebar-updates.ts'
 import type { SpotlightService } from './spotlight/service.ts'
 import { claudeSignedIn, repoHealth, suggestFolders } from './system-check.ts'
 import type { TerminalService } from './terminals/service.ts'
 import { createThemeService } from './themes/service.ts'
 import type { Usage } from './usage/usage.ts'
 import { type Archiver, archiveLogPath } from './workspaces/archive.ts'
-import { checkoutsOf, checkoutsOfAll } from './workspaces/checkouts.ts'
+import { requireCheckout } from './workspaces/checkouts.ts'
 import { createWorkspace, validBranchPrefix, type WorkspacePaths } from './workspaces/create.ts'
 import { shownName } from './workspaces/names.ts'
-import { createProject, updateProject } from './workspaces/projects.ts'
 import { createRepoRemover } from './workspaces/remove.ts'
-import { cancelSetupScript, hasSetup, isSetupRunning, runSetupScript } from './workspaces/setup.ts'
+import {
+  cancelSetupScript,
+  hasSetup,
+  isSetupRunning,
+  isSetupWaiting,
+  runSetupScript,
+} from './workspaces/setup.ts'
 import { type Env, loginShellEnv } from './workspaces/shell-env.ts'
 import { activityOf, isUnread } from './workspaces/status.ts'
 
@@ -113,8 +121,10 @@ export interface HandlerContext {
   paths?: WorkspacePaths
   /** Chat sessions; without it, session commands fail (some tests). */
   sessions?: SessionService
-  /** Sidebar change notifications; without it, `workspaces.changes` only sends its first item. */
-  changes?: Changes
+  /** The folder a change's chats and notes are kept in. */
+  changeFolder?: (changeId: string) => string
+  /** Sidebar change notifications; without it, `sidebar.updated` only sends its first item. */
+  sidebarUpdates?: SidebarUpdates
   /** Terminals; without it, terminal commands fail (some tests). */
   terminals?: TerminalService
   /** What to type in a terminal to sign in to Claude Code. */
@@ -209,42 +219,28 @@ function requireSessions(sessions: SessionService | undefined): SessionService {
   return sessions
 }
 
-const repoMapper = (db: Database) => (row: Parameters<typeof toRepo>[0]) =>
-  toRepo(
-    row,
-    row.kind === 'project' ? db.reads.listProjectRepos(row.id).map((member) => member.id) : [],
-  )
-
-function toRepo(
-  {
-    id,
-    kind,
-    name,
-    rootPath,
-    remoteUrl,
-    defaultBranch,
-    setupScript,
-    archiveScript,
-    runScript,
-    runMode,
-    actions,
-    deleteBranchOnArchive,
-    archiveOnMerge,
-    prompts,
-    previewUrls,
-    spotlightTesting,
-    excludedMcpServers,
-    excludedExtensions,
-    groupId,
-    groupSortOrder,
-    createdAt,
-  }: Omit<Repo, 'memberRepoIds'>,
-  memberRepoIds: string[],
-): Repo {
+function toRepo({
+  id,
+  name,
+  rootPath,
+  remoteUrl,
+  defaultBranch,
+  setupScript,
+  archiveScript,
+  runScript,
+  runMode,
+  actions,
+  deleteBranchOnArchive,
+  archiveOnMerge,
+  prompts,
+  previewUrls,
+  spotlightTesting,
+  excludedMcpServers,
+  excludedExtensions,
+  createdAt,
+}: Repo): Repo {
   return {
     id,
-    kind,
-    memberRepoIds,
     name,
     rootPath,
     remoteUrl,
@@ -261,8 +257,6 @@ function toRepo(
     spotlightTesting,
     excludedMcpServers,
     excludedExtensions,
-    groupId,
-    groupSortOrder,
     createdAt,
   }
 }
@@ -296,10 +290,28 @@ const statusOf = (row: WorkspaceRow, links: readonly { state: string | null }[])
     active: row.lastActivityAt !== null,
   })
 
+/**
+ * The workspace a chat is in, for what needs one (attached files go in its `.context`). A chat
+ * about a whole change has none: `what` is refused for it.
+ */
+function inWorkspace(session: { workspaceId: string | null }, what: string): string {
+  if (session.workspaceId) return session.workspaceId
+  throw new ProtocolError('invalid_input', `${what} works only in a workspace’s chat.`)
+}
+
+/** Changes as the window sees them, with their workspaces' statuses. */
+function changeViews(db: Database) {
+  const toWorkspace = workspaceMapper(db)
+  const rows = [...db.reads.listWorkspaces(), ...db.reads.listArchivedWorkspaces()]
+  const statuses = new Map(rows.map((row) => [row.id, toWorkspace(row).status]))
+  return changeMapper(db, (id) => statuses.get(id))
+}
+
 /** Workspaces as the window sees them, with their chats' status. */
 function workspaceMapper(db: Database) {
   const byWorkspace = new Map<string, { ids: string[]; statuses: SessionStatus[] }>()
   for (const { id, workspaceId, status, closedAt } of db.reads.sessionStatuses()) {
+    if (!workspaceId) continue
     const entry = byWorkspace.get(workspaceId) ?? { ids: [], statuses: [] }
     if (closedAt === null) entry.ids.push(id)
     entry.statuses.push(status)
@@ -309,33 +321,27 @@ function workspaceMapper(db: Database) {
   for (const link of db.reads.linkedPullRequests()) {
     linked.set(link.workspaceId, [...(linked.get(link.workspaceId) ?? []), link])
   }
-  const checkoutsFor = checkoutsOfAll(db)
   return (row: WorkspaceRow): Workspace => {
     const sessions = byWorkspace.get(row.id)
     const activity = activityOf(sessions?.statuses ?? [])
     return {
       id: row.id,
       repoId: row.repoId,
+      changeId: row.changeId,
+      changePosition: row.changePosition,
+      dependsOn: row.dependsOn,
       name: shownName(row),
       renamed: row.title !== null,
       branch: row.branch,
       targetBranch: row.targetBranch,
       directoryPath: row.directoryPath,
-      checkouts: checkoutsFor(row).map(({ repo, folder, branch, targetBranch }) => ({
-        repoId: repo.id,
-        folder,
-        branch,
-        targetBranch,
-      })),
       state: row.state,
+      setupWaiting: isSetupWaiting(row.id),
       port: row.port,
       error: row.error,
       warnings: row.warnings,
       createdAt: row.createdAt,
       archivedAt: row.archivedAt,
-      pinned: row.pinnedAt !== null,
-      sectionId: row.sectionId,
-      sortOrder: row.sortOrder,
       lastActivityAt: row.lastActivityAt,
       activity,
       unread: isUnread(row, activity),
@@ -346,22 +352,13 @@ function workspaceMapper(db: Database) {
   }
 }
 
-function toSection(row: ReturnType<Database['reads']['listSections']>[number]): SidebarSection {
-  const { id, name, icon, sortOrder, collapsed } = row
-  return { id, name, icon, sortOrder, collapsed }
-}
-
-function toGroup(row: ReturnType<Database['reads']['listGroups']>[number]): SidebarGroup {
-  const { id, name, icon, sortOrder, collapsed } = row
-  return { id, name, icon, sortOrder, collapsed }
-}
-
 export function createCommandHandlers({
   db,
   secrets,
   paths,
   sessions,
-  changes,
+  sidebarUpdates,
+  changeFolder,
   terminals,
   signInCommand,
   spotlight,
@@ -385,81 +382,63 @@ export function createCommandHandlers({
   const diffs = createDiffService(db)
   const reviews = createReviewService(db)
   const attachments = createAttachmentService(db, paths?.draftsDir)
-  const remover = createRepoRemover({ db, archiver, spotlight, artifacts })
+  const remover = createRepoRemover({
+    db,
+    archiver,
+    spotlight,
+    artifacts,
+    changeLost: (changeId, repoName) => {
+      const coordinator = db.reads.getChange(changeId)?.coordinatorSessionId
+      if (!coordinator || !sessions) return
+      void sessions
+        .send(coordinator, {
+          ...sessions.openingChoice(coordinator),
+          message: `${repoName} was removed from Batonstand with its repository, so its workspace is gone from this change. The others carry on.`,
+          mode: 'queue',
+        })
+        .catch(() => {})
+    },
+  })
   /** A text setting, unless it's unset or blank. */
   const textSetting = (key: SettingKeyOf<string>) => db.reads.getSetting(key).trim() || undefined
-  /** The checkouts of a workspace that has files to work with. */
-  const requireCheckouts = (workspaceId: string) => {
-    const workspace = db.reads.getWorkspace(workspaceId)
-    const checkouts = workspace ? checkoutsOf(db, workspace) : []
-    const first = checkouts[0]
-    if (!workspace || !first) {
-      throw new ProtocolError('not_found', 'That workspace no longer exists.')
-    }
-    return { workspace, checkouts, first }
-  }
-  const checkoutNamed = (workspaceId: string, folder: string | undefined) => {
-    const found = requireCheckouts(workspaceId)
-    if (folder === undefined) return { ...found, checkout: found.first }
-    const checkout = found.checkouts.find((c) => c.folder === folder)
-    if (!checkout) throw new ProtocolError('not_found', `The workspace has no ${folder} folder.`)
-    return { ...found, checkout }
-  }
-  /** The checkout of a pull request's repository, going by its remote. */
-  const checkoutOfPull = async (workspaceId: string, name: string) => {
-    const { checkouts, first } = requireCheckouts(workspaceId)
-    if (checkouts.length === 1) return first
-    for (const checkout of checkouts) {
-      const remote = await findRemote(checkout.repo.rootPath)
-      if (githubRepo(remote?.url)?.toLowerCase() === name.toLowerCase()) return checkout
-    }
-    throw new ProtocolError('invalid_input', `None of the workspace’s repositories is ${name}.`)
-  }
   /** The message a git header button sends the workspace's agent. */
+  /** What a pull request says about its change, when the change has several workspaces. */
+  const changeNoteFor = (workspace: { id: string; changeId: string; dependsOn: string | null }) => {
+    const change = db.reads.getChange(workspace.changeId)
+    if (!change) return undefined
+    const live = db.reads.listChangeWorkspaces(change.id).filter((w) => w.archivedAt === null)
+    if (live.length < 2) return undefined
+    const repoName = (w: { repoId: string }) =>
+      db.reads.getRepo(w.repoId)?.name ?? 'another repository'
+    const view = changeViews(db)(change)
+    const after = live.find((w) => w.id === workspace.dependsOn)
+    return changePullRequestNote({
+      title: view.title,
+      goal: change.goal,
+      refs: db.reads.listChangeRefs().filter((r) => r.changeId === change.id),
+      others: live.filter((w) => w.id !== workspace.id).map(repoName),
+      releaseAfter: after ? repoName(after) : null,
+      breaking: change.breaking.find((b) => b.workspaceId === workspace.id) ?? null,
+    })
+  }
   const actionMessage = async (
     workspaceId: string,
     action: AgentAction,
-    options: Pick<ActionContext, 'draft' | 'title' | 'body' | 'folder'> = {},
+    options: Pick<ActionContext, 'draft' | 'title' | 'body'> = {},
   ) => {
-    const { workspace, checkouts } = requireCheckouts(workspaceId)
+    const { workspace, checkout } = requireCheckout(db, workspaceId)
     const aboutPull =
       action === 'fixChecks' || action === 'addressReview' || action === 'resolveConflicts'
-    const open = aboutPull
-      ? db.reads.listPullRequests(workspaceId).find((pr) => pr.state === 'open')
-      : undefined
-    // What's about one pull request is about its repository's checkout.
-    let { checkout } = checkoutNamed(workspaceId, options.folder)
-    if (aboutPull && options.folder === undefined && open) {
-      checkout = await checkoutOfPull(workspaceId, open.githubRepo).catch(() => checkout)
-    }
-    const many = checkouts.length > 1
-    const workspaceRepo = db.reads.getRepo(workspace.repoId)
     const remote = await findRemote(checkout.repo.rootPath)
     const context: ActionContext = {
       branch: checkout.branch,
       targetBranch: checkout.targetBranch,
       remote: remote?.remote,
       ...options,
-      ...(many && { folder: checkout.folder }),
     }
-    // Asked about the whole of a project's workspace.
-    if (many && options.folder === undefined && !aboutPull) {
-      context.folder = undefined
-      context.checkouts = await Promise.all(
-        checkouts.map(async ({ folder, targetBranch, repo }) => ({
-          folder,
-          targetBranch,
-          remote: (await findRemote(repo.rootPath))?.remote,
-        })),
-      )
-    }
+    if (action === 'createPullRequest') context.change = changeNoteFor(workspace)
     if (aboutPull) {
-      const github = githubRepo(remote?.url)?.toLowerCase()
-      const mine = many
-        ? db.reads
-            .listPullRequests(workspaceId)
-            .find((pr) => pr.state === 'open' && pr.githubRepo.toLowerCase() === github)
-        : open
+      const mine = db.reads.listPullRequests(workspaceId).find((pr) => pr.state === 'open')
       if (mine) context.pullRequest = { number: mine.number, githubRepo: mine.githubRepo }
       if (action === 'fixChecks' && mine?.status && githubApi) {
         context.failedChecks = await collectFailedChecks(
@@ -472,9 +451,7 @@ export function createCommandHandlers({
         context.prefersRebase = await prefersRebase(checkout.path)
       }
     }
-    // The project's own instructions (a project's workspace) come before its repository's.
-    const own = (key: RepoPromptKey) =>
-      repoPrompt(workspaceRepo?.prompts, key) ?? repoPrompt(checkout.repo.prompts, key)
+    const own = (key: RepoPromptKey) => repoPrompt(checkout.repo.prompts, key)
     if (action === 'review') {
       context.preferences = own('review') ?? textSetting(REVIEW_PREFERENCES_SETTING)
     } else if (action !== 'commitAndPush' && action !== 'addressReview') {
@@ -554,6 +531,171 @@ export function createCommandHandlers({
     }
   }
 
+  /** A change as windows see it; throws when it's gone. */
+  const requireChange = (id: string) => {
+    const row = db.reads.getChange(id)
+    if (!row) throw new ProtocolError('not_found', 'That change no longer exists.')
+    return changeViews(db)(row)
+  }
+
+  /** Asks a workspace's agent to do what a git header button does. */
+  const runAgentAction = async ({
+    workspaceId,
+    action,
+    sessionId,
+    ...options
+  }: CommandInput<'workspaces.agentAction'>) => {
+    const service = requireSessions(sessions)
+    const message = await actionMessage(workspaceId, action, options)
+    // The chat on screen, or else the workspace's first open one.
+    const open = service.list(workspaceId).filter((chat) => chat.closedAt === null)
+    const session =
+      open.find((chat) => chat.id === sessionId) ?? open[0] ?? (await service.create(workspaceId))
+    const opening = service.openingChoice(session.id)
+    const review = action === 'review' ? textSetting(REVIEW_MODEL_SETTING) : undefined
+    await service.send(session.id, {
+      message,
+      mode: 'queue',
+      ...opening,
+      ...(review && { model: review }),
+    })
+    return { sessionId: session.id }
+  }
+
+  /** A short note to the change's coordinator, queued behind what it is doing. */
+  const tellCoordinator = (changeId: string, message: string) => {
+    const coordinator = db.reads.getChange(changeId)?.coordinatorSessionId
+    if (!coordinator || !sessions) return
+    void sessions
+      .send(coordinator, { ...sessions.openingChoice(coordinator), message, mode: 'queue' })
+      .catch(() => {})
+  }
+
+  /** Says so to the change's coordinator, if it has one, when a workspace couldn't be set up. */
+  const tellCoordinatorOfFailure = async (workspace: {
+    changeId: string
+    repoId: string
+    error: string | null
+  }) => {
+    const coordinator = db.reads.getChange(workspace.changeId)?.coordinatorSessionId
+    if (!coordinator || !sessions) return
+    const repo = db.reads.getRepo(workspace.repoId)?.name ?? 'A workspace'
+    await sessions
+      .send(coordinator, {
+        ...sessions.openingChoice(coordinator),
+        message: `${repo}'s workspace couldn’t be set up: ${workspace.error ?? 'its setup script failed'}. Don’t wait on it; the user has been told.`,
+        mode: 'queue',
+      })
+      .catch(() => {})
+  }
+
+  /** Makes a workspace, in a change of its own or joining `changeId`, with its first chat. */
+  const newWorkspace = async (
+    { initialMessage, from, agent, ...input }: CommandInput<'workspaces.create'>,
+    /** The first message's files go to other workspaces too: they're dropped after. */
+    { keepFiles = false }: { keepFiles?: boolean } = {},
+  ) => {
+    if (!paths) throw new ProtocolError('internal', 'No workspaces folder is configured.')
+    remover.requireStaying(input.repoId)
+    // A new workspace is about to be used: bring Copilot's models up to date if they're old.
+    sessions?.warmCopilotModels()
+    const service = initialMessage ? requireSessions(sessions) : undefined
+    const { files: filePaths = [], ...message } = initialMessage ?? { message: '' }
+    // Checked before anything is created.
+    const files = filePaths.length > 0 ? await attachments.find(null, filePaths) : []
+    // Created from something: where it starts, and what comes with it.
+    let started: Started | undefined
+    if (from?.kind === 'branch') {
+      const repo = db.reads.getRepo(input.repoId)
+      const remote = repo && (await findRemote(repo.rootPath))
+      started = remote
+        ? fromBranch(remote.remote, from.branch)
+        : { start: { branch: from.branch, reuse: true } }
+    } else if (from) {
+      const { repo, remote, github, api } = await onGitHub(input.repoId)
+      started =
+        from.kind === 'pullRequest'
+          ? await fromPullRequest(api, github, remote, from.number)
+          : await fromIssue(
+              api,
+              github,
+              from.number,
+              await validBranchPrefix(repo.rootPath, db.reads.getSetting(BRANCH_PREFIX_SETTING)),
+            )
+    }
+    if (started?.issueFile) {
+      const { name, content } = started.issueFile
+      files.push(
+        await attachments.add({
+          workspaceId: null,
+          name,
+          data: Buffer.from(content).toString('base64'),
+        }),
+      )
+    }
+    const { workspace, initialized } = await createWorkspace(
+      db,
+      paths,
+      {
+        ...input,
+        ...(started?.targetBranch && { targetBranch: started.targetBranch }),
+        ...(started && { start: started.start }),
+      },
+      {
+        shellEnv,
+        ...(files.length > 0 && {
+          prepare: (made) => attachments.deliver(files, made.directoryPath, { keep: keepFiles }),
+        }),
+      },
+    )
+    // The first message waits in a new chat until setup has finished.
+    let sessionId: string | undefined
+    if (service && initialMessage) {
+      sessionId = (await service.create(workspace.id, { agent })).id
+      await service.queue(sessionId, {
+        ...message,
+        ...(files.length > 0 && { attachments: files }),
+      })
+    }
+    void initialized.then(async (done) => {
+      console.log(`[workspaces] ${done.name} (${done.id}) is ${done.state}`)
+      if (done.state === 'failed') {
+        await tellCoordinatorOfFailure(done)
+        return
+      }
+      // Bound to the pull request it was made from.
+      if (started?.pullRequestUrl && pullRequests) {
+        await pullRequests
+          .link(done.id, started.pullRequestUrl)
+          .catch((error) => console.error(`[workspaces] linking ${done.name}:`, error))
+      }
+      if (done.state === 'ready') await sendQueued(done.id)
+    })
+    // The others' agents now share a change: they get its tools when they next start a turn.
+    if (input.changeId && sessions) {
+      const ids = db.reads
+        .listChangeWorkspaces(input.changeId)
+        .flatMap((member) => sessions.list(member.id).map((chat) => chat.id))
+      sessions.refreshRunners(ids)
+    }
+    return { workspace: workspaceMapper(db)(workspace), sessionId, initialized }
+  }
+
+  const changeCommands = createChangeCommands({
+    db,
+    archiver: () => requireArchiver(archiver),
+    terminals: () => requireTerminals(terminals),
+    sessions: () => requireSessions(sessions),
+    changeFolder,
+    attachments,
+    newWorkspace,
+    runAgentAction,
+    sendQueued,
+    requireChange,
+    changeViews: () => changeViews(db),
+    workspaceMapper: () => workspaceMapper(db),
+  })
+
   return {
     ping: ({ message }) => ({ message, receivedAt: Date.now() }),
     'settings.get': ({ key }) => {
@@ -569,7 +711,7 @@ export function createCommandHandlers({
       }
       const result = await db.write('setSetting', { key, value })
       // Takes effect on a turn already running.
-      if (key === KEEP_AWAKE_SETTING) changes?.notify()
+      if (key === KEEP_AWAKE_SETTING) sidebarUpdates?.notify()
       // Runners pick up the new permission mode before their next turn.
       if (key === CLAUDE_TOOL_APPROVALS_SETTING) sessions?.refreshRunners()
       // Not waited for: one that's slow to stop doesn't hold up the switch.
@@ -646,8 +788,7 @@ export function createCommandHandlers({
     }),
     'repos.health': async ({ id }) => {
       const repo = db.reads.getRepo(id)
-      if (!repo || repo.kind === 'project')
-        throw new ProtocolError('not_found', 'No such repository.')
+      if (!repo) throw new ProtocolError('not_found', 'No such repository.')
       return repoHealth(repo.rootPath, repo.setupScript)
     },
     'claude.defaultModel': async () => ({ model: (await sessions?.defaultModel()) ?? null }),
@@ -712,7 +853,7 @@ export function createCommandHandlers({
         throw new ProtocolError('invalid_input', `${row.githubRepo} doesn’t allow auto-merge.`)
       }
       // Merge exactly what the workspace has, and only if GitHub has the same.
-      const checkout = await checkoutOfPull(row.workspaceId, row.githubRepo)
+      const { checkout } = requireCheckout(db, row.workspaceId)
       const sha = await localHead(checkout.path)
       let githubHead = status.headSha
       if (sha !== githubHead) {
@@ -768,75 +909,43 @@ export function createCommandHandlers({
       await service.refresh(row.workspaceId)
       return {}
     },
-    'git.branchStatus': async ({ workspaceId, folder }) => {
-      const { workspace, checkout } = checkoutNamed(workspaceId, folder)
+    'git.branchStatus': async ({ workspaceId }) => {
+      const { workspace, checkout } = requireCheckout(db, workspaceId)
       if (workspace.state === 'archived' || !existsSync(checkout.path)) {
         throw new ProtocolError('invalid_input', 'The workspace has no files.')
       }
       return branchStatus(checkout.path, checkout.targetBranch)
     },
-    'git.pullLatest': async ({ workspaceId, folder }) => {
-      const { workspace, checkout } = checkoutNamed(workspaceId, folder)
+    'git.pullLatest': async ({ workspaceId }) => {
+      const { workspace, checkout } = requireCheckout(db, workspaceId)
       if (workspace.state === 'archived' || !existsSync(checkout.path)) {
         throw new ProtocolError('invalid_input', 'The workspace has no files.')
       }
       return pullLatest(checkout.path, checkout.targetBranch)
     },
-    'git.branches': async ({ workspaceId, folder }) => {
-      const { checkout } = checkoutNamed(workspaceId, folder)
+    'git.branches': async ({ workspaceId }) => {
+      const { checkout } = requireCheckout(db, workspaceId)
       return { branches: await listBranches(checkout.repo.rootPath) }
     },
-    'git.setTargetBranch': async ({ workspaceId, folder, targetBranch }) => {
-      const { workspace, checkouts, checkout } = checkoutNamed(workspaceId, folder)
+    'git.setTargetBranch': async ({ workspaceId, targetBranch }) => {
+      const { workspace, checkout } = requireCheckout(db, workspaceId)
       const branch = targetBranch.replace(/^refs\/heads\//, '')
       if (!(await listBranches(checkout.repo.rootPath)).includes(branch)) {
         throw new ProtocolError('invalid_input', `There’s no branch ${branch} in this repository.`)
       }
-      if (checkout.folder) {
-        await db.write('updateCheckout', {
-          workspaceId,
-          folder: checkout.folder,
-          targetBranch: branch,
-        })
-      }
-      // The workspace itself says the first one's.
-      if (checkout.folder === checkouts[0]?.folder) {
-        await db.write('updateWorkspace', { id: workspace.id, targetBranch: branch })
-      }
-      changes?.notify()
+      await db.write('updateWorkspace', { id: workspace.id, targetBranch: branch })
+      sidebarUpdates?.notify()
       return {}
     },
     'pullRequests.refresh': async ({ workspaceId }) => {
       await requirePullRequests(pullRequests).refresh(workspaceId)
       return {}
     },
-    'workspaces.agentAction': async ({ workspaceId, action, sessionId, ...options }) => {
-      const service = requireSessions(sessions)
-      const message = await actionMessage(workspaceId, action, options)
-      // The chat on screen, or else the workspace's first open one.
-      const open = service.list(workspaceId).filter((chat) => chat.closedAt === null)
-      const session =
-        open.find((chat) => chat.id === sessionId) ?? open[0] ?? (await service.create(workspaceId))
-      const opening = service.openingChoice(session.id)
-      const review = action === 'review' ? textSetting(REVIEW_MODEL_SETTING) : undefined
-      await service.send(session.id, {
-        message,
-        mode: 'queue',
-        ...opening,
-        ...(review && { model: review }),
-      })
-      return { sessionId: session.id }
-    },
+    'workspaces.agentAction': (input) => runAgentAction(input),
     'reviews.prompt': async ({ workspaceId }) => ({
       message: await actionMessage(workspaceId, 'review'),
     }),
-    'repos.list': () => ({ repos: db.reads.listRepos().map(repoMapper(db)) }),
-    'projects.create': async ({ name, repoIds }) => ({
-      repo: repoMapper(db)(await createProject(db, name, repoIds)),
-    }),
-    'projects.update': async ({ id, name, repoIds }) => ({
-      repo: repoMapper(db)(await updateProject(db, id, { name, repoIds })),
-    }),
+    'repos.list': () => ({ repos: db.reads.listRepos().map(toRepo) }),
     'repos.add': async ({ path, init }) => {
       if (init) await initRepository(path)
       const info = await inspectRepository(path)
@@ -844,7 +953,12 @@ export function createCommandHandlers({
       if (existing) {
         throw new ProtocolError('already_exists', `“${repo.name}” is already added.`)
       }
-      return { repo: repoMapper(db)(repo) }
+      return { repo: toRepo(repo) }
+    },
+    'repos.description': async ({ id }) => {
+      const repo = db.reads.getRepo(id)
+      if (!repo) throw new ProtocolError('not_found', 'That repository no longer exists.')
+      return await describeRepository(repo, githubApi)
     },
     'repos.remove': async ({ id }) => {
       await remover.remove(id)
@@ -853,15 +967,9 @@ export function createCommandHandlers({
     'repos.promptPreview': async ({ id, key, text }) => {
       const repo = db.reads.getRepo(id)
       if (!repo) throw new ProtocolError('not_found', 'That repository no longer exists.')
-      return { text: promptPreview(key, repo.kind === 'project', text) }
+      return { text: promptPreview(key, text) }
     },
     'repos.update': async ({ id, setupScript, archiveScript, runScript, prompts, ...settings }) => {
-      if (settings.spotlightTesting && db.reads.getRepo(id)?.kind === 'project') {
-        throw new ProtocolError(
-          'invalid_input',
-          'Spotlight testing works in a repository’s folder, which a project doesn’t have.',
-        )
-      }
       // First, so the setting isn't off while the repository's folder is still Spotlight's.
       if (settings.spotlightTesting === false) await spotlight?.stop(id)
       /** A blank script is no script. */
@@ -882,8 +990,9 @@ export function createCommandHandlers({
       if (settings.excludedExtensions) sessions?.refreshRunners()
       // Terminals of actions that are gone go with them.
       await terminals?.prune(repo.id)
-      return { repo: repoMapper(db)(repo) }
+      return { repo: toRepo(repo) }
     },
+    ...changeCommands,
     'workspaces.list': ({ archived }) => ({
       workspaces: (archived ? db.reads.listArchivedWorkspaces() : db.reads.listWorkspaces()).map(
         workspaceMapper(db),
@@ -892,6 +1001,15 @@ export function createCommandHandlers({
     'workspaces.archiveCheck': ({ id }) => requireArchiver(archiver).check(id),
     'workspaces.archive': async ({ id, ...discard }) => {
       const { workspace } = await requireArchiver(archiver).archive(id, discard)
+      // The rest of its change carries on; the coordinator is told.
+      const others = db.reads
+        .listChangeWorkspaces(workspace.changeId)
+        .filter((w) => w.id !== workspace.id && w.state !== 'archived')
+      if (others.length > 0)
+        tellCoordinator(
+          workspace.changeId,
+          `${db.reads.getRepo(workspace.repoId)?.name ?? 'A workspace'}’s workspace was archived by the user. The other workspaces carry on.`,
+        )
       return { workspace: workspaceMapper(db)(workspace) }
     },
     'workspaces.restore': async ({ id, newBranch }) => {
@@ -924,148 +1042,9 @@ export function createCommandHandlers({
       await db.write('updateWorkspace', { id, lastViewedAt: Date.now() })
       return {}
     },
-    'workspaces.place': async ({ id, pinned, sectionId, sortOrder }) => {
-      const workspace = db.reads.getWorkspace(id)
-      if (!workspace) throw new ProtocolError('not_found', 'That workspace no longer exists.')
-      if (sectionId && !db.reads.listSections().some((section) => section.id === sectionId)) {
-        throw new ProtocolError('not_found', 'That section no longer exists.')
-      }
-      await db.write('updateWorkspace', {
-        id,
-        ...(pinned !== undefined && {
-          pinnedAt: pinned ? (workspace.pinnedAt ?? Date.now()) : null,
-        }),
-        ...(sectionId !== undefined && { sectionId }),
-        ...(sortOrder !== undefined && { sortOrder }),
-      })
-      return {}
-    },
-    'sections.list': () => ({ sections: db.reads.listSections().map(toSection) }),
-    'sections.create': async ({ name, icon }) => {
-      const last = db.reads.listSections().at(-1)
-      const section = await db.write('createSection', {
-        name,
-        icon: icon ?? null,
-        sortOrder: (last?.sortOrder ?? 0) + 1,
-      })
-      return { section: toSection(section) }
-    },
-    'sections.update': async ({ id, ...values }) => {
-      const section = await db.write('updateSection', { id, ...values })
-      if (!section) throw new ProtocolError('not_found', 'That section no longer exists.')
-      return { section: toSection(section) }
-    },
-    'sections.delete': async ({ id }) => {
-      await db.write('deleteSection', { id })
-      return {}
-    },
-    'repos.place': async ({ id, groupId, sortOrder }) => {
-      if (!db.reads.getRepo(id))
-        throw new ProtocolError('not_found', 'That repository no longer exists.')
-      if (groupId && !db.reads.listGroups().some((group) => group.id === groupId)) {
-        throw new ProtocolError('not_found', 'That group no longer exists.')
-      }
-      await db.write('placeRepo', {
-        id,
-        ...(groupId !== undefined && { groupId }),
-        ...(sortOrder !== undefined && { groupSortOrder: sortOrder }),
-      })
-      return {}
-    },
-    'groups.list': () => ({ groups: db.reads.listGroups().map(toGroup) }),
-    'groups.create': async ({ name, icon }) => {
-      const last = db.reads.listGroups().at(-1)
-      const group = await db.write('createGroup', {
-        name,
-        icon: icon ?? null,
-        sortOrder: (last?.sortOrder ?? 0) + 1,
-      })
-      return { group: toGroup(group) }
-    },
-    'groups.update': async ({ id, ...values }) => {
-      const group = await db.write('updateGroup', { id, ...values })
-      if (!group) throw new ProtocolError('not_found', 'That group no longer exists.')
-      return { group: toGroup(group) }
-    },
-    'groups.delete': async ({ id }) => {
-      await db.write('deleteGroup', { id })
-      return {}
-    },
-    'workspaces.create': async ({ initialMessage, from, agent, ...input }) => {
-      if (!paths) throw new ProtocolError('internal', 'No workspaces folder is configured.')
-      remover.requireStaying(input.repoId)
-      // A new workspace is about to be used: bring Copilot's models up to date if they're old.
-      sessions?.warmCopilotModels()
-      const service = initialMessage ? requireSessions(sessions) : undefined
-      const { files: filePaths = [], ...message } = initialMessage ?? { message: '' }
-      // Checked before anything is created.
-      const files = filePaths.length > 0 ? await attachments.find(null, filePaths) : []
-      // Created from something: where it starts, and what comes with it.
-      let started: Started | undefined
-      if (from?.kind === 'branch') {
-        const repo = db.reads.getRepo(input.repoId)
-        const remote = repo && (await findRemote(repo.rootPath))
-        started = remote
-          ? fromBranch(remote.remote, from.branch)
-          : { start: { branch: from.branch, reuse: true } }
-      } else if (from) {
-        const { repo, remote, github, api } = await onGitHub(input.repoId)
-        started =
-          from.kind === 'pullRequest'
-            ? await fromPullRequest(api, github, remote, from.number)
-            : await fromIssue(
-                api,
-                github,
-                from.number,
-                await validBranchPrefix(repo.rootPath, db.reads.getSetting(BRANCH_PREFIX_SETTING)),
-              )
-      }
-      if (started?.issueFile) {
-        const { name, content } = started.issueFile
-        files.push(
-          await attachments.add({
-            workspaceId: null,
-            name,
-            data: Buffer.from(content).toString('base64'),
-          }),
-        )
-      }
-      const { workspace, initialized } = await createWorkspace(
-        db,
-        paths,
-        {
-          ...input,
-          ...(started?.targetBranch && { targetBranch: started.targetBranch }),
-          ...(started && { start: started.start }),
-        },
-        {
-          shellEnv,
-          ...(files.length > 0 && {
-            prepare: (made) => attachments.deliver(files, made.directoryPath),
-          }),
-        },
-      )
-      // The first message waits in a new chat until setup has finished.
-      let sessionId: string | undefined
-      if (service && initialMessage) {
-        sessionId = (await service.create(workspace.id, { agent })).id
-        await service.queue(sessionId, {
-          ...message,
-          ...(files.length > 0 && { attachments: files }),
-        })
-      }
-      void initialized.then(async (done) => {
-        console.log(`[workspaces] ${done.name} (${done.id}) is ${done.state}`)
-        if (done.state === 'failed') return
-        // Bound to the pull request it was made from.
-        if (started?.pullRequestUrl && pullRequests) {
-          await pullRequests
-            .link(done.id, started.pullRequestUrl)
-            .catch((error) => console.error(`[workspaces] linking ${done.name}:`, error))
-        }
-        if (done.state === 'ready') await sendQueued(done.id)
-      })
-      return { workspace: workspaceMapper(db)(workspace), sessionId }
+    'workspaces.create': async (input) => {
+      const { workspace, sessionId } = await newWorkspace(input)
+      return { workspace, sessionId }
     },
     'repos.pullRequests': async ({ id }) => {
       const { github, api } = await onGitHub(id)
@@ -1078,8 +1057,6 @@ export function createCommandHandlers({
     'repos.branches': async ({ id }) => {
       const repo = db.reads.getRepo(id)
       if (!repo) throw new ProtocolError('not_found', 'That repository no longer exists.')
-      // A project's workspaces start from each repository's default branch.
-      if (repo.kind === 'project') return { branches: [], defaultBranch: repo.defaultBranch }
       return { branches: await listBranches(repo.rootPath), defaultBranch: repo.defaultBranch }
     },
     'workspaces.runSetup': async ({ id }) => {
@@ -1131,9 +1108,10 @@ export function createCommandHandlers({
       if (!files?.length && !reviewThreadIds?.length) return service.send(sessionId, message)
       const session = db.reads.getSession(sessionId)
       if (!session) throw new ProtocolError('not_found', 'That session no longer exists.')
-      const attached = await attachments.find(session.workspaceId, files ?? [])
+      const workspaceId = inWorkspace(session, 'Files and review comments')
+      const attached = await attachments.find(workspaceId, files ?? [])
       const review = reviewThreadIds?.length
-        ? await reviews.attach(session.workspaceId, reviewThreadIds)
+        ? await reviews.attach(workspaceId, reviewThreadIds)
         : undefined
       const result = await service.send(sessionId, {
         ...message,
@@ -1336,6 +1314,10 @@ export function createCommandHandlers({
       await requireExtensions(extensions).openBoardSettings(name, page)
       return {}
     },
+    'extensions.answerStart': ({ id, answer }) => {
+      requireExtensions(extensions).answerStart(id, answer)
+      return {}
+    },
     'extensions.answerDialog': ({ id, values }) => {
       requireExtensions(extensions).answerDialog(id, values)
       return {}
@@ -1483,12 +1465,13 @@ export function createCommandHandlers({
         document = document.subarray(document.length - MAX_ATTACHMENT_DATA_BYTES)
       }
       // Saved first: a chat that couldn't take its transcript isn't left behind.
+      const workspaceId = inWorkspace(source, 'Forking')
       const file = await attachments.add({
-        workspaceId: source.workspaceId,
+        workspaceId,
         name: `Transcript of ${title.slice(0, 80)}.md`,
         data: document.toString('base64'),
       })
-      const session = await service.create(source.workspaceId, {
+      const session = await service.create(workspaceId, {
         title: `Fork of ${title}`.slice(0, 200),
         model: source.model ?? undefined,
       })
@@ -1553,12 +1536,13 @@ export function createCommandHandlers({
         document = document.subarray(document.length - MAX_ATTACHMENT_DATA_BYTES)
       }
       // Saved first: a chat that couldn't take its document isn't left behind.
+      const workspaceId = inWorkspace(source, 'Handing off')
       const file = await attachments.add({
-        workspaceId: source.workspaceId,
+        workspaceId,
         name,
         data: document.toString('base64'),
       })
-      const session = await service.create(source.workspaceId, {
+      const session = await service.create(workspaceId, {
         title: `${kind === 'summary' ? 'Handoff' : 'Continuing'}: ${title}`.slice(0, 200),
         agent,
         ...(model && { model }),
@@ -1604,7 +1588,7 @@ function untilAborted(signal: AbortSignal, onStop: () => void): Promise<void> {
 export function createStreamHandlers({
   db,
   sessions,
-  changes,
+  sidebarUpdates,
   terminals,
   spotlight,
   mcp,
@@ -1618,7 +1602,7 @@ export function createStreamHandlers({
   HandlerContext,
   | 'db'
   | 'sessions'
-  | 'changes'
+  | 'sidebarUpdates'
   | 'terminals'
   | 'spotlight'
   | 'mcp'
@@ -1719,10 +1703,10 @@ export function createStreamHandlers({
         unfocus?.()
       })
     },
-    'workspaces.changes': async (_input, sink) => {
+    'sidebar.updated': async (_input, sink) => {
       // One straight away, so a window that (re)subscribes loads the current state.
       if (!sink.next({ at: Date.now() })) return
-      const stop = changes?.subscribe(() => {
+      const stop = sidebarUpdates?.subscribe(() => {
         sink.next({ at: Date.now() })
       })
       await untilAborted(sink.signal, () => stop?.())

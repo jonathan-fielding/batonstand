@@ -74,7 +74,7 @@ describe('adding a repository, end to end in the packaged app', () => {
 
   it('the sidebar button adds another, and both survive a restart', async () => {
     await app.setPickedFolder(gitRepo('service'))
-    await page.getByRole('button', { name: /Add repository/ }).click()
+    await app.clickMenuItem('add-repository')
     await expect.poll(repoNames).toEqual(['my-app', 'service'])
 
     await app.close()
@@ -88,7 +88,7 @@ describe('adding a repository, end to end in the packaged app', () => {
     mkdirSync(plain)
     writeFileSync(join(plain, 'todo.md'), '- write tests\n')
     await app.setPickedFolder(plain)
-    await page.getByRole('button', { name: /Add repository/ }).click()
+    await app.clickMenuItem('add-repository')
     const dialog = page.getByRole('dialog', { name: 'Not a git repository' })
     await expect.poll(() => dialog.textContent()).toContain('“notes” isn’t a git repository')
 
@@ -99,7 +99,7 @@ describe('adding a repository, end to end in the packaged app', () => {
     expect(await repoNames()).toEqual(['my-app', 'service'])
 
     // Asked again, Create repository makes it one, with its files committed, and adds it.
-    await page.getByRole('button', { name: /Add repository/ }).click()
+    await app.clickMenuItem('add-repository')
     await dialog.getByRole('button', { name: 'Create repository' }).click()
     await expect.poll(repoNames).toEqual(['my-app', 'service', 'notes'])
     expect(await dialog.count()).toBe(0)
@@ -109,9 +109,32 @@ describe('adding a repository, end to end in the packaged app', () => {
 
   it('adding the same repository twice says it is already added', async () => {
     await app.setPickedFolder(join(fixtures, 'my-app'))
-    await page.getByRole('button', { name: /Add repository/ }).click()
+    await app.clickMenuItem('add-repository')
     await expect
       .poll(() => page.getByRole('alert').textContent())
       .toContain('“my-app” is already added.')
+  })
+
+  it('says on its card what a repository is and where its website is, from its package.json when it isn’t on GitHub', async () => {
+    writeFileSync(
+      join(fixtures, 'service', 'package.json'),
+      JSON.stringify({
+        name: 'service',
+        description: 'The billing service.',
+        homepage: 'https://billing.example.com/',
+      }),
+    )
+    await page.getByRole('button', { name: 'Repositories', exact: true }).click()
+    const card = (name: string) => page.locator(`li[data-repo-row="${name}"]`)
+    await card('service').waitFor()
+    await expect
+      .poll(() => card('service').getByTestId('repo-description').textContent())
+      .toBe('The billing service.')
+    const link = card('service').getByTestId('repo-homepage')
+    expect(await link.getAttribute('href')).toBe('https://billing.example.com/')
+    expect(await link.textContent()).toBe('billing.example.com')
+    // One with nothing to say has no line for it.
+    expect(await card('my-app').getByTestId('repo-description').count()).toBe(0)
+    expect(await card('my-app').getByTestId('repo-homepage').count()).toBe(0)
   })
 })

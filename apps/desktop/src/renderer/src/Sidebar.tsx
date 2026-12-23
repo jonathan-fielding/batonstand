@@ -1,4 +1,4 @@
-import type { Repo, SidebarGroup, SidebarSection, Workspace } from '@batonstand/protocol'
+import type { Change, Repo, Workspace } from '@batonstand/protocol'
 import * as ContextMenu from '@radix-ui/react-context-menu'
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import {
@@ -6,12 +6,8 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  Ellipsis,
-  FolderPlus,
-  House,
-  Layers,
+  Folder,
   ListFilter,
-  Pin,
   Plus,
   Puzzle,
   Search,
@@ -21,39 +17,28 @@ import {
   TriangleAlert,
 } from 'lucide-react'
 import { type DragEvent, type KeyboardEvent, type ReactNode, useRef, useState } from 'react'
+import { useAddWorkspace } from './AddWorkspaceDialog.tsx'
+import { useArchiveChange } from './ArchiveChangeDialog.tsx'
 import { useArchiveRequests } from './archive-requests.ts'
 import { useArtifactsEnabled } from './artifacts.ts'
+import { CHANGE_DEFINITION, GroupSuggestion } from './ChangeIntro.tsx'
+import { ChangeMenu } from './ChangeMenu.tsx'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
+import { readyCount } from './change-state.ts'
+import { useChanges } from './changes.ts'
 import { dispatchCommand } from './commands.ts'
 import { useComposerState } from './composer-state.ts'
 import { extensionPageId, showExtensionPage, useExtensions } from './extensions.ts'
 import { gitHubName } from './GitActions.tsx'
+import { NewButton, NewMenu } from './NewButton.tsx'
 import { useInstalledPlugins } from './plugins.ts'
-import { projectMembers, useNewProject } from './projects.ts'
 import { removeLabel, useRemoveRequest } from './RemoveRepository.tsx'
 import type { useAddRepository } from './repositories.ts'
 import { useSelection } from './selection.ts'
+import { setupLabel } from './setup-label.ts'
 import { useShortcuts } from './shortcuts.ts'
-import {
-  type GroupBy,
-  type ShowWorkspaces,
-  sortOrderFor,
-  useGroups,
-  useSections,
-  useSidebarActions,
-  useSidebarLayout,
-  useSidebarUi,
-  useSidebarView,
-} from './sidebar-data.ts'
-import {
-  groupRepos,
-  moveNav,
-  orderNav,
-  type RowStatus,
-  rowStatus,
-  splitIcon,
-  timeAgo,
-} from './sidebar-model.ts'
+import { type GroupBy, type ShowWorkspaces, useSidebarView } from './sidebar-data.ts'
+import { moveNav, orderNav, type RowStatus, rowStatus, timeAgo } from './sidebar-model.ts'
 import { CONTEXT_ITEM, CONTEXT_MENU, WorkspaceStatusMenu } from './WorkspaceStatusMenu.tsx'
 import { RepoIcon, StatusIcon, useNow } from './workspace-bits.tsx'
 import { type useCreateWorkspace, useRenameWorkspace } from './workspaces.ts'
@@ -73,15 +58,9 @@ const EXTENSION_ICONS: Record<string, typeof Puzzle> = {
   shapes: Shapes,
 }
 
-/** The workspace id being dragged travels under this type. */
-const DRAG_TYPE = 'application/x-batonstand-workspace'
-/** And a repository's or project's id (Groups layout) under this one. */
-const REPO_DRAG_TYPE = 'application/x-batonstand-repo'
-/** And an item under Home, by its id. */
+/** And an item under Search, by its id. */
 const NAV_DRAG_TYPE = 'application/x-batonstand-nav'
 
-const bySortOrder = (a: Workspace, b: Workspace) =>
-  a.sortOrder - b.sortOrder || a.createdAt - b.createdAt
 const activityTime = (w: Workspace) => w.lastActivityAt ?? w.createdAt
 
 /**
@@ -102,7 +81,7 @@ function NavLabel({ shortcut, children }: { shortcut: string; children: ReactNod
   )
 }
 
-/** An item under Home that the user can put in order. */
+/** A nav item the user can put in order. */
 interface NavEntry {
   id: string
   title: string
@@ -112,7 +91,7 @@ interface NavEntry {
   open: () => void
 }
 
-/** The items under Home. They drag into order, or move with their context menu. */
+/** The nav items. They drag into order, or move with their context menu. */
 function NavEntries({ entries }: { entries: NavEntry[] }) {
   const view = useSidebarView()
   /** Where a dragged item would land: before or after this one. */
@@ -202,20 +181,15 @@ function openMenuByKey(event: KeyboardEvent<HTMLElement>) {
 function WorkspaceRow({
   workspace,
   repo,
-  sections,
+  partOf,
   now,
-  onDropBefore,
-  placeable = true,
 }: {
   workspace: Workspace
   /** Shown when the grouping doesn't already name the repository. */
   repo?: Repo
-  sections: SidebarSection[]
+  /** The change it shares with other workspaces, where the grouping doesn't name it. */
+  partOf?: string
   now: number
-  /** Dropping another workspace on this row puts it before this one. */
-  onDropBefore?: (id: string) => void
-  /** Can be pinned and moved into sections; not in the Groups layout, which shows neither. */
-  placeable?: boolean
 }) {
   const shortcut = useShortcuts()
   const status = rowStatus(workspace)
@@ -224,8 +198,6 @@ function WorkspaceRow({
   const hasDraft = useComposerState((state) =>
     [`workspace:${workspace.id}`, ...workspace.sessionIds].some((key) => state.drafts[key]),
   )
-  const { place } = useSidebarActions()
-  const [dropTarget, setDropTarget] = useState(false)
   const details = [workspace.branch, workspace.error, ...workspace.warnings].filter(Boolean)
   const busy = workspace.state === 'initializing' || workspace.state === 'setting_up'
   const archived = workspace.state === 'archived'
@@ -264,28 +236,7 @@ function WorkspaceRow({
       data-state={workspace.state}
       data-workspace={workspace.name}
       data-status={status}
-      draggable={placeable}
-      onDragStart={(event) => {
-        if (!placeable) return
-        event.dataTransfer.setData(DRAG_TYPE, workspace.id)
-        event.dataTransfer.effectAllowed = 'move'
-      }}
-      onDragOver={(event) => {
-        if (!onDropBefore || !event.dataTransfer.types.includes(DRAG_TYPE)) return
-        event.preventDefault()
-        event.stopPropagation()
-        setDropTarget(true)
-      }}
-      onDragLeave={() => setDropTarget(false)}
-      onDrop={(event) => {
-        setDropTarget(false)
-        const id = event.dataTransfer.getData(DRAG_TYPE)
-        if (!onDropBefore || !id) return
-        event.preventDefault()
-        event.stopPropagation()
-        if (id !== workspace.id) onDropBefore(id)
-      }}
-      className={`group/row relative border-t-2 ${dropTarget ? 'border-accent' : 'border-transparent'}`}
+      className="group/row relative"
     >
       <ContextMenu.Root modal={false}>
         <ContextMenu.Trigger asChild>
@@ -310,6 +261,16 @@ function WorkspaceRow({
             >
               {workspace.name}
             </span>
+            {partOf && (
+              <span
+                role="img"
+                aria-label={`Part of the change ${partOf}`}
+                title={`Part of “${partOf}”. ${CHANGE_DEFINITION}`}
+                className="shrink-0 text-xs text-accent"
+              >
+                ◆
+              </span>
+            )}
             {workspace.state === 'ready' && workspace.warnings.length > 0 && (
               <span className="shrink-0 text-warning group-hover/row:invisible">
                 <TriangleAlert className="size-3.5" role="img" aria-label="Warnings" />
@@ -366,52 +327,8 @@ function WorkspaceRow({
               {archived ? 'Unarchive' : 'Archive'}
             </ContextMenu.Item>
             <ContextMenu.Separator className="my-1 h-px bg-border" />
-            {placeable && (
-              <ContextMenu.Item
-                className={CONTEXT_ITEM}
-                onSelect={() => place.mutate({ id: workspace.id, pinned: !workspace.pinned })}
-              >
-                {workspace.pinned ? 'Unpin' : 'Pin'}
-              </ContextMenu.Item>
-            )}
+            <ChangeMenu workspace={workspace} />
             <WorkspaceStatusMenu workspace={workspace} />
-            {placeable && (
-              <ContextMenu.Sub>
-                <ContextMenu.SubTrigger className={CONTEXT_ITEM}>
-                  Move to section
-                  <ChevronRight className="ml-auto size-3.5" aria-hidden />
-                </ContextMenu.SubTrigger>
-                <ContextMenu.Portal>
-                  <ContextMenu.SubContent className={CONTEXT_MENU}>
-                    {sections.map((section) => (
-                      <ContextMenu.Item
-                        key={section.id}
-                        className={CONTEXT_ITEM}
-                        disabled={section.id === workspace.sectionId && !workspace.pinned}
-                        onSelect={() =>
-                          place.mutate({ id: workspace.id, pinned: false, sectionId: section.id })
-                        }
-                      >
-                        {section.icon} {section.name}
-                      </ContextMenu.Item>
-                    ))}
-                    {sections.length === 0 && (
-                      <ContextMenu.Item className={CONTEXT_ITEM} disabled>
-                        No sections yet
-                      </ContextMenu.Item>
-                    )}
-                    <ContextMenu.Separator className="my-1 h-px bg-border" />
-                    <ContextMenu.Item
-                      className={CONTEXT_ITEM}
-                      disabled={!workspace.sectionId}
-                      onSelect={() => place.mutate({ id: workspace.id, sectionId: null })}
-                    >
-                      Remove from section
-                    </ContextMenu.Item>
-                  </ContextMenu.SubContent>
-                </ContextMenu.Portal>
-              </ContextMenu.Sub>
-            )}
           </ContextMenu.Content>
         </ContextMenu.Portal>
       </ContextMenu.Root>
@@ -430,83 +347,129 @@ function WorkspaceRow({
   )
 }
 
-/** A list that accepts dropped workspaces: pinned, a section, or the main list. */
-function DropList({
+/** A list of workspace rows. */
+function RowList({
   label,
-  onDrop,
   children,
-  empty,
+  nested = false,
 }: {
   label: string
-  onDrop: (id: string) => void
   children: ReactNode
-  /** Shown when there are no rows. */
-  empty?: string
+  /** Under a header that opens and closes: indented, with a line down its side. */
+  nested?: boolean
 }) {
-  const [over, setOver] = useState(false)
-  const accept = (event: DragEvent) => {
-    if (!event.dataTransfer.types.includes(DRAG_TYPE)) return
-    event.preventDefault()
-    setOver(true)
-  }
   return (
-    <ul
-      aria-label={label}
-      onDragEnter={accept}
-      onDragOver={accept}
-      onDragLeave={() => setOver(false)}
-      // Capture: a row that takes the drop stops it bubbling, but the highlight must still go.
-      onDropCapture={() => setOver(false)}
-      onDrop={(event) => {
-        const id = event.dataTransfer.getData(DRAG_TYPE)
-        if (!id) return
-        event.preventDefault()
-        onDrop(id)
-      }}
-      className={`min-h-2 rounded-md ${over ? 'bg-accent/10' : ''}`}
-    >
+    <ul aria-label={label} className={nested ? 'ml-4 border-l border-border pl-1' : 'min-h-2'}>
       {children}
-      {empty && (
-        <li className="px-3 py-1.5 text-xs text-fg-muted" data-testid="drop-hint">
-          {empty}
-        </li>
-      )}
     </ul>
   )
 }
 
-function GroupHeader({
-  open,
-  onToggle,
-  children,
-  actions,
-  prominent = false,
+/** The workspaces under the change each is part of; one on its own is just a workspace. */
+function ChangeList({
+  workspaces,
+  changes,
+  collapsed,
+  toggle,
+  row,
 }: {
-  open: boolean
-  onToggle: () => void
-  children: ReactNode
-  actions?: ReactNode
-  /** A group of repositories, which the repositories below belong to: bigger and darker. */
-  prominent?: boolean
+  workspaces: Workspace[]
+  changes: Change[]
+  collapsed: Record<string, boolean>
+  toggle: (key: string) => void
+  row: (workspace: Workspace) => ReactNode
 }) {
+  const selectedId = useSelection((state) => state.selection?.id)
+  const groups = changes
+    .map((change) => ({
+      change,
+      members: workspaces.filter((w) => w.changeId === change.id),
+    }))
+    .filter((g) => g.members.length > 0)
+  const grouped = new Set(groups.map((g) => g.change.id))
+  const loose = workspaces.filter((w) => !grouped.has(w.changeId))
+  if (groups.length === 0 && loose.length === 0) {
+    return <p className="px-3 pt-2 text-sm text-fg-muted">No workspaces yet. Start one with New.</p>
+  }
   return (
-    <div
-      className={`group flex items-center gap-1 px-3 ${prominent ? 'pt-6 pb-2' : 'pt-5 pb-1.5'}`}
-    >
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={onToggle}
-        className={`flex min-w-0 flex-1 items-center text-left hover:text-fg ${prominent ? 'gap-1.5 text-sm font-semibold text-fg/90' : 'gap-1 text-xs font-medium text-fg-muted'}`}
-      >
-        {open ? (
-          <ChevronDown className={`shrink-0 ${prominent ? 'size-3.5' : 'size-3'}`} aria-hidden />
-        ) : (
-          <ChevronRight className={`shrink-0 ${prominent ? 'size-3.5' : 'size-3'}`} aria-hidden />
-        )}
-        <span className="truncate">{children}</span>
-      </button>
-      {actions}
+    <div className="flex flex-col gap-3 pt-3">
+      {groups.length > 0 && (
+        <ul aria-label="Changes" className="flex flex-col gap-1">
+          {groups.map(({ change, members }) => {
+            // A workspace on its own stands for itself: its header opens it.
+            const alone = members.length === 1
+            const open = !collapsed[change.id]
+            const here = selectedId === change.id
+            return (
+              <li key={change.id} data-change={change.id} data-collapsed={open ? undefined : ''}>
+                <div
+                  className={`group relative flex items-center rounded-lg ${here ? 'bg-accent/15' : 'hover:bg-fg/5'}`}
+                >
+                  <GroupToggle
+                    open={open}
+                    what={`the workspaces of ${change.title}`}
+                    onToggle={() => toggle(change.id)}
+                  />
+                  <button
+                    type="button"
+                    data-open-change
+                    aria-current={here || undefined}
+                    onClick={() =>
+                      useSelection.getState().select({ kind: 'change', id: change.id })
+                    }
+                    className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pr-3 text-left text-sm"
+                  >
+                    <span className="shrink-0 text-accent" title={CHANGE_DEFINITION} aria-hidden>
+                      ◆
+                    </span>
+                    <span
+                      className={`min-w-0 flex-1 truncate ${members.some((w) => w.unread) ? 'font-semibold' : 'font-medium'}`}
+                    >
+                      {change.title}
+                    </span>
+                    {!alone && (
+                      <span className="shrink-0 text-xs text-fg-muted group-hover:invisible">
+                        {setupLabel(members) ?? `${readyCount(members)}/${members.length}`}
+                      </span>
+                    )}
+                  </button>
+                  {!alone && (
+                    <>
+                      <button
+                        type="button"
+                        aria-label={`Add a workspace to ${change.title}`}
+                        title="Add a workspace"
+                        onClick={() => useAddWorkspace.getState().ask(change.id)}
+                        className="absolute top-1/2 right-8 -translate-y-1/2 rounded p-0.5 text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-fg/10 hover:text-fg focus-visible:opacity-100"
+                      >
+                        <Plus className="size-3.5" aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Archive ${change.title}`}
+                        title="Archive change"
+                        onClick={() => useArchiveChange.getState().ask(change.id)}
+                        className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-fg/10 hover:text-fg focus-visible:opacity-100"
+                      >
+                        <Archive className="size-3.5" aria-hidden />
+                      </button>
+                    </>
+                  )}
+                </div>
+                {open && (
+                  <ul
+                    aria-label={`Workspaces in ${change.title}`}
+                    className="ml-4 border-l border-border pl-1"
+                  >
+                    {members.map(row)}
+                  </ul>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {loose.length > 0 && <ul aria-label="Workspaces">{loose.map(row)}</ul>}
     </div>
   )
 }
@@ -552,137 +515,66 @@ function NameInput({
   )
 }
 
-function SectionGroup({
-  section,
-  workspaces,
-  sections,
-  repos,
-  now,
+/** The chevron that opens and closes what a group holds. */
+function GroupToggle({
+  open,
+  what,
+  onToggle,
 }: {
-  section: SidebarSection
-  workspaces: Workspace[]
-  sections: SidebarSection[]
-  repos: Repo[]
-  now: number
+  open: boolean
+  /** What it shows or hides, for its name: "the workspaces of web". */
+  what: string
+  onToggle: () => void
 }) {
-  const { place, updateSection, deleteSection } = useSidebarActions()
-  const [renaming, setRenaming] = useState(false)
-  const moveInto = (id: string, before?: string) =>
-    place.mutate({
-      id,
-      pinned: false,
-      sectionId: section.id,
-      sortOrder: sortOrderFor(workspaces, id, before),
-    })
   return (
-    <section aria-label={`Section ${section.name}`} data-section={section.name}>
-      {renaming ? (
-        <NameInput
-          label="Section name"
-          initial={`${section.icon ? `${section.icon} ` : ''}${section.name}`}
-          onDone={(text) => {
-            setRenaming(false)
-            if (!text) return
-            const { name, icon } = splitIcon(text)
-            updateSection.mutate({ id: section.id, name, icon: icon ?? null })
-          }}
-        />
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-label={`${open ? 'Hide' : 'Show'} ${what}`}
+      onClick={onToggle}
+      className="rounded p-1.5 text-fg-muted hover:text-fg"
+    >
+      {open ? (
+        <ChevronDown className="size-3" aria-hidden />
       ) : (
-        <GroupHeader
-          open={!section.collapsed}
-          onToggle={() => updateSection.mutate({ id: section.id, collapsed: !section.collapsed })}
-          actions={
-            <Menu.Root modal={false}>
-              <Menu.Trigger
-                aria-label={`${section.name} options`}
-                className="rounded p-0.5 text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-fg/10 focus-visible:opacity-100 data-[state=open]:opacity-100"
-              >
-                <Ellipsis className="size-3.5" aria-hidden />
-              </Menu.Trigger>
-              <Menu.Portal>
-                <Menu.Content align="end" className={CONTEXT_MENU}>
-                  <Menu.Item className={CONTEXT_ITEM} onSelect={() => setRenaming(true)}>
-                    Rename
-                  </Menu.Item>
-                  <Menu.Item
-                    className={CONTEXT_ITEM}
-                    onSelect={() => deleteSection.mutate(section.id)}
-                  >
-                    Delete section
-                  </Menu.Item>
-                </Menu.Content>
-              </Menu.Portal>
-            </Menu.Root>
-          }
-        >
-          {section.icon && <span className="mr-1">{section.icon}</span>}
-          {section.name}
-        </GroupHeader>
+        <ChevronRight className="size-3" aria-hidden />
       )}
-      {!section.collapsed && (
-        <DropList
-          label={`Workspaces in section ${section.name}`}
-          onDrop={(id) => moveInto(id)}
-          empty={workspaces.length === 0 ? 'Drag a workspace here' : undefined}
-        >
-          {workspaces.map((workspace) => (
-            <WorkspaceRow
-              key={workspace.id}
-              workspace={workspace}
-              repo={repos.find((r) => r.id === workspace.repoId)}
-              sections={sections}
-              now={now}
-              onDropBefore={(id) => moveInto(id, workspace.id)}
-            />
-          ))}
-        </DropList>
-      )}
-    </section>
+    </button>
   )
 }
 
-/** A repository's or project's row: its name, default branch, and a new workspace button. */
+/** A repository's row: its name, default branch, and a new workspace button. */
 function RepoHeader({
   repo,
-  repos,
   createWorkspace,
-  roomy = false,
-  menu,
+  open,
+  onToggle,
 }: {
   repo: Repo
-  repos: Repo[]
   createWorkspace: ReturnType<typeof useCreateWorkspace>
-  /** In the Groups layout: taller, and the name stands out from its workspaces below. */
-  roomy?: boolean
-  /** More for its context menu, above what every repository has. */
-  menu?: ReactNode
+  /** A chevron opens and closes the workspaces beneath. */
+  open: boolean
+  onToggle: () => void
 }) {
   const { selection, select } = useSelection()
-  const gitHub = repo.kind === 'project' ? undefined : gitHubName(repo.remoteUrl)
+  const gitHub = gitHubName(repo.remoteUrl)
   const header = (
     <div
-      title={
-        repo.kind === 'project'
-          ? projectMembers(repo, repos)
-              .map((member) => member.name)
-              .join(', ')
-          : repo.rootPath
-      }
-      className={`group flex items-center gap-1 rounded-lg pr-2 text-sm ${selection?.id === repo.id ? SELECTED : 'hover:bg-fg/5'}`}
+      title={repo.rootPath}
+      className={`group relative flex items-center rounded-lg text-sm ${selection?.id === repo.id ? SELECTED : 'hover:bg-fg/5'}`}
     >
+      <GroupToggle open={open} what={`the workspaces of ${repo.name}`} onToggle={onToggle} />
       <button
         type="button"
         aria-current={selection?.id === repo.id || undefined}
         aria-keyshortcuts="Shift+F10"
         onKeyDown={openMenuByKey}
         onClick={() => select({ kind: 'repo', id: repo.id })}
-        className={`flex min-w-0 flex-1 items-baseline gap-2 rounded-lg px-3 text-left ${roomy ? 'py-2' : 'py-1.5'}`}
+        className="flex min-w-0 flex-1 items-baseline gap-2 rounded-lg py-1.5 pr-3 text-left"
       >
-        <span className={`truncate ${roomy ? 'font-semibold' : 'font-medium'}`}>{repo.name}</span>
+        <span className="truncate font-medium">{repo.name}</span>
         {/* Gives way to the name, which matters more. */}
-        <span className="shrink-[100] truncate text-xs text-fg-muted">
-          {repo.kind === 'project' ? 'project' : repo.defaultBranch}
-        </span>
+        <span className="shrink-[100] truncate text-xs text-fg-muted">{repo.defaultBranch}</span>
       </button>
       <button
         type="button"
@@ -694,7 +586,7 @@ function RepoHeader({
             onSuccess: (workspace) => select({ kind: 'workspace', id: workspace.id }),
           })
         }
-        className="rounded p-0.5 text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-fg/10 hover:text-fg focus-visible:opacity-100"
+        className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-fg/10 hover:text-fg focus-visible:opacity-100"
       >
         <Plus className="size-3.5" aria-hidden />
       </button>
@@ -705,7 +597,6 @@ function RepoHeader({
       <ContextMenu.Trigger asChild>{header}</ContextMenu.Trigger>
       <ContextMenu.Portal>
         <ContextMenu.Content className={CONTEXT_MENU}>
-          {menu}
           <ContextMenu.Item
             className={CONTEXT_ITEM}
             onSelect={() => select({ kind: 'repo', id: repo.id })}
@@ -732,330 +623,6 @@ function RepoHeader({
   )
 }
 
-/**
- * A repository in the Groups layout, with all its workspaces. It drags into a group, or before
- * another repository; its context menu moves it between groups.
- */
-function RepoNode({
-  repo,
-  repos,
-  groups,
-  workspaces,
-  sections,
-  now,
-  createWorkspace,
-  onDropBefore,
-}: {
-  repo: Repo
-  repos: Repo[]
-  groups: SidebarGroup[]
-  workspaces: Workspace[]
-  sections: SidebarSection[]
-  now: number
-  createWorkspace: ReturnType<typeof useCreateWorkspace>
-  /** Dropping another repository on this one puts it before this one. */
-  onDropBefore: (id: string) => void
-}) {
-  const { placeRepo } = useSidebarActions()
-  const [dropTarget, setDropTarget] = useState(false)
-  return (
-    <li
-      data-repo={repo.name}
-      draggable
-      onDragStart={(event) => {
-        event.stopPropagation()
-        event.dataTransfer.setData(REPO_DRAG_TYPE, repo.id)
-        event.dataTransfer.effectAllowed = 'move'
-      }}
-      onDragOver={(event) => {
-        if (!event.dataTransfer.types.includes(REPO_DRAG_TYPE)) return
-        event.preventDefault()
-        event.stopPropagation()
-        setDropTarget(true)
-      }}
-      onDragLeave={() => setDropTarget(false)}
-      onDrop={(event) => {
-        setDropTarget(false)
-        const id = event.dataTransfer.getData(REPO_DRAG_TYPE)
-        if (!id) return
-        event.preventDefault()
-        event.stopPropagation()
-        if (id !== repo.id) onDropBefore(id)
-      }}
-      className={`border-t-2 ${dropTarget ? 'border-accent' : 'border-transparent'}`}
-    >
-      <RepoHeader
-        repo={repo}
-        repos={repos}
-        createWorkspace={createWorkspace}
-        roomy
-        menu={
-          <>
-            <ContextMenu.Sub>
-              <ContextMenu.SubTrigger className={CONTEXT_ITEM}>
-                Move to group
-                <ChevronRight className="ml-auto size-3.5" aria-hidden />
-              </ContextMenu.SubTrigger>
-              <ContextMenu.Portal>
-                <ContextMenu.SubContent className={CONTEXT_MENU}>
-                  {groups.map((group) => (
-                    <ContextMenu.Item
-                      key={group.id}
-                      className={CONTEXT_ITEM}
-                      disabled={group.id === repo.groupId}
-                      onSelect={() => placeRepo.mutate({ id: repo.id, groupId: group.id })}
-                    >
-                      {group.icon} {group.name}
-                    </ContextMenu.Item>
-                  ))}
-                  {groups.length === 0 && (
-                    <ContextMenu.Item className={CONTEXT_ITEM} disabled>
-                      No groups yet
-                    </ContextMenu.Item>
-                  )}
-                  <ContextMenu.Separator className="my-1 h-px bg-border" />
-                  <ContextMenu.Item
-                    className={CONTEXT_ITEM}
-                    disabled={!repo.groupId}
-                    onSelect={() => placeRepo.mutate({ id: repo.id, groupId: null })}
-                  >
-                    Remove from group
-                  </ContextMenu.Item>
-                </ContextMenu.SubContent>
-              </ContextMenu.Portal>
-            </ContextMenu.Sub>
-            <ContextMenu.Separator className="my-1 h-px bg-border" />
-          </>
-        }
-      />
-      {/* Indented under the repository, with a line down its side, so the nesting shows. */}
-      {workspaces.length > 0 && (
-        <ul
-          aria-label={`Workspaces in ${repo.name}`}
-          className="mt-0.5 ml-4 flex flex-col gap-0.5 border-l border-border pl-1"
-        >
-          {workspaces.map((workspace) => (
-            <WorkspaceRow
-              key={workspace.id}
-              workspace={workspace}
-              sections={sections}
-              now={now}
-              placeable={false}
-            />
-          ))}
-        </ul>
-      )}
-    </li>
-  )
-}
-
-/** Where a repository dropped in a list goes: before `before`, or last. */
-const repoSortOrder = (list: readonly Repo[], id: string, before?: string) =>
-  sortOrderFor(
-    list.map((repo) => ({ id: repo.id, sortOrder: repo.groupSortOrder })),
-    id,
-    before,
-  )
-
-/**
- * A group in the Groups layout, or Other projects: the whole of it, header included, takes a
- * dropped repository, so one can be dropped on a closed group. Dropped on a repository inside,
- * it goes before that one instead (the repository's row takes the drop).
- */
-function RepoDropSection({
-  label,
-  name,
-  onDrop,
-  children,
-}: {
-  label: string
-  name: string
-  onDrop: (id: string) => void
-  children: ReactNode
-}) {
-  const [over, setOver] = useState(false)
-  const accept = (event: DragEvent) => {
-    if (!event.dataTransfer.types.includes(REPO_DRAG_TYPE)) return
-    event.preventDefault()
-    setOver(true)
-  }
-  return (
-    <section
-      aria-label={label}
-      data-group={name}
-      onDragEnter={accept}
-      onDragOver={accept}
-      onDragLeave={(event) => {
-        // Moving onto a child leaves this too; only leaving the section counts.
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false)
-      }}
-      onDropCapture={() => setOver(false)}
-      onDrop={(event) => {
-        const id = event.dataTransfer.getData(REPO_DRAG_TYPE)
-        if (!id) return
-        event.preventDefault()
-        onDrop(id)
-      }}
-      className={`rounded-lg pb-1 ${over ? 'bg-accent/10' : ''}`}
-    >
-      {children}
-    </section>
-  )
-}
-
-/**
- * The Groups layout, laid out like Slack's sidebar: the user's groups of repositories, each
- * opening and closing, then the ungrouped ones under Other projects, each repository with all
- * its workspaces. Repositories drag into a group, into Other projects to leave their group, or
- * into place.
- */
-function GroupsTree({
-  repos,
-  workspaces,
-  sections,
-  now,
-  createWorkspace,
-}: {
-  repos: Repo[]
-  workspaces: Workspace[]
-  sections: SidebarSection[]
-  now: number
-  createWorkspace: ReturnType<typeof useCreateWorkspace>
-}) {
-  const groups = useGroups().data ?? []
-  const view = useSidebarView()
-  const { placeRepo, createGroup, updateGroup, deleteGroup } = useSidebarActions()
-  const { creatingGroup, setCreatingGroup } = useSidebarUi()
-  const [renaming, setRenaming] = useState<string | null>(null)
-  const shown = repos.filter((repo) => !view.project || repo.id === view.project)
-  const tree = groupRepos(shown, groups)
-  const sorted = [...workspaces].sort((a, b) =>
-    view.sortBy === 'created' ? b.createdAt - a.createdAt : activityTime(b) - activityTime(a),
-  )
-  const moveTo = (groupId: string | null, list: Repo[]) => (id: string, before?: string) =>
-    placeRepo.mutate({ id, groupId, sortOrder: repoSortOrder(list, id, before) })
-  const repoList = (label: string, list: Repo[], groupId: string | null, empty?: string) => (
-    <ul
-      aria-label={label}
-      // Indented under the header, so the nesting shows.
-      className={`flex flex-col gap-1.5 ${groups.length > 0 ? 'pl-3' : ''}`}
-    >
-      {list.map((repo) => (
-        <RepoNode
-          key={repo.id}
-          repo={repo}
-          repos={repos}
-          groups={groups}
-          workspaces={sorted.filter((w) => w.repoId === repo.id)}
-          sections={sections}
-          now={now}
-          createWorkspace={createWorkspace}
-          onDropBefore={(id) => moveTo(groupId, list)(id, repo.id)}
-        />
-      ))}
-      {empty && (
-        <li className="px-3 py-1.5 text-xs text-fg-muted" data-testid="drop-hint">
-          {empty}
-        </li>
-      )}
-    </ul>
-  )
-
-  return (
-    <>
-      {tree.groups.map(({ group, repos: members }) => (
-        <RepoDropSection
-          key={group.id}
-          label={`Group ${group.name}`}
-          name={group.name}
-          onDrop={moveTo(group.id, members)}
-        >
-          {renaming === group.id ? (
-            <NameInput
-              label="Group name"
-              placeholder="🗂️ Group name"
-              initial={`${group.icon ? `${group.icon} ` : ''}${group.name}`}
-              onDone={(text) => {
-                setRenaming(null)
-                if (!text) return
-                const { name, icon } = splitIcon(text)
-                updateGroup.mutate({ id: group.id, name, icon: icon ?? null })
-              }}
-            />
-          ) : (
-            <GroupHeader
-              prominent
-              open={!group.collapsed}
-              onToggle={() => updateGroup.mutate({ id: group.id, collapsed: !group.collapsed })}
-              actions={
-                <Menu.Root modal={false}>
-                  <Menu.Trigger
-                    aria-label={`${group.name} options`}
-                    className="rounded p-0.5 text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-fg/10 focus-visible:opacity-100 data-[state=open]:opacity-100"
-                  >
-                    <Ellipsis className="size-3.5" aria-hidden />
-                  </Menu.Trigger>
-                  <Menu.Portal>
-                    <Menu.Content align="end" className={CONTEXT_MENU}>
-                      <Menu.Item className={CONTEXT_ITEM} onSelect={() => setRenaming(group.id)}>
-                        Rename
-                      </Menu.Item>
-                      <Menu.Item
-                        className={CONTEXT_ITEM}
-                        onSelect={() => deleteGroup.mutate(group.id)}
-                      >
-                        Delete group
-                      </Menu.Item>
-                    </Menu.Content>
-                  </Menu.Portal>
-                </Menu.Root>
-              }
-            >
-              {group.icon && <span className="mr-1">{group.icon}</span>}
-              {group.name}
-            </GroupHeader>
-          )}
-          {!group.collapsed &&
-            repoList(
-              `Repositories in group ${group.name}`,
-              members,
-              group.id,
-              members.length === 0 ? 'Drag a repository here' : undefined,
-            )}
-        </RepoDropSection>
-      ))}
-      {creatingGroup && (
-        <NameInput
-          label="New group name"
-          placeholder="🗂️ Group name"
-          onDone={(text) => {
-            setCreatingGroup(false)
-            if (text) createGroup.mutate(splitIcon(text))
-          }}
-        />
-      )}
-      {groups.length > 0 ? (
-        <RepoDropSection
-          label="Other projects"
-          name="Other projects"
-          onDrop={moveTo(null, tree.ungrouped)}
-        >
-          <GroupHeader
-            prominent
-            open={!view.otherCollapsed}
-            onToggle={() => view.set({ otherCollapsed: !view.otherCollapsed })}
-          >
-            Other projects
-          </GroupHeader>
-          {!view.otherCollapsed && repoList('Ungrouped repositories', tree.ungrouped, null)}
-        </RepoDropSection>
-      ) : (
-        repoList('Ungrouped repositories', tree.ungrouped, null)
-      )}
-    </>
-  )
-}
-
 function ViewMenu({ repos, groupBy = true }: { repos: Repo[]; groupBy?: boolean }) {
   const view = useSidebarView()
   const radio = (value: string, label: string) => (
@@ -1070,9 +637,9 @@ function ViewMenu({ repos, groupBy = true }: { repos: Repo[]; groupBy?: boolean 
     <Menu.Root modal={false}>
       <Menu.Trigger
         aria-label="View options"
-        className="rounded p-0.5 text-fg-muted hover:bg-fg/10 hover:text-fg"
+        className="rounded p-1 text-fg-muted hover:bg-fg/10 hover:text-fg"
       >
-        <ListFilter className="size-3.5" aria-hidden />
+        <ListFilter className="size-4" aria-hidden />
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Content align="end" className={CONTEXT_MENU}>
@@ -1085,7 +652,8 @@ function ViewMenu({ repos, groupBy = true }: { repos: Repo[]; groupBy?: boolean 
               >
                 {radio('project', 'Repository')}
                 {radio('status', 'Status')}
-                {radio('none', 'None')}
+                {radio('change', 'Change')}
+                {radio('none', 'Ungrouped')}
               </Menu.RadioGroup>
               <Menu.Separator className="my-1 h-px bg-border" />
             </>
@@ -1175,6 +743,7 @@ export function Sidebar({
     ...(
       [
         ['dashboard', SquareKanban, 'Dashboard'],
+        ['repositories', Folder, 'Repositories'],
         ...(artifactsOn ? ([['artifacts', Shapes, 'Artifacts']] as const) : []),
       ] as const
     ).map(([kind, Icon, title]) => ({
@@ -1196,86 +765,112 @@ export function Sidebar({
       }
     }),
   ]
-  const layout = useSidebarLayout()
-  const sections = useSections().data ?? []
   const view = useSidebarView()
   const workspaces =
     view.show === 'active' ? active : view.show === 'archived' ? archived : [...active, ...archived]
-  const { place, createSection } = useSidebarActions()
-  const { creatingSection, setCreatingSection } = useSidebarUi()
+  const changes = useChanges().data ?? []
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const toggle = (key: string) => setCollapsed((state) => ({ ...state, [key]: !state[key] }))
   const now = useNow()
 
-  const sectionIds = new Set(sections.map((s) => s.id))
-  const pinned = workspaces.filter((w) => w.pinned).sort(bySortOrder)
-  const inSection = (id: string) =>
-    workspaces.filter((w) => !w.pinned && w.sectionId === id).sort(bySortOrder)
   const rest = workspaces
-    .filter((w) => !w.pinned && !(w.sectionId && sectionIds.has(w.sectionId)))
     .filter((w) => !view.project || w.repoId === view.project)
     .sort((a, b) =>
       view.sortBy === 'created' ? b.createdAt - a.createdAt : activityTime(b) - activityTime(a),
     )
   const repoOf = (w: Workspace) => repos.find((r) => r.id === w.repoId)
-  const toMainList = (id: string) => place.mutate({ id, pinned: false, sectionId: null })
-  const pinAt = (id: string, before?: string) =>
-    place.mutate({ id, pinned: true, sectionId: null, sortOrder: sortOrderFor(pinned, id, before) })
-  const row = (workspace: Workspace, showRepo: boolean, onDropBefore?: (id: string) => void) => (
-    <WorkspaceRow
-      key={workspace.id}
-      workspace={workspace}
-      repo={showRepo ? repoOf(workspace) : undefined}
-      sections={sections}
-      now={now}
-      onDropBefore={onDropBefore}
-    />
-  )
+  const row = (workspace: Workspace, showRepo: boolean) => {
+    const change = changes.find((c) => c.id === workspace.changeId)
+    const shared = change && active.filter((w) => w.changeId === change.id).length > 1
+    return (
+      <WorkspaceRow
+        key={workspace.id}
+        workspace={workspace}
+        repo={showRepo ? repoOf(workspace) : undefined}
+        partOf={shared && view.groupBy !== 'change' ? change?.title : undefined}
+        now={now}
+      />
+    )
+  }
 
   let list: ReactNode
   if (view.groupBy === 'project') {
     list = (
-      <ul className="flex flex-col gap-3">
+      <ul className="flex flex-col gap-1 pt-3">
         {repos
           .filter((repo) => !view.project || repo.id === view.project)
-          .map((repo) => (
-            <li key={repo.id} data-repo={repo.name}>
-              <RepoHeader repo={repo} repos={repos} createWorkspace={createWorkspace} />
-              <DropList label={`Workspaces in ${repo.name}`} onDrop={toMainList}>
-                {rest.filter((w) => w.repoId === repo.id).map((w) => row(w, false))}
-              </DropList>
-            </li>
-          ))}
+          .map((repo) => {
+            const open = !collapsed[`repo:${repo.id}`]
+            return (
+              <li key={repo.id} data-repo={repo.name}>
+                <RepoHeader
+                  repo={repo}
+                  createWorkspace={createWorkspace}
+                  open={open}
+                  onToggle={() => toggle(`repo:${repo.id}`)}
+                />
+                {open && (
+                  <RowList label={`Workspaces in ${repo.name}`} nested>
+                    {rest.filter((w) => w.repoId === repo.id).map((w) => row(w, false))}
+                  </RowList>
+                )}
+              </li>
+            )
+          })}
       </ul>
     )
-  } else if (view.groupBy === 'status') {
-    list = STATUS_GROUPS.map((group) => {
-      const members = rest.filter((w) => group.statuses.includes(rowStatus(w)))
-      if (members.length === 0) return null
-      return (
-        <section key={group.title} aria-label={group.title}>
-          <GroupHeader open={!collapsed[group.title]} onToggle={() => toggle(group.title)}>
-            {group.title} · {members.length}
-          </GroupHeader>
-          {!collapsed[group.title] && (
-            <DropList label={`Workspaces: ${group.title}`} onDrop={toMainList}>
-              {members.map((w) => row(w, true))}
-            </DropList>
-          )}
-        </section>
-      )
-    })
-  } else {
+  } else if (view.groupBy === 'change') {
     list = (
-      <DropList label="Workspaces" onDrop={toMainList}>
-        {rest.map((w) => row(w, true))}
-      </DropList>
+      <ChangeList
+        workspaces={rest}
+        changes={changes}
+        collapsed={collapsed}
+        toggle={toggle}
+        row={(w) => row(w, true)}
+      />
     )
+  } else if (view.groupBy === 'status') {
+    list = (
+      <ul className="flex flex-col gap-1 pt-3">
+        {STATUS_GROUPS.map((group) => {
+          const members = rest.filter((w) => group.statuses.includes(rowStatus(w)))
+          if (members.length === 0) return null
+          const open = !collapsed[group.title]
+          return (
+            <li key={group.title} aria-label={group.title}>
+              <div className="group flex items-center rounded-lg text-sm hover:bg-fg/5">
+                <GroupToggle open={open} what={group.title} onToggle={() => toggle(group.title)} />
+                <button
+                  type="button"
+                  onClick={() => toggle(group.title)}
+                  className="flex min-w-0 flex-1 items-baseline gap-2 py-1.5 pr-3 text-left"
+                >
+                  <span className="truncate font-medium">{group.title}</span>
+                  <span className="shrink-0 text-xs text-fg-muted">{members.length}</span>
+                </button>
+              </div>
+              {open && (
+                <RowList label={`Workspaces: ${group.title}`} nested>
+                  {members.map((w) => row(w, true))}
+                </RowList>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    )
+  } else {
+    list = <RowList label="Workspaces">{rest.map((w) => row(w, true))}</RowList>
   }
 
   return (
     <>
-      <div className="flex flex-col gap-0.5 px-2">
+      <div className="flex flex-col gap-0.5 px-2 pt-2">
+        <NewButton
+          repos={repos}
+          createWorkspace={createWorkspace}
+          shortcut={shortcut('new-workspace')}
+        />
         <button
           type="button"
           onClick={() => dispatchCommand('command-palette')}
@@ -1284,104 +879,22 @@ export function Sidebar({
           <Search className={NAV_ICON} aria-hidden />
           <NavLabel shortcut={shortcut('command-palette')}>Search</NavLabel>
         </button>
-        <button
-          type="button"
-          onClick={() => select({ kind: 'home' })}
-          aria-current={selection?.kind === 'home' ? 'page' : undefined}
-          className={`${NAV_ITEM} ${selection?.kind === 'home' ? SELECTED : 'hover:bg-fg/5'}`}
-        >
-          <House className={NAV_ICON} aria-hidden />
-          <NavLabel shortcut={shortcut('open-home')}>Home</NavLabel>
-        </button>
         <NavEntries entries={navEntries} />
       </div>
       <nav aria-label="Repositories" className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {repos.length === 0 && (
           <p className="px-3 pt-4 text-sm text-fg-muted">No repositories yet.</p>
         )}
-        {layout === 'groups' ? (
-          <>
-            {repos.length > 0 && (
-              <div className="flex items-center px-3 pt-5 pb-1.5">
-                <h2 className="flex-1 text-xs font-medium text-fg-muted">Projects</h2>
-                <button
-                  type="button"
-                  aria-label="New group"
-                  title="New group"
-                  onClick={() => useSidebarUi.getState().setCreatingGroup(true)}
-                  className="rounded p-0.5 text-fg-muted hover:bg-fg/10 hover:text-fg"
-                >
-                  <Plus className="size-3.5" aria-hidden />
-                </button>
-                <ViewMenu repos={repos} groupBy={false} />
-              </div>
-            )}
-            <GroupsTree
-              repos={repos}
-              workspaces={workspaces}
-              sections={sections}
-              now={now}
-              createWorkspace={createWorkspace}
-            />
-          </>
-        ) : (
-          <>
-            {workspaces.length > 0 && (
-              <section aria-label="Pinned">
-                <GroupHeader open={!collapsed.pinned} onToggle={() => toggle('pinned')}>
-                  <Pin className="mr-1 inline size-3" aria-hidden />
-                  Pinned
-                </GroupHeader>
-                {!collapsed.pinned && (
-                  <DropList
-                    label="Pinned workspaces"
-                    onDrop={(id) => pinAt(id)}
-                    empty={pinned.length === 0 ? 'Drag a workspace here to pin it' : undefined}
-                  >
-                    {pinned.map((w) => row(w, true, (id) => pinAt(id, w.id)))}
-                  </DropList>
-                )}
-              </section>
-            )}
-            {sections.map((section) => (
-              <SectionGroup
-                key={section.id}
-                section={section}
-                workspaces={inSection(section.id)}
-                sections={sections}
-                repos={repos}
-                now={now}
-              />
-            ))}
-            {creatingSection ? (
-              <NameInput
-                label="New section name"
-                onDone={(text) => {
-                  setCreatingSection(false)
-                  if (text) createSection.mutate(splitIcon(text))
-                }}
-              />
-            ) : (
-              workspaces.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setCreatingSection(true)}
-                  className={`${NAV_ITEM} mt-3 text-fg-muted hover:bg-fg/5 hover:text-fg`}
-                >
-                  <Plus className={NAV_ICON} aria-hidden />
-                  New section
-                </button>
-              )
-            )}
-            {repos.length > 0 && (
-              <div className="flex items-center px-3 pt-5 pb-1.5">
-                <h2 className="flex-1 text-xs font-medium text-fg-muted">Workspaces</h2>
-                <ViewMenu repos={repos} />
-              </div>
-            )}
-            {list}
-          </>
+
+        {repos.length > 0 && (
+          <div className="mt-3 -mx-2 flex items-center gap-0.5 border-t border-border px-5 pt-3 pb-1">
+            <h2 className="flex-1 text-sm font-medium text-fg">Workspaces</h2>
+            <NewMenu repos={repos} createWorkspace={createWorkspace} />
+            <ViewMenu repos={repos} />
+          </div>
         )}
+        {repos.length > 0 && <GroupSuggestion workspaces={active} />}
+        {list}
       </nav>
       <footer className="flex flex-col gap-0.5 border-t border-border p-2">
         {createWorkspace.error && (
@@ -1421,28 +934,6 @@ export function Sidebar({
           <Settings className={NAV_ICON} aria-hidden />
           <NavLabel shortcut={shortcut('open-settings')}>Settings</NavLabel>
         </button>
-        <button
-          type="button"
-          disabled={addRepository.isPending}
-          onClick={() => addRepository.mutate()}
-          className={`${NAV_ITEM} hover:bg-fg/5 disabled:opacity-60`}
-        >
-          <FolderPlus className={NAV_ICON} aria-hidden />
-          <NavLabel shortcut={shortcut('add-repository')}>
-            {addRepository.isPending ? 'Adding…' : 'Add repository'}
-          </NavLabel>
-        </button>
-        {/* Of use once there are two repositories to group. */}
-        {repos.filter((repo) => repo.kind === 'repository').length > 1 && (
-          <button
-            type="button"
-            onClick={() => useNewProject.getState().setOpen(true)}
-            className={`${NAV_ITEM} hover:bg-fg/5`}
-          >
-            <Layers className={NAV_ICON} aria-hidden />
-            <NavLabel shortcut="">New project</NavLabel>
-          </button>
-        )}
       </footer>
     </>
   )

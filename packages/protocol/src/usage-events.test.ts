@@ -21,7 +21,7 @@ describe('usage events', () => {
     for (const [key, field] of Object.entries(schema.properties ?? {})) {
       if (field.type === 'string' && !field.enum && field.const === undefined) {
         // A code, a version, or the name of a server the user chose to show.
-        expect(['chatKey', 'version', 'mcpServer'], `${name}.${key}`).toContain(key)
+        expect(['chatKey', 'changeCode', 'version', 'mcpServer'], `${name}.${key}`).toContain(key)
         expect(field.pattern, `${name}.${key}`).toBeDefined()
       } else if (!field.enum) {
         expect(['boolean', 'integer'], `${name}.${key}`).toContain(field.type)

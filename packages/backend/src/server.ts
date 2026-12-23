@@ -8,7 +8,8 @@ import {
   REQUIRE_PROVENANCE_SETTING,
 } from '@batonstand/protocol'
 import type { ArtifactService } from './artifacts/service.ts'
-import type { Changes } from './changes.ts'
+import { createChangeLinker } from './changes/linker.ts'
+import { createSiblingNotifier } from './changes/siblings.ts'
 import type { Database } from './db/index.ts'
 import { settingWrite } from './db/writes.ts'
 import { createExtensionApp, type ExtensionApp } from './extensions/app.ts'
@@ -34,6 +35,7 @@ import { type CommandHandlers, createRpcServer, type StreamHandlers } from './rp
 import { hostSecrets, type Secrets } from './secrets.ts'
 import type { GenerateText } from './sessions/naming.ts'
 import type { SessionService } from './sessions/service.ts'
+import type { SidebarUpdates } from './sidebar-updates.ts'
 import type { SpotlightService } from './spotlight/service.ts'
 import type { TerminalService } from './terminals/service.ts'
 import { createThemeService } from './themes/service.ts'
@@ -73,10 +75,12 @@ export interface StartBackendOptions {
   onDisconnect?: () => void
   /** Where workspaces and their logs go. */
   paths?: WorkspacePaths
+  /** The folder a change's chats and notes are kept in. */
+  changeFolder?: (changeId: string) => string
   /** Chat sessions and their agents. */
   sessions?: SessionService
-  /** Sidebar change notifications for the `workspaces.changes` stream. */
-  changes?: Changes
+  /** Sidebar change notifications for the `sidebar.updated` stream. */
+  sidebarUpdates?: SidebarUpdates
   /** Terminals and their shells. */
   terminals?: TerminalService
   /** What to type in a terminal to sign in to Claude Code. */
@@ -177,13 +181,25 @@ export function startBackend(transport: Transport, options: StartBackendOptions)
     apiUrl: options.githubUrls?.api,
   })
   const notices = createNotices()
+  const siblings = options.sessions && createSiblingNotifier({ db, sessions: options.sessions })
   const archiveOnMerge =
     options.archiver && createArchiveOnMerge({ db, archiver: options.archiver, notices })
+  const linker = createChangeLinker({ db, api: githubApi })
+  const link = () => {
+    if (github.status().state === 'connected') void linker.syncAll()
+  }
   const pullRequests = createPullRequestService({
     db,
     api: githubApi,
-    onMerged: archiveOnMerge && ((pullRequest) => void archiveOnMerge(pullRequest)),
-    onLinksChanged: () => options.changes?.notify(),
+    onMerged: (pullRequest) => {
+      void archiveOnMerge?.(pullRequest)
+      void siblings?.(pullRequest)
+      link()
+    },
+    onLinksChanged: () => {
+      options.sidebarUpdates?.notify()
+      link()
+    },
   })
   options.onPullRequests?.(pullRequests)
   const pullRequestPoller = createPullRequestPoller({
@@ -252,7 +268,8 @@ export function startBackend(transport: Transport, options: StartBackendOptions)
       secrets,
       paths: options.paths,
       sessions: options.sessions,
-      changes: options.changes,
+      sidebarUpdates: options.sidebarUpdates,
+      changeFolder: options.changeFolder,
       terminals: options.terminals,
       signInCommand: options.signInCommand,
       spotlight: options.spotlight,
@@ -284,11 +301,11 @@ export function startBackend(transport: Transport, options: StartBackendOptions)
       shellEnv: options.shellEnv,
     })
   }
-  if (extensions && options.changes) {
+  if (extensions && options.sidebarUpdates) {
     const manager = extensions
     appEvents = createAppEvents({
       db,
-      changes: options.changes,
+      sidebarUpdates: options.sidebarUpdates,
       workspaces: async () => {
         const lists = await Promise.all([
           commands['workspaces.list']({}),
@@ -296,8 +313,15 @@ export function startBackend(transport: Transport, options: StartBackendOptions)
         ])
         return lists.flatMap((list) => list.workspaces)
       },
+      changes: async () => {
+        const lists = await Promise.all([
+          commands['changes.list']({}),
+          commands['changes.list']({ archived: true }),
+        ])
+        return lists.flatMap((list) => list.changes)
+      },
       wanted: () => manager.wantsEvents(),
-      emit: (name, event) => manager.deliver(name, event),
+      emit: (name, event, members) => manager.deliver(name, event, undefined, members),
       usage: options.usage,
     })
   }
@@ -307,7 +331,7 @@ export function startBackend(transport: Transport, options: StartBackendOptions)
       ...createStreamHandlers({
         db: options.db,
         sessions: options.sessions,
-        changes: options.changes,
+        sidebarUpdates: options.sidebarUpdates,
         terminals: options.terminals,
         spotlight: options.spotlight,
         mcp: options.mcp,

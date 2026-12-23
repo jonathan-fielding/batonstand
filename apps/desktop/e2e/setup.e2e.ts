@@ -41,7 +41,7 @@ afterAll(async () => {
 })
 
 async function saveSetupScript(script: string) {
-  await page.locator('[data-repo="api"] > div > button').first().click()
+  await page.locator('[data-repo="api"] > div > button:not([aria-expanded])').first().click()
   await page.getByLabel('Setup script').fill(script)
   await page.getByRole('button', { name: 'Save' }).click()
   await page.getByText('Saved').waitFor()

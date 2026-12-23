@@ -8,15 +8,14 @@ import {
 } from '@batonstand/protocol'
 import { z } from 'zod'
 import type { AttentionEvent } from '../attention.ts'
-import type { Changes } from '../changes.ts'
 import type { Database } from '../db/index.ts'
 import type { DiffService } from '../diff/service.ts'
 import { git } from '../git/git.ts'
 import { findRemote } from '../git/repository.ts'
 import { reviewDocument } from '../reviews/attachment.ts'
 import type { ReviewService } from '../reviews/service.ts'
+import type { SidebarUpdates } from '../sidebar-updates.ts'
 import type { TerminalSource } from '../terminals/service.ts'
-import { checkoutsOf, inWorkspace, requireCheckout } from '../workspaces/checkouts.ts'
 
 /**
  * What the tools every chat gets do: read the workspace's diff, its review
@@ -39,7 +38,7 @@ export interface SessionToolContext {
   }
   spotlight?: { output(workspaceId: string, maxLines?: number): string }
   notify?: (event: AttentionEvent) => void
-  changes?: Changes
+  sidebarUpdates?: SidebarUpdates
 }
 
 /** Which chat and workspace a call comes from. */
@@ -61,7 +60,7 @@ export function createSessionTools({
   terminals,
   spotlight,
   notify,
-  changes,
+  sidebarUpdates,
 }: SessionToolContext): SessionToolHandlers {
   function workspaceOf(workspaceId: string) {
     const workspace = db.reads.getWorkspace(workspaceId)
@@ -95,33 +94,15 @@ export function createSessionTools({
 
     async GetWorkspaceDiff({ file, stat }, { workspaceId }) {
       const { workspace, list } = await compared(workspaceId)
-      const checkouts = checkoutsOf(db, workspace)
-      if (list.files.length === 0) {
-        const targets = [...new Set(checkouts.map((c) => c.targetBranch))].join(', ')
-        return `No changes compared with ${targets}.`
-      }
+      if (list.files.length === 0) return `No changes compared with ${workspace.targetBranch}.`
       const path = file && relativePath(workspace.directoryPath, file)
-      const only = path ? requireCheckout(checkouts, path) : undefined
-      const bases = list.base.split(',')
-      const trees = list.tree.split(',')
-      const parts: string[] = []
-      for (const [index, checkout] of checkouts.entries()) {
-        if (only && only.index !== index) continue
-        const prefix = inWorkspace(checkout, '')
-        const args = ['diff', '--no-color', '--find-renames']
-        // Paths as the workspace has them, so they can be given back.
-        if (prefix) args.push(`--src-prefix=a/${prefix}`, `--dst-prefix=b/${prefix}`)
-        if (stat) args.push('--stat=200')
-        args.push(bases[index] as string, trees[index] as string)
-        if (only) args.push('--', only.path)
-        const result = await git(checkout.path, args)
-        if (!result.ok) throw new ProtocolError('internal', `git diff failed: ${result.stderr}`)
-        const found = result.stdout.trimEnd()
-        if (!found) continue
-        // A stat has no prefixes, so it's headed with the folder.
-        parts.push(stat && prefix ? `In ${checkout.folder}/:\n${found}` : found)
-      }
-      const text = parts.join('\n')
+      const args = ['diff', '--no-color', '--find-renames']
+      if (stat) args.push('--stat=200')
+      args.push(list.base, list.tree)
+      if (path) args.push('--', path)
+      const result = await git(workspace.directoryPath, args)
+      if (!result.ok) throw new ProtocolError('internal', `git diff failed: ${result.stderr}`)
+      const text = result.stdout.trimEnd()
       if (!text) return file ? `${file} hasn’t changed.` : 'No changes.'
       if (text.length <= MAX_DIFF_CHARS) return text
       return `${text.slice(0, MAX_DIFF_CHARS)}\n\n[The diff was cut at ${MAX_DIFF_CHARS} characters. Ask with stat: true for the list of files, then with file for each.]`
@@ -175,7 +156,7 @@ export function createSessionTools({
           results.push(`${path}:${comment.lineNumber}: ${(error as Error).message}`)
         }
       }
-      changes?.notify()
+      sidebarUpdates?.notify()
       const summary = `Posted ${posted} of ${comments.length} ${comments.length === 1 ? 'comment' : 'comments'}.`
       return results.length ? `${summary}\n${results.join('\n')}` : summary
     },
@@ -192,30 +173,17 @@ export function createSessionTools({
         : `${output.terminal} has no output.`
     },
 
-    async SetTargetBranch({ targetBranch, repository }, { workspaceId }) {
-      const workspace = workspaceOf(workspaceId)
+    async SetTargetBranch({ targetBranch }, { workspaceId }) {
+      const { directoryPath } = workspaceOf(workspaceId)
       const branch = targetBranch.replace(/^refs\/heads\//, '')
-      const checkouts = checkoutsOf(db, workspace)
-      const checkout =
-        checkouts.length === 1 && !repository
-          ? checkouts[0]
-          : checkouts.find((c) => c.folder === repository?.replace(/\/$/, ''))
-      if (!checkout) {
-        const folders = checkouts.map((c) => c.folder).filter(Boolean)
-        throw refuse(
-          folders.length
-            ? `Say which repository with “repository”: ${folders.join(', ')}.`
-            : 'This workspace has one repository: leave “repository” out.',
-        )
-      }
-      const remote = await findRemote(checkout.path)
+      const remote = await findRemote(directoryPath)
       const refs = [
         ...(remote ? [`refs/remotes/${remote.remote}/${branch}`] : []),
         `refs/heads/${branch}`,
       ]
       let found = false
       for (const ref of refs) {
-        if ((await git(checkout.path, ['rev-parse', '--verify', '--quiet', ref])).ok) {
+        if ((await git(directoryPath, ['rev-parse', '--verify', '--quiet', ref])).ok) {
           found = true
           break
         }
@@ -225,18 +193,8 @@ export function createSessionTools({
           `There’s no branch ${branch}${remote ? ` here or on ${remote.remote}` : ''}. Give its name without the remote, such as main.`,
         )
       }
-      if (checkout.folder) {
-        await db.write('updateCheckout', {
-          workspaceId,
-          folder: checkout.folder,
-          targetBranch: branch,
-        })
-      }
-      // The workspace itself says the first one's.
-      if (checkout.folder === checkouts[0]?.folder) {
-        await db.write('updateWorkspace', { id: workspaceId, targetBranch: branch })
-      }
-      changes?.notify()
+      await db.write('updateWorkspace', { id: workspaceId, targetBranch: branch })
+      sidebarUpdates?.notify()
       return `The workspace now targets ${branch}.`
     },
   }

@@ -1,11 +1,16 @@
 import type { BackendStatus, ExtensionInfo, Workspace } from '@batonstand/protocol'
 import { BOTTOM_PANEL, RightPanelSplit, useShellLayout, WindowShell } from '@batonstand/ui'
 import { useEffect, useRef } from 'react'
+import { AddWorkspaceDialog } from './AddWorkspaceDialog.tsx'
+import { ArchiveChangeDialog } from './ArchiveChangeDialog.tsx'
 import { ArchiveFlows } from './ArchiveFlows.tsx'
 import { ArtifactsPage } from './ArtifactsPage.tsx'
 import { useArchiveRequests } from './archive-requests.ts'
 import { useAttachRequest, usePruneAttachments } from './attachments.ts'
 import { BackendErrorScreen } from './BackendErrorScreen.tsx'
+import { ChangeIntroDialog } from './ChangeIntro.tsx'
+import { ChangeView } from './ChangeView.tsx'
+import { useChanges } from './changes.ts'
 import { openNextAttention, useActiveChats } from './chats.ts'
 import { useCommands, useMenuBridge } from './commands.ts'
 import { DashboardView } from './DashboardView.tsx'
@@ -14,22 +19,23 @@ import { ExtensionDialogs } from './ExtensionDialogs.tsx'
 import { ExtensionPageView } from './ExtensionPage.tsx'
 import { splitPageId, useExtensionEvents, useExtensions } from './extensions.ts'
 import { GitPanel } from './GitPanel.tsx'
-import { HomeView } from './HomeView.tsx'
 import { Introduction } from './Introduction.tsx'
 import { useIntroduction } from './intro-state.ts'
+import { NewChangeDialog } from './NewChangeDialog.tsx'
 import { NewWorkspaceDialog, useNewWorkspaceDialog } from './NewWorkspaceDialog.tsx'
 import { Overlays } from './Overlays.tsx'
 import { PreviewHost } from './PreviewHost.tsx'
-import { NewProjectDialog } from './ProjectViews.tsx'
 import { usePreviewEvents } from './preview.ts'
 import { useAgentActionRequests } from './pull-requests.ts'
 import { RemoveRepositoryDialog } from './RemoveRepository.tsx'
+import { RepositoriesView } from './RepositoriesView.tsx'
 import { RepositoryView } from './RepositoryView.tsx'
 import { useAddRepository, useRepos } from './repositories.ts'
 import { useReviewNavigation } from './reviews.ts'
 import { useRunSelection } from './runs.ts'
 import { SettingsView } from './SettingsView.tsx'
 import { Sidebar } from './Sidebar.tsx'
+import { StartChangeDialog } from './StartChangeDialog.tsx'
 import { type Page, type Selection, useSelection } from './selection.ts'
 import { usePrefetchCopilotModels } from './settings.ts'
 import { useShortcuts, useSyncShortcuts } from './shortcuts.ts'
@@ -49,17 +55,17 @@ import { shownWorkspaceIds, workspaceFor } from './workspace-keys.ts'
 import { useArchivedWorkspaces, useCreateWorkspace, useWorkspaces } from './workspaces.ts'
 
 /**
- * Whether a page has nothing for a right panel: Settings, the app's or a repository's, Home,
- * the Dashboard and Artifacts. With no repository yet, the welcome keeps it.
+ * Whether a page has nothing for a right panel: Settings, the app's or a repository's,
+ * the Repositories page, the Dashboard and Artifacts. With no repository yet, the welcome keeps
+ * it on all of these but Repositories, which is the place to begin.
  */
 const hasNoRightPanel = (selection: Selection, hasRepos: boolean) =>
   selection?.kind === 'settings' ||
   selection?.kind === 'repo' ||
   selection?.kind === 'extension' ||
-  (hasRepos &&
-    (selection?.kind === 'home' ||
-      selection?.kind === 'dashboard' ||
-      selection?.kind === 'artifacts'))
+  selection?.kind === 'change' ||
+  selection?.kind === 'repositories' ||
+  (hasRepos && (selection?.kind === 'dashboard' || selection?.kind === 'artifacts'))
 
 function statusText(status: BackendStatus | undefined): string {
   switch (status?.state) {
@@ -220,9 +226,9 @@ function useMenuCommands(
           useCenterTabs.getState().requestToggle()
         }
         break
-      case 'open-home':
+      case 'open-dashboard':
         if (!document.querySelector('dialog[open]')) {
-          useSelection.getState().select({ kind: 'home' })
+          useSelection.getState().select({ kind: 'dashboard' })
         }
         break
       case 'find-plugins':
@@ -265,8 +271,13 @@ function useMenuCommands(
       case 'workspace-9': {
         if (document.querySelector('dialog[open]')) break
         const { selection, select } = useSelection.getState()
-        const id = workspaceFor(command, shownWorkspaceIds(), selection?.id)
-        if (id) select({ kind: 'workspace', id })
+        const id = workspaceFor(
+          command,
+          shownWorkspaceIds(),
+          selection?.kind === 'change' ? `change:${selection.id}` : selection?.id,
+        )
+        if (id?.startsWith('change:')) select({ kind: 'change', id: id.slice('change:'.length) })
+        else if (id) select({ kind: 'workspace', id })
         break
       }
       case 'open-settings':
@@ -301,6 +312,7 @@ export function App() {
   const addRepository = useAddRepository()
   const workspaces = useWorkspaces()
   const archived = useArchivedWorkspaces()
+  const changes = useChanges()
   const createWorkspace = useCreateWorkspace()
   const selection = useSelection((state) => state.selection)
   useMenuBridge()
@@ -315,6 +327,7 @@ export function App() {
     workspaces.data,
     (page) => {
       if (page.kind === 'repo') return repos.data?.some((r) => r.id === page.id) ?? false
+      if (page.kind === 'change') return changes.data?.some((c) => c.id === page.id) ?? false
       if (page.kind === 'extension') {
         const { name, page: id } = splitPageId(page.id)
         const found = extensions.data?.find((one) => one.name === name)
@@ -334,6 +347,11 @@ export function App() {
   useEffect(
     () =>
       window.api.onOpenWorkspace((id, sessionId) => {
+        // A change's own chat: its page.
+        if (id.startsWith('change:')) {
+          useSelection.getState().select({ kind: 'change', id: id.slice('change:'.length) })
+          return
+        }
         // The chat may have been closed since.
         void window.api.invoke('sessions.reopen', { sessionId })
         useActiveChats.getState().activate(id, sessionId)
@@ -381,6 +399,8 @@ export function App() {
     (s) => selectedWorkspace !== undefined && (s.big[selectedWorkspace.id] ?? false),
   )
   if (status?.state === 'failed') return <BackendErrorScreen crashes={status.crashes} />
+  const selectedChange =
+    selection?.kind === 'change' ? changes.data?.find((c) => c.id === selection.id) : undefined
   const selectedRepo =
     selection?.kind === 'repo' ? repos.data?.find((r) => r.id === selection.id) : undefined
   const main =
@@ -394,15 +414,26 @@ export function App() {
         workspace={selectedWorkspace}
         repos={repos.data ?? []}
       />
+    ) : selectedChange ? (
+      <ChangeView
+        key={selectedChange.id}
+        change={selectedChange}
+        workspaces={workspaces.data ?? []}
+        archived={archived.data ?? []}
+        repos={repos.data ?? []}
+      />
     ) : selectedRepo ? (
-      <RepositoryView key={selectedRepo.id} repo={selectedRepo} repos={repos.data ?? []} />
-    ) : hasRepos && selection?.kind === 'home' ? (
-      <HomeView workspaces={workspaces.data} archived={archived.data} repos={repos.data ?? []} />
+      <RepositoryView key={selectedRepo.id} repo={selectedRepo} />
     ) : hasRepos && selection?.kind === 'dashboard' ? (
       <DashboardView
         workspaces={workspaces.data ?? []}
         archived={archived.data ?? []}
         repos={repos.data ?? []}
+      />
+    ) : hasRepos && selection?.kind === 'repositories' ? (
+      <RepositoriesView
+        repos={repos.data ?? []}
+        workspaces={[...(workspaces.data ?? []), ...(archived.data ?? [])]}
       />
     ) : hasRepos && selection?.kind === 'artifacts' ? (
       <ArtifactsPage
@@ -430,7 +461,18 @@ export function App() {
           <>
             {main}
             <NewWorkspaceDialog repos={repos.data ?? []} />
-            <NewProjectDialog repos={repos.data ?? []} />
+            <NewChangeDialog repos={repos.data ?? []} />
+            <StartChangeDialog repos={repos.data ?? []} />
+            <ArchiveChangeDialog />
+            <AddWorkspaceDialog
+              repos={repos.data ?? []}
+              titleOf={(id) => changes.data?.find((c) => c.id === id)?.title}
+              branchOf={(id) => changes.data?.find((c) => c.id === id)?.branch}
+              joined={(id) =>
+                (workspaces.data ?? []).filter((w) => w.changeId === id).map((w) => w.repoId)
+              }
+            />
+            <ChangeIntroDialog />
             <Overlays
               workspace={selectedWorkspace}
               workspaces={workspaces.data ?? []}

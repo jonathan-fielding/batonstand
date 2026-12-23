@@ -16,3 +16,19 @@ export const useExtensionDialogs = create<{
   close: (id) => set(({ asked }) => ({ asked: asked.filter((one) => one.id !== id) })),
   clear: () => set({ asked: [] }),
 }))
+
+export type AskedStart = Extract<ExtensionEvent, { type: 'startChange' }>
+
+/** The start-a-change questions extensions are waiting on, the first asked first. */
+export const useExtensionStarts = create<{
+  asked: AskedStart[]
+  ask: (start: AskedStart) => void
+  close: (id: string) => void
+  clear: () => void
+}>()((set) => ({
+  asked: [],
+  ask: (start) =>
+    set(({ asked }) => ({ asked: [...asked.filter((one) => one.id !== start.id), start] })),
+  close: (id) => set(({ asked }) => ({ asked: asked.filter((one) => one.id !== id) })),
+  clear: () => set({ asked: [] }),
+}))

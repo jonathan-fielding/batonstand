@@ -124,8 +124,9 @@ const GROUPS = [
         id: 'appearance',
         icon: Palette,
         title: 'Appearance',
-        description: 'The app’s colours, in code and the terminal too.',
-        keywords: 'theme light dark system colours colors catppuccin gruvbox nord tokyo night',
+        description: 'The sidebar’s grouping, and the app’s colours, in code and the terminal too.',
+        keywords:
+          'sidebar group by repository status change ungrouped theme light dark system colours colors catppuccin gruvbox nord tokyo night',
       },
       {
         id: 'git',
@@ -694,7 +695,7 @@ function ClaudeCodePage() {
       </Row>
       <Row
         title="Review model"
-        description="The model that reviews a workspace’s changes when you click Review."
+        description="The model that reviews a workspace’s edits when you click Review."
       >
         <ReviewModel />
       </Row>
@@ -1336,9 +1337,7 @@ function RepositoriesPage() {
             <FolderGit2 className="size-4 shrink-0 text-fg-muted" aria-hidden />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-medium">{repo.name}</span>
-              <span className="block truncate text-xs text-fg-muted">
-                {repo.kind === 'project' ? 'Project' : repo.rootPath}
-              </span>
+              <span className="block truncate text-xs text-fg-muted">{repo.rootPath}</span>
             </span>
             <span className="text-xs text-fg-muted">Open settings</span>
           </button>

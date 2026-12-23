@@ -1,15 +1,18 @@
 import type { Repo, Workspace } from '@batonstand/protocol'
 import { useShellLayout } from '@batonstand/ui'
 import { Command } from 'cmdk'
-import { ChevronLeft } from 'lucide-react'
 import { type KeyboardEvent, useEffect, useState } from 'react'
+import { useArchiveChange } from './ArchiveChangeDialog.tsx'
 import { useArchiveRequests } from './archive-requests.ts'
 import { useArtifactsEnabled } from './artifacts.ts'
+import { useChangeIntro } from './ChangeIntro.tsx'
+import { useChanges } from './changes.ts'
 import { useChatActions, useChats } from './chats.ts'
 import { dispatchCommand } from './commands.ts'
 import { useCenterTabs, useDiffSettings, useDiffTurn } from './diffs.ts'
 import { runExtensionCommand, showExtensionPage, useExtensions } from './extensions.ts'
 import { Highlight } from './Highlight.tsx'
+import { useNewChangeDialog } from './NewChangeDialog.tsx'
 import { useOpenIn } from './open-in.ts'
 import {
   byLastActive,
@@ -20,7 +23,6 @@ import {
   rankSections,
   workspaceFields,
 } from './palette-model.ts'
-import { useNewProject } from './projects.ts'
 import { shownPullRequest, usePullRequests } from './pull-requests.ts'
 import {
   SEARCH_INPUT,
@@ -34,7 +36,7 @@ import { PAGES } from './SettingsView.tsx'
 import { PALETTE_TABS, type PaletteTab, useOverlay } from './search-overlay.ts'
 import { useSelection } from './selection.ts'
 import { useShortcuts } from './shortcuts.ts'
-import { useSections, useSidebarActions, useSidebarUi, useSidebarView } from './sidebar-data.ts'
+import { useSidebarView } from './sidebar-data.ts'
 import { useThemeChoice } from './themes.ts'
 import { reportUsage } from './usage.ts'
 
@@ -62,7 +64,6 @@ function useWorkspaceItems(
 ): PaletteItem[] {
   const shortcut = useShortcuts()
   const pullRequests = usePullRequests(workspace?.id ?? '')
-  const sidebar = useSidebarActions()
   if (!workspace || workspace.state === 'archived') return []
   const { id } = workspace
   const pr = shownPullRequest(pullRequests)
@@ -97,8 +98,16 @@ function useWorkspaceItems(
       () => useOverlay.getState().open('search'),
       shortcut('search-files'),
     ),
-    item('changes', 'Show changes', 'diff git', () => showChanges(false), shortcut('toggle-diff')),
-    item('uncommitted', 'Show uncommitted changes', 'diff git status', () => showChanges(true)),
+    item(
+      'changes',
+      'Show diff',
+      'diff git changes',
+      () => showChanges(false),
+      shortcut('toggle-diff'),
+    ),
+    item('uncommitted', 'Show uncommitted edits', 'diff git status changes', () =>
+      showChanges(true),
+    ),
     item('all-files', 'Show all files', 'tree browse folders', () => {
       useShellLayout.getState().setRightPanel({ collapsed: false })
       useDiffSettings.getState().setPanel(id, 'files')
@@ -112,7 +121,7 @@ function useWorkspaceItems(
     ),
     item(
       'review',
-      'Review changes',
+      'Review the diff',
       'ai code review',
       () => dispatchCommand('review'),
       shortcut('review'),
@@ -192,15 +201,6 @@ function useWorkspaceItems(
           ),
         ]
       : []),
-    item('pin', workspace.pinned ? 'Unpin workspace' : 'Pin workspace', 'sidebar', () =>
-      sidebar.place.mutate({ id, pinned: !workspace.pinned }),
-    ),
-    {
-      id: 'workspace:move',
-      label: 'Move to section',
-      keywords: 'sidebar group',
-      page: 'move-to-section',
-    },
     item(
       'preview',
       'Open preview',
@@ -224,6 +224,8 @@ function usePaletteSections(
   repos: Repo[],
 ) {
   const shortcut = useShortcuts()
+  const changes = useChanges()
+  const selection = useSelection((state) => state.selection)
   const chats = useChats(workspace?.id ?? '')
   const status = chats.active?.status
   const workspaceItems = useWorkspaceItems(
@@ -252,6 +254,12 @@ function usePaletteSections(
       shortcut('new-workspace'),
     ),
     command(
+      'new-change',
+      'New change across repositories…',
+      'create goal several repositories workspaces',
+      () => useNewChangeDialog.getState().show(),
+    ),
+    command(
       'new-workspace-from',
       'New workspace from a pull request, branch or issue',
       'create worktree checkout',
@@ -265,19 +273,12 @@ function usePaletteSections(
       () => dispatchCommand('zen-mode'),
       shortcut('zen-mode'),
     ),
-    command('new-section', 'Create section', 'sidebar group', () => {
-      layout().setSidebar({ hidden: false })
-      useSidebarUi.getState().setCreatingSection(true)
-    }),
     command(
       'add-repository',
       'Add repository',
       'add project folder',
       () => dispatchCommand('add-repository'),
       shortcut('add-repository'),
-    ),
-    command('new-project', 'New project', 'group several repositories workspace', () =>
-      useNewProject.getState().setOpen(true),
     ),
     command('toggle-theme', 'Toggle theme', 'light dark appearance colours', theme.toggle),
     command(
@@ -304,7 +305,43 @@ function usePaletteSections(
       })),
     ),
   ]
+  const changeList = changes.data ?? []
+  const here =
+    selection?.kind === 'change' ? changeList.find((c) => c.id === selection.id) : undefined
+  /** Finding a change by its name, tickets or branch; one of one opens as its workspace. */
+  const changeItems: PaletteItem[] = changeList.map((change) => ({
+    id: `change:${change.id}`,
+    label: `Go to change: ${change.title}`,
+    keywords: `${change.refs.map((r) => r.key).join(' ')} ${change.branch ?? ''} ${change.goal ?? ''}`,
+    run: () => {
+      const only = change.workspaceIds.length === 1 ? change.workspaceIds[0] : undefined
+      useSelection
+        .getState()
+        .select(only ? { kind: 'workspace', id: only } : { kind: 'change', id: change.id })
+    },
+  }))
+  const inChange: PaletteItem[] = here
+    ? [
+        command(
+          'change-pull',
+          'Pull latest in all workspaces of this change',
+          'update',
+          () => void window.api.invoke('changes.pullLatest', { id: here.id }),
+        ),
+        command(
+          'change-prs',
+          'Open pull requests for this change',
+          'create pr',
+          () => void window.api.invoke('changes.openPullRequests', { id: here.id }),
+        ),
+        command('change-archive', 'Archive this change…', 'close', () =>
+          useArchiveChange.getState().ask(here.id),
+        ),
+      ]
+    : []
   const navigation: PaletteItem[] = [
+    ...changeItems,
+    ...inChange,
     command(
       'next-attention',
       'Go to next unread',
@@ -346,15 +383,18 @@ function usePaletteSections(
       'introduction welcome first run intro',
       () => dispatchCommand('show-introduction'),
     ),
-    command(
-      'home',
-      'Go to Home',
-      'all workspaces list',
-      () => dispatchCommand('open-home'),
-      shortcut('open-home'),
+    command('what-change', 'What’s a change?', 'help explain across repositories', () =>
+      useChangeIntro.getState().setOpen(true),
     ),
-    command('dashboard', 'Open Dashboard', 'kanban board status', () =>
-      useSelection.getState().select({ kind: 'dashboard' }),
+    command('repositories', 'Open Repositories', 'manage add folder', () =>
+      useSelection.getState().select({ kind: 'repositories' }),
+    ),
+    command(
+      'dashboard',
+      'Open Dashboard',
+      'kanban board status home',
+      () => dispatchCommand('open-dashboard'),
+      shortcut('open-dashboard'),
     ),
     ...(artifactsOn
       ? [
@@ -543,11 +583,8 @@ export function CommandPalette({
   useEffect(() => reportUsage('commandPalette'), [])
   const [tab, setTab] = useState<PaletteTab>('all')
   const [query, setQuery] = useState('')
-  const [page, setPage] = useState<'move-to-section'>()
   const [project, setProject] = useState('')
   const sections = usePaletteSections(workspace, workspaces, repos)
-  const sidebarSections = useSections().data ?? []
-  const { place } = useSidebarActions()
 
   /** Closes first, so the action finds the window as it was. */
   const then = (run: () => void) => {
@@ -555,31 +592,9 @@ export function CommandPalette({
     setTimeout(run, 0)
   }
   const select = (item: PaletteItem) => {
-    if (item.page) {
-      setPage(item.page)
-      setQuery('')
-    } else if (item.run) then(item.run)
+    if (item.run) then(item.run)
   }
 
-  const moveItems: PaletteItem[] =
-    page === 'move-to-section' && workspace
-      ? [
-          ...sidebarSections.map((s) => ({
-            id: `section:${s.id}`,
-            label: `${s.icon ? `${s.icon} ` : ''}${s.name}`,
-            run: () => place.mutate({ id: workspace.id, pinned: false, sectionId: s.id }),
-          })),
-          ...(workspace.sectionId
-            ? [
-                {
-                  id: 'section:none',
-                  label: 'Remove from section',
-                  run: () => place.mutate({ id: workspace.id, sectionId: null }),
-                },
-              ]
-            : []),
-        ]
-      : []
   const byTab: Record<Exclude<PaletteTab, 'workspaces'>, PaletteSection[]> = {
     all: [
       // Before anything is typed, only the latest few.
@@ -596,19 +611,10 @@ export function CommandPalette({
     actions: [sections.workspace, sections.actions, sections.navigation, sections.openIn],
     settings: [sections.settings],
   }
-  const shown = page
-    ? rankSections(
-        [{ id: 'page', title: 'Move to section', keywords: '', items: moveItems }],
-        query,
-      )
-    : tab === 'workspaces'
-      ? []
-      : rankSections(byTab[tab], query)
+  const shown = tab === 'workspaces' ? [] : rankSections(byTab[tab], query)
 
   const found =
-    !page && tab === 'workspaces'
-      ? findWorkspaces({ query, project, workspaces, archived, repos })
-      : []
+    tab === 'workspaces' ? findWorkspaces({ query, project, workspaces, archived, repos }) : []
   const selection = useListSelection([
     ...found.flatMap((group) => group.rows.map((row) => `open:${row.id}`)),
     ...shown.flatMap((section) => section.items.map((item) => item.id)),
@@ -617,12 +623,7 @@ export function CommandPalette({
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Tab') {
       event.preventDefault()
-      if (!page) setTab(cycle(PALETTE_TABS, tab, event.shiftKey ? -1 : 1))
-    } else if (page && (event.key === 'Escape' || (event.key === 'Backspace' && !query))) {
-      // Back to the commands, not out of the palette.
-      event.preventDefault()
-      setPage(undefined)
-      setQuery('')
+      setTab(cycle(PALETTE_TABS, tab, event.shiftKey ? -1 : 1))
     }
   }
 
@@ -635,23 +636,13 @@ export function CommandPalette({
         onKeyDown={onKeyDown}
         {...selection}
       >
-        {page && (
-          <button
-            type="button"
-            onClick={() => setPage(undefined)}
-            className="flex items-center gap-1 px-3 pt-2 text-xs text-fg-muted hover:text-fg"
-          >
-            <ChevronLeft className="size-3" aria-hidden />
-            Back
-          </button>
-        )}
         <Command.Input
           value={query}
           onValueChange={setQuery}
-          placeholder={page ? 'Move to section...' : TABS[tab].placeholder}
+          placeholder={TABS[tab].placeholder}
           className={SEARCH_INPUT}
         />
-        {!page && (
+        {
           <div className="flex items-center gap-1 border-b border-border px-2 py-1 text-xs">
             <div role="tablist" aria-label="Search" className="flex gap-1">
               {PALETTE_TABS.map((name) => (
@@ -684,9 +675,9 @@ export function CommandPalette({
               </select>
             )}
           </div>
-        )}
+        }
         <Command.List className={SEARCH_LIST}>
-          {!page && tab === 'workspaces' ? (
+          {tab === 'workspaces' ? (
             <WorkspaceResults
               groups={found}
               typed={query.trim() !== ''}

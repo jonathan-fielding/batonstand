@@ -8,6 +8,8 @@ import {
   grantedNetwork,
   networkAllows,
   requestableOrigin,
+  type StartChangeAnswer,
+  type StartChangeRequest,
   storageKey,
   WORKSPACE_STATUSES,
 } from '@batonstand/protocol'
@@ -72,6 +74,8 @@ export interface RequestContext {
     dialog: ExtensionDialog,
     fromApp?: boolean,
   ) => Promise<Record<string, string> | null>
+  /** Shows the start-a-change dialog for the extension's ticket; null if it was cancelled. */
+  askStart: (extension: Asking, request: StartChangeRequest) => Promise<StartChangeAnswer | null>
 }
 
 const GITHUB_API = 'https://api.github.com'
@@ -84,6 +88,17 @@ const text = z.string().trim().min(1).max(100_000)
 const model = z.string().max(100).optional()
 const title = z.string().trim().min(1).max(200).optional()
 const status = z.enum(WORKSPACE_STATUSES)
+
+const ref = z.object({
+  kind: z.string().trim().min(1).max(50),
+  key: z.string().trim().min(1).max(200),
+  url: z
+    .string()
+    .max(2000)
+    .refine((address) => /^https?:\/\/\S+$/i.test(address), 'must be an http or https address'),
+  title: z.string().max(300).nullable().optional(),
+})
+const firstMessage = z.object({ message: text, model })
 
 const SecretKey = z.object({ key: storageKey.max(100) })
 const KvKey = z.object({ key: z.string().min(1).max(200) })
@@ -121,6 +136,7 @@ const Params = {
   'workspaces.get': z.object({ ids: z.array(id).max(100) }),
   'workspaces.create': z.object({
     repositoryId: id,
+    changeId: id.optional(),
     name: z
       .string()
       .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$/, 'letters, digits, ".", "_" and "-"')
@@ -131,6 +147,38 @@ const Params = {
     files: z.array(ContextFile).max(20).default([]),
   }),
   'workspaces.setStatus': z.object({ workspaceId: id, status }),
+  'changes.list': z.object({ includeArchived: z.boolean().optional() }),
+  'changes.get': z.object({ ids: z.array(id).max(100) }),
+  'changes.create': z.object({
+    title,
+    goal: z.string().trim().min(1).max(10_000).optional(),
+    branch: z.string().min(1).max(200).optional(),
+    repositories: z
+      .array(z.object({ repositoryId: id, baseBranch: z.string().min(1).max(255).optional() }))
+      .min(1)
+      .max(20),
+    refs: z.array(ref).max(50).optional(),
+    firstMessage,
+    files: z.array(ContextFile).max(20).default([]),
+  }),
+  'changes.addWorkspace': z.object({
+    changeId: id,
+    repositoryId: id,
+    baseBranch: z.string().min(1).max(255).optional(),
+    firstMessage,
+    files: z.array(ContextFile).max(20).default([]),
+  }),
+  'changes.start': z.object({
+    title,
+    goal: z.string().max(20_000).default(''),
+    refs: z.array(ref).max(50).default([]),
+    repositoryIds: z.array(id).max(20).default([]),
+    changeId: id.optional(),
+    firstMessage: z.object({ message: text.optional(), model }).default({}),
+    files: z.array(ContextFile).max(20).default([]),
+  }),
+  'changes.setNotes': z.object({ changeId: id, text: z.string().max(1024 * 1024) }),
+  'changes.link': z.object({ changeId: id, refs: z.array(ref).min(1).max(50) }),
   'sessions.create': z.object({ workspaceId: id, title, message: text.optional(), model }),
   'sessions.send': z.object({
     sessionId: id,
@@ -290,7 +338,7 @@ export function createRequestHandler(context: RequestContext) {
         })
       },
       'repositories.list': () => {
-        needs('workspaces:read', 'workspaces:create')
+        needs('workspaces:read', 'workspaces:create', 'changes:read', 'changes:create')
         return app().repositories(name)
       },
       'workspaces.list': async ({ repositoryId, statuses, includeArchived = false }) => {
@@ -319,6 +367,93 @@ export function createRequestHandler(context: RequestContext) {
         needs('workspaces:update')
         await app().setStatus(name, workspaceId, status)
         return null
+      },
+      'changes.list': async ({ includeArchived = false }) => {
+        needs('changes:read')
+        limit(id, 'ListWorkspaces')
+        return app().changes(name, includeArchived)
+      },
+      'changes.get': async ({ ids }) => {
+        needs('changes:read')
+        limit(id, 'GetWorkspaces')
+        return (await app().changes(name, true)).filter((change) => ids.includes(change.id))
+      },
+      'changes.create': (input) => {
+        needs('changes:create')
+        if (input.files.length > 0) needs('workspaceContext')
+        limit(id, 'CreateWorkspace')
+        return app().createChange(name, directory, input)
+      },
+      'changes.addWorkspace': (input) => {
+        needs('changes:create')
+        if (input.files.length > 0) needs('workspaceContext')
+        limit(id, 'CreateWorkspace')
+        return app().addWorkspace(name, directory, input)
+      },
+      'changes.start': async (input) => {
+        needs('changes:create')
+        if (input.files.length > 0) needs('workspaceContext')
+        const answer = await context.askStart(extension, {
+          ...(input.title && { title: input.title }),
+          goal: input.goal,
+          refs: input.refs,
+          repositoryIds: input.repositoryIds,
+          ...(input.changeId && { changeId: input.changeId }),
+        })
+        if (!answer) return null
+        limit(id, 'CreateWorkspace')
+        // What the user settled on; the first message is the goal they left.
+        const message = input.firstMessage.message ?? (answer.goal.trim() || input.goal.trim())
+        if (message === '') throw new Error('There is nothing to tell the agents.')
+        const firstMessage = {
+          message,
+          ...(input.firstMessage.model && { model: input.firstMessage.model }),
+        }
+        if (answer.changeId) {
+          const added = []
+          const failed = []
+          for (const { repositoryId, baseBranch } of answer.repositories) {
+            try {
+              added.push(
+                (
+                  await app().addWorkspace(name, directory, {
+                    changeId: answer.changeId,
+                    repositoryId,
+                    ...(baseBranch && { baseBranch }),
+                    firstMessage,
+                    files: input.files,
+                  })
+                ).workspace,
+              )
+            } catch (error) {
+              failed.push({
+                repositoryId,
+                message: error instanceof Error ? error.message : String(error),
+              })
+            }
+          }
+          if (input.refs.length > 0) await app().link(name, answer.changeId, input.refs)
+          const change = (await app().changes(name, true)).find((c) => c.id === answer.changeId)
+          if (!change) throw new Error('That change is gone.')
+          return { change, workspaces: added, failed }
+        }
+        return app().createChange(name, directory, {
+          ...((answer.title ?? input.title) && { title: answer.title ?? input.title }),
+          ...(answer.goal.trim() && { goal: answer.goal.trim() }),
+          repositories: answer.repositories,
+          refs: input.refs,
+          firstMessage,
+          files: input.files,
+        })
+      },
+      'changes.setNotes': async ({ changeId, text }) => {
+        needs('changes:update')
+        await app().setNotes(name, changeId, text)
+        return null
+      },
+      'changes.link': ({ changeId, refs }) => {
+        needs('changes:update')
+        return app().link(name, changeId, refs)
       },
       'sessions.create': (input) => {
         needs('sessions:create')
