@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import { openConnection } from './connection.ts'
 
@@ -7,17 +9,40 @@ import { openConnection } from './connection.ts'
  *
  * Foreign keys are off while they run, as SQLite asks for when a table is rebuilt: inside
  * drizzle's transaction a migration can't turn them off itself, and dropping the old table
- * would otherwise delete or refuse every row pointing at it. Every reference is checked after.
+ * would otherwise delete or refuse every row pointing at it. When migrations were pending, the
+ * references are checked before and after: a migration that leaves more rows pointing at nothing
+ * than there were is an error, but rows that already pointed at nothing never stop the app
+ * opening its database.
  */
+/** How many migrations the folder has, and how many the database has applied. */
+function pending(sqlite: { prepare: (sql: string) => { get: () => unknown } }, folder: string) {
+  const journal = JSON.parse(readFileSync(join(folder, 'meta/_journal.json'), 'utf8')) as {
+    entries: unknown[]
+  }
+  let applied = 0
+  try {
+    applied = (
+      sqlite.prepare('SELECT COUNT(*) AS n FROM __drizzle_migrations').get() as { n: number }
+    ).n
+  } catch {
+    // Nothing has been applied yet: the table isn't there.
+  }
+  return applied < journal.entries.length
+}
+
 export function runMigrations(path: string, migrationsFolder: string): void {
   const connection = openConnection(path)
   try {
     connection.sqlite.pragma('foreign_keys = OFF')
+    const check = pending(connection.sqlite, migrationsFolder)
+    const count = () => (connection.sqlite.pragma('foreign_key_check') as unknown[]).length
+    const before = check ? count() : 0
     migrate(connection.db, { migrationsFolder })
-    const broken = connection.sqlite.pragma('foreign_key_check') as { table: string }[]
-    if (broken.length > 0) {
-      const tables = [...new Set(broken.map((row) => row.table))].join(', ')
-      throw new Error(`After migrating, ${broken.length} rows point at nothing (in ${tables}).`)
+    if (check) {
+      const broken = count()
+      if (broken > before) {
+        throw new Error(`After migrating, ${broken - before} more rows point at nothing.`)
+      }
     }
   } finally {
     connection.close()

@@ -1265,6 +1265,13 @@ export function createCommandHandlers({
     },
     'changes.attention': async () => {
       const toWorkspace = workspaceMapper(db)
+      /** Merged and nothing open: no more to merge in this workspace. */
+      const mergedOnly = (workspaceId: string) => {
+        const pulls = db.reads.listPullRequests(workspaceId)
+        const merged =
+          pulls.some((pr) => pr.state === 'merged') && !pulls.some((pr) => pr.state === 'open')
+        return merged ? { merged } : {}
+      }
       const byChange = new Map<string, Workspace[]>()
       for (const workspace of db.reads.listWorkspaces().map(toWorkspace)) {
         byChange.set(workspace.changeId, [...(byChange.get(workspace.changeId) ?? []), workspace])
@@ -1276,6 +1283,7 @@ export function createCommandHandlers({
             id: workspace.id,
             setupFailed: workspace.state === 'failed',
             activity: workspace.activity,
+            ...mergedOnly(workspace.id),
             pullRequests: db.reads
               .listPullRequests(workspace.id)
               .filter((pr) => pr.state === 'open')

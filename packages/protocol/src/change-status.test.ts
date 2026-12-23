@@ -44,6 +44,18 @@ describe('what in a change needs the user', () => {
     ])
   })
 
+  it('is still ready once one part has merged, if what is left is ready', () => {
+    const merged: AttentionInput = { ...quiet('api', []), merged: true }
+    expect(changeAttention('c', [merged, quiet('web')])).toEqual([
+      { changeId: 'c', workspaceId: null, reason: 'readyToMerge' },
+    ])
+    // Not while what is left isn't, nor when there is nothing left to merge.
+    expect(changeAttention('c', [merged, quiet('web', [pr({ checksState: 'pending' })])])).toEqual(
+      [],
+    )
+    expect(changeAttention('c', [merged, { ...merged, id: 'web' }])).toEqual([])
+  })
+
   it('names a workspace that couldn’t be set up', () => {
     expect(
       changeAttention('c', [{ ...quiet('api', []), setupFailed: true }, quiet('web')]),
