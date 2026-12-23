@@ -124,21 +124,40 @@ export function createExtensionApp({
     return found
   }
 
-  /** The workspace's folder once its worktree is there. */
-  async function folderOf(id: string): Promise<string> {
-    const deadline = Date.now() + SETUP_WAIT_MS
+  /**
+   * Polls a workspace until `check` accepts it. `check` answers true to stop, false to go on
+   * waiting, or the reason to give up.
+   */
+  async function waitFor(
+    id: string,
+    ms: number,
+    check: (row: NonNullable<ReturnType<typeof db.reads.getWorkspace>>) => boolean | string,
+    late: string,
+  ) {
+    const deadline = Date.now() + ms
     for (;;) {
       const row = db.reads.getWorkspace(id)
       if (!row) throw new ProtocolError('not_found', `There is no workspace ${id}.`)
-      if (row.state === 'ready' || row.state === 'setting_up') return row.directoryPath
-      if (row.state !== 'initializing') {
-        throw new ProtocolError('invalid_input', `${shownName(row)} is ${row.state}.`)
-      }
-      if (Date.now() > deadline) {
-        throw new ProtocolError('invalid_input', `${shownName(row)} isn’t set up yet.`)
-      }
+      const done = check(row)
+      if (done === true) return row
+      if (typeof done === 'string') throw new ProtocolError('invalid_input', done)
+      if (Date.now() > deadline) throw new ProtocolError('invalid_input', late)
       await new Promise((resolve) => setTimeout(resolve, 200))
     }
+  }
+
+  /** The workspace's folder once its worktree is there. */
+  async function folderOf(id: string): Promise<string> {
+    const row = await waitFor(
+      id,
+      SETUP_WAIT_MS,
+      (one) =>
+        one.state === 'ready' ||
+        one.state === 'setting_up' ||
+        (one.state !== 'initializing' && `${shownName(one)} is ${one.state}.`),
+      'It isn’t set up yet.',
+    )
+    return row.directoryPath
   }
 
   async function checkBranch(repositoryId: string, branch: string): Promise<void> {
@@ -175,18 +194,15 @@ export function createExtensionApp({
   }
 
   /** Waits until the workspace is set up, so that a message queued for it can be sent. */
-  async function untilReady(id: string): Promise<void> {
-    const deadline = Date.now() + READY_WAIT_MS
-    for (;;) {
-      const row = db.reads.getWorkspace(id)
-      if (!row || row.state === 'archived' || row.state === 'failed') {
-        throw new ProtocolError('invalid_input', 'The workspace didn’t come up.')
-      }
-      if (row.state === 'ready') return
-      if (Date.now() > deadline) throw new ProtocolError('invalid_input', 'It took too long.')
-      await new Promise((resolve) => setTimeout(resolve, 250))
-    }
-  }
+  const untilReady = (id: string) =>
+    waitFor(
+      id,
+      READY_WAIT_MS,
+      (row) =>
+        row.state === 'ready' ||
+        (['archived', 'failed'].includes(row.state) && 'The workspace didn’t come up.'),
+      'It took too long.',
+    )
 
   /**
    * Starts the workspace's agent on a first message: sent once the workspace is set up, and

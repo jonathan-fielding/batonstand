@@ -1,3 +1,4 @@
+import { mergeOrder } from '@batonstand/protocol'
 import { z } from 'zod'
 import type { Database } from '../db/index.ts'
 import type { GitHubClient } from '../github/client.ts'
@@ -50,14 +51,9 @@ export function createChangeLinker({
     written.set(changeId, signature)
     const title = change.title ?? live[0]?.name ?? 'this change'
     // Each after the one it is released after.
-    const order: string[] = []
-    const place = (e: (typeof entries)[number], seen: Set<string>) => {
-      if (order.includes(e.repo) || seen.has(e.w.id)) return
-      const before = entries.find((o) => o.w.id === e.w.dependsOn)
-      if (before) place(before, new Set([...seen, e.w.id]))
-      if (!order.includes(e.repo)) order.push(e.repo)
-    }
-    for (const e of entries) place(e, new Set())
+    const order = mergeOrder(
+      entries.map((e) => ({ id: e.w.id, dependsOn: e.w.dependsOn, repo: e.repo })),
+    ).map((e) => e.repo)
     for (const entry of entries) {
       const path = `/repos/${entry.githubRepo}/pulls/${entry.pull.number}`
       try {

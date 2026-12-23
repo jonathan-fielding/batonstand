@@ -95,3 +95,26 @@ export function changeAttention(
   if (ready && found.length === 0) say(null, 'readyToMerge')
   return found
 }
+
+/**
+ * The members of a change in the order they are best released and merged: each after the one it
+ * is released after (`dependsOn`), the rest as given. A loop in the choices is cut where it
+ * closes.
+ */
+export function mergeOrder<T extends { id: string; dependsOn: string | null }>(
+  members: readonly T[],
+): T[] {
+  const ordered: T[] = []
+  const seen = new Set<string>()
+  const visit = (member: T, path: Set<string>) => {
+    if (seen.has(member.id) || path.has(member.id)) return
+    const before = members.find((m) => m.id === member.dependsOn)
+    if (before) visit(before, new Set([...path, member.id]))
+    if (!seen.has(member.id)) {
+      seen.add(member.id)
+      ordered.push(member)
+    }
+  }
+  for (const member of members) visit(member, new Set())
+  return ordered
+}

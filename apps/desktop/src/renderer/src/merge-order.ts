@@ -1,4 +1,4 @@
-import type { BreakingNotice, PullRequest } from '@batonstand/protocol'
+import { type BreakingNotice, mergeOrder, type PullRequest } from '@batonstand/protocol'
 
 /** One workspace of a change, with the pull request it would be merged by. */
 export interface MergeMember {
@@ -36,28 +36,6 @@ export function readiness(pull: MergeMember['pull']): Readiness {
     return 'needsReview'
   }
   return 'ready'
-}
-
-/**
- * The members in the order they are best merged: each after the one it is released after, the
- * rest as given. A loop in the choices is cut where it closes.
- */
-export function mergeOrder<T extends { id: string; dependsOn: string | null }>(
-  members: readonly T[],
-): T[] {
-  const ordered: T[] = []
-  const seen = new Set<string>()
-  const visit = (member: T, path: Set<string>) => {
-    if (seen.has(member.id) || path.has(member.id)) return
-    const before = members.find((m) => m.id === member.dependsOn)
-    if (before) visit(before, new Set([...path, member.id]))
-    if (!seen.has(member.id)) {
-      seen.add(member.id)
-      ordered.push(member)
-    }
-  }
-  for (const member of members) visit(member, new Set())
-  return ordered
 }
 
 /** The next to merge: the first in order that is ready, none waiting on one not yet merged. */

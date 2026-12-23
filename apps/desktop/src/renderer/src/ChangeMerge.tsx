@@ -1,10 +1,9 @@
-import type { Change, PullRequest, Workspace } from '@batonstand/protocol'
+import { type Change, mergeOrder, type PullRequest, type Workspace } from '@batonstand/protocol'
 import { useEffect, useState } from 'react'
 import { useArchiveChange } from './ArchiveChangeDialog.tsx'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import {
   type MergeMember,
-  mergeOrder,
   mergeWarning,
   nextToMerge,
   type Readiness,

@@ -101,6 +101,7 @@ export {
   ChangeAttention,
   changeAttention,
   changeStatus,
+  mergeOrder,
 } from './change-status.ts'
 export {
   CHANGE_TOOLS_FOR,

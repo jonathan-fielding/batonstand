@@ -1,11 +1,6 @@
+import { mergeOrder } from '@batonstand/protocol'
 import { describe, expect, it } from 'vitest'
-import {
-  type MergeMember,
-  mergeOrder,
-  mergeWarning,
-  nextToMerge,
-  readiness,
-} from './merge-order.ts'
+import { type MergeMember, mergeWarning, nextToMerge, readiness } from './merge-order.ts'
 
 const pull = (
   state: 'open' | 'merged',

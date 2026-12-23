@@ -8,32 +8,59 @@ import {
   unwrap,
 } from '@batonstand/protocol'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useCallback, useSyncExternalStore } from 'react'
 import { create } from 'zustand'
 import { useActiveChats } from './chats.ts'
 import { useCenterTabs } from './diffs.ts'
 import { keepSubscribed } from './subscribe.ts'
 
+/** One subscription for each workspace being watched, shared by everything that shows it. */
+type Watch = { list: PullRequest[] | undefined; listeners: Set<() => void>; stop: () => void }
+const watched = new Map<string, Watch>()
+
+function watchPullRequests(workspaceId: string, listener: () => void): () => void {
+  let entry = watched.get(workspaceId)
+  if (!entry) {
+    const made: Watch = {
+      list: undefined,
+      listeners: new Set(),
+      stop: keepSubscribed((retry) =>
+        window.api.subscribe(
+          'pullRequests.list',
+          { workspaceId },
+          {
+            onItem: ({ pullRequests }) => {
+              made.list = pullRequests
+              for (const each of made.listeners) each()
+            },
+            onEnd: () => retry(),
+          },
+        ),
+      ),
+    }
+    entry = made
+    watched.set(workspaceId, entry)
+  }
+  entry.listeners.add(listener)
+  const mine = entry
+  return () => {
+    mine.listeners.delete(listener)
+    if (mine.listeners.size > 0) return
+    mine.stop()
+    if (watched.get(workspaceId) === mine) watched.delete(workspaceId)
+  }
+}
+
 /**
  * A workspace's linked pull requests, live; undefined until the backend answers, and with no
- * workspace ('').
+ * workspace (''). Everything showing the same workspace shares one subscription.
  */
 export function usePullRequests(workspaceId: string): PullRequest[] | undefined {
-  const [list, setList] = useState<{ workspaceId: string; pullRequests: PullRequest[] }>()
-  useEffect(() => {
-    if (!workspaceId) return
-    return keepSubscribed((retry) =>
-      window.api.subscribe(
-        'pullRequests.list',
-        { workspaceId },
-        {
-          onItem: ({ pullRequests }) => setList({ workspaceId, pullRequests }),
-          onEnd: () => retry(),
-        },
-      ),
-    )
-  }, [workspaceId])
-  return list?.workspaceId === workspaceId ? list.pullRequests : undefined
+  const subscribe = useCallback(
+    (listener: () => void) => (workspaceId ? watchPullRequests(workspaceId, listener) : () => {}),
+    [workspaceId],
+  )
+  return useSyncExternalStore(subscribe, () => watched.get(workspaceId)?.list)
 }
 
 /** The pull request the git header shows: an open one first, else the newest link. */
