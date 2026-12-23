@@ -300,7 +300,7 @@ describe('what extensions hear of', () => {
         ['shipped', 'merged'],
       ])
       expect(counted[0]?.[2]).toMatchObject({ breaking: true })
-      expect((counted[0]?.[2] as { durationMs: number }).durationMs).toBeGreaterThan(0)
+      expect((counted[0]?.[2] as { durationMs: number } | undefined)?.durationMs).toBeGreaterThan(0)
     })
 
     it('counts workspaces joining and leaving, and an archive', async () => {

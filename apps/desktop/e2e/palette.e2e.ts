@@ -241,4 +241,27 @@ describe('quick open and the file tab', () => {
     await expect.poll(openDialogs).toBe(0)
     await page.getByTestId('workspace-status').waitFor()
   })
+
+  it('starts a change, opens Repositories, and goes to a change', async () => {
+    await run('new change', 'New change')
+    await page.getByRole('dialog', { name: 'New change' }).waitFor()
+    await page.keyboard.press('Escape')
+    await expect.poll(openDialogs).toBe(0)
+
+    await run('open repositories', 'Open Repositories')
+    await page.getByRole('region', { name: 'Repositories' }).waitFor()
+
+    // A change of its own, made from outside, can be found by name.
+    await page.evaluate(() =>
+      window.api.invoke('changes.list', {}).then(async (listed) => {
+        const [first] = listed.ok ? listed.value.changes : []
+        if (first)
+          await window.api.invoke('changes.update', { id: first.id, title: 'Weave billing' })
+      }),
+    )
+    await palette('weave billing')
+    await expect.poll(() => selectedItem().textContent()).toContain('Go to change: Weave billing')
+    await page.keyboard.press('Enter')
+    await expect.poll(openDialogs).toBe(0)
+  })
 })

@@ -58,8 +58,36 @@ afterAll(async () => {
   dir.cleanup()
 })
 
+/** One turn in which an agent says `text` and finishes. */
+function scripted(text: string, session: string): RecordedTurn[] {
+  return [
+    {
+      turnId: 't1',
+      prompt: 'go',
+      messages: [
+        { type: 'system', subtype: 'init', session_id: session, uuid: `${session}-0`, cwd: '/w' },
+        {
+          type: 'assistant',
+          message: { role: 'assistant', content: [{ type: 'text', text }] },
+          parent_tool_use_id: null,
+          session_id: session,
+          uuid: `${session}-1`,
+        },
+        {
+          type: 'result',
+          subtype: 'success',
+          is_error: false,
+          duration_ms: 1,
+          session_id: session,
+          uuid: `${session}-2`,
+        },
+      ],
+    },
+  ] as unknown as RecordedTurn[]
+}
+
 /** Sessions with recorded agents, the change tools, and the waker on each turn's end. */
-function setup() {
+function setup(replies: Record<string, string> = {}) {
   const made: Parameters<RunnerFactory>[0][] = []
   let waker: ReturnType<typeof createCoordinatorWaker> | undefined
   const sessions = createSessionService({
@@ -69,8 +97,11 @@ function setup() {
     onTurnEnd: (turn) => void waker?.afterTurn(turn),
     createRunner: async (context, listeners) => {
       made.push(context)
+      // An agent with a part of its own says something of its own; the rest replay the recording.
+      const own = context.workspace && replies[context.workspace.id]
+      const script = own ? scripted(own, context.session.id) : turns
       return new ClaudeRunner(
-        { cwd: context.cwd, query: recordedQuery(turns, { loop: true }).fake },
+        { cwd: context.cwd, query: recordedQuery(script, { loop: true }).fake },
         listeners,
       )
     },
@@ -135,6 +166,33 @@ describe('the change tools', () => {
 
     await tools.UpdateNotes({ text: 'Amounts are in cents.' }, caller)
     expect(readNotes(folder(changeId))).toBe('Amounts are in cents.')
+  })
+
+  it('let the coordinator hear each workspace’s own reply, when several agents answer', async () => {
+    const { sessions, tools } = setup({
+      [api]: 'API: the invoices endpoint is in.',
+      [web]: 'WEB: the invoices page is built.',
+    })
+    const coordinator = await sessions.coordinator(changeId)
+    const caller = { sessionId: coordinator.id, changeId, role: 'coordinator' as const }
+    await tools.MessageWorkspace({ workspace: 'api', message: 'Add the endpoint' }, caller)
+    await tools.MessageWorkspace({ workspace: 'web', message: 'Build the page' }, caller)
+    const woken = () =>
+      log
+        .read(coordinator.id)
+        .flatMap((e) =>
+          e.type === 'userMessage' && e.state === 'sent' && e.senderSessionId ? [e.message] : [],
+        )
+    await expect
+      .poll(() => woken().filter((m) => m.includes('the invoices')).length, { timeout: 20_000 })
+      .toBe(2)
+    const said = woken().join('\n')
+    expect(said).toContain(
+      "api's agent has finished what you asked. It said:\n\nAPI: the invoices endpoint is in.",
+    )
+    expect(said).toContain(
+      "web's agent has finished what you asked. It said:\n\nWEB: the invoices page is built.",
+    )
   })
 
   it('name only the change’s other workspaces', async () => {

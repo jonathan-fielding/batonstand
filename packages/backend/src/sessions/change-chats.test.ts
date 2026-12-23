@@ -58,6 +58,8 @@ afterAll(async () => {
 function service() {
   const made: Parameters<RunnerFactory>[0][] = []
   const prompts: string[] = []
+  /** What each chat was sent, by chat. */
+  const bySession = new Map<string, string[]>()
   const sessions = createSessionService({
     db,
     log,
@@ -71,12 +73,16 @@ function service() {
       const send = runner.send.bind(runner)
       runner.send = (input) => {
         prompts.push(input.prompt)
+        bySession.set(context.session.id, [
+          ...(bySession.get(context.session.id) ?? []),
+          input.prompt,
+        ])
         return send(input)
       }
       return runner
     },
   })
-  return { sessions, made, prompts }
+  return { sessions, made, prompts, bySession }
 }
 
 function untilIdle(sessions: ReturnType<typeof service>['sessions'], sessionId: string) {
@@ -175,5 +181,58 @@ describe('the agent of a change’s chats', () => {
     } finally {
       await db.write('setSetting', settingWrite(NEW_CHAT_AGENT_SETTING, 'claude'))
     }
+  })
+})
+
+describe('the rule that each part stands alone', () => {
+  const RULE = 'each workspace’s part must work and ship on its own'
+  const times = (prompts: string[] | undefined) =>
+    (prompts ?? []).filter((prompt) => prompt.includes(RULE)).length
+
+  it('reaches each workspace’s agent once, across messages, a restart and a late joiner', async () => {
+    const [first, second] = db.reads.listChangeWorkspaces(changeId)
+    if (!first || !second) throw new Error('The change has two workspaces')
+    for (const w of [first, second]) await db.write('updateWorkspace', { id: w.id, state: 'ready' })
+
+    const one = service()
+    const a = await one.sessions.create(first.id)
+    const b = await one.sessions.create(second.id)
+    for (const chat of [a, b]) {
+      for (const message of ['Start', 'Carry on']) {
+        const idle = untilIdle(one.sessions, chat.id)
+        await one.sessions.send(chat.id, { message })
+        await idle
+      }
+    }
+    expect(one.bySession.get(a.id)).toHaveLength(2)
+    expect(times(one.bySession.get(a.id))).toBe(1)
+    expect(times(one.bySession.get(b.id))).toBe(1)
+
+    // After a restart: a new service on the same data tells it no more.
+    const again = service()
+    const idle = untilIdle(again.sessions, a.id)
+    await again.sessions.send(a.id, { message: 'And after a restart' })
+    await idle
+    expect(times(again.bySession.get(a.id))).toBe(0)
+
+    // A workspace that joins later is told once, on its own first message, and the others aren't told again.
+    const docs = await db.write('createRepo', { name: 'docs', rootPath: dir.path('docs') })
+    const late = await db.write('createWorkspace', {
+      repoId: docs.id,
+      name: 'ash',
+      branch: 'feat/billing',
+      directoryPath: dir.path('docs-ash'),
+      changeId,
+    })
+    await db.write('updateWorkspace', { id: late.id, state: 'ready' })
+    const joined = await again.sessions.create(late.id)
+    for (const message of ['Document it', 'More']) {
+      const done = untilIdle(again.sessions, joined.id)
+      await again.sessions.send(joined.id, { message })
+      await done
+    }
+    expect(times(again.bySession.get(joined.id))).toBe(1)
+    expect(again.bySession.get(joined.id)?.[0]).toContain('- web:')
+    expect(times(again.bySession.get(a.id))).toBe(0)
   })
 })
