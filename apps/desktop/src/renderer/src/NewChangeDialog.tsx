@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { create } from 'zustand'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { changesKey } from './changes.ts'
+import { RepositoryPicker } from './RepositoryPicker.tsx'
 import { useAddRepository } from './repositories.ts'
 import { type Selection, useSelection } from './selection.ts'
 import { useNewChatAgent } from './settings.ts'
@@ -137,21 +138,7 @@ function Form({ repos, close }: { repos: Repo[]; close: () => void }) {
           className="min-h-40 resize-y rounded-lg border border-border bg-bg-elevated px-3 py-2.5 text-sm outline-none focus:border-accent/60"
         />
       </label>
-      <fieldset className="flex flex-col">
-        <legend className="pb-1 text-fg-muted">Repositories involved</legend>
-        {repos.map((repo) => (
-          <label
-            key={repo.id}
-            className="flex items-center gap-2 border-t border-border py-1.5 first:border-t-0"
-          >
-            <input
-              type="checkbox"
-              checked={picked.includes(repo.id)}
-              onChange={() => toggle(repo.id)}
-            />
-            <b>{repo.name}</b>
-          </label>
-        ))}
+      <RepositoryPicker repos={repos} picked={picked} onToggle={toggle}>
         <button
           type="button"
           disabled={addRepository.isPending}
@@ -160,7 +147,7 @@ function Form({ repos, close }: { repos: Repo[]; close: () => void }) {
         >
           {addRepository.isPending ? 'Adding…' : '+ Add repository…'}
         </button>
-      </fieldset>
+      </RepositoryPicker>
       {picked.length > 0 && (
         <details className="text-sm">
           <summary className="cursor-pointer text-fg-muted">Advanced: base branches</summary>

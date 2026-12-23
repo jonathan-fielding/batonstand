@@ -81,9 +81,8 @@ export function createRepoRemover({
     await db.write('removeRepo', { id: repo.id })
     // A change with nothing left goes; one with other workspaces carries on, and says so.
     for (const changeId of affected) {
-      const left = db.reads.listChangeWorkspaces(changeId).length
-      if (left === 0) await db.write('deleteEmptyChange', { id: changeId })
-      else changeLost?.(changeId, repo.name)
+      if (db.reads.listChangeWorkspaces(changeId).length > 0) changeLost?.(changeId, repo.name)
+      else await db.write('deleteEmptyChange', { id: changeId })
     }
   }
 

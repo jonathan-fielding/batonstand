@@ -107,6 +107,22 @@ export function createUsage({ secrets, mcpLogging }: UsageOptions) {
       .catch((error) => console.warn(`[usage] ${name}:`, error))
   }
 
+  /** An event about a change: its code, and what else is said of it. */
+  function emitForChange<
+    N extends
+      | 'usage.change.created'
+      | 'usage.change.workspace'
+      | 'usage.change.message'
+      | 'usage.change.shipped'
+      | 'usage.change.archived',
+  >(name: N, changeId: string, scope: UsageScope, event?: Omit<UsageEvent<N>, 'changeCode'>): void {
+    emit(
+      name,
+      async () => ({ changeCode: await changeCodeFor(changeId), ...event }) as UsageEvent<N>,
+      scope,
+    )
+  }
+
   /** What may be said of a tool; undefined for one the user doesn't want counted. */
   function toolOf(name: string): { tool: UsageTool; mcpServer?: string } | undefined {
     if (!name.startsWith('mcp__')) return { tool: builtInTool(name) }
@@ -223,43 +239,23 @@ export function createUsage({ secrets, mcpLogging }: UsageOptions) {
       event: Omit<UsageEvent<'usage.change.created'>, 'changeCode'>,
       scope: UsageScope,
     ) {
-      emit(
-        'usage.change.created',
-        async () => ({ changeCode: await changeCodeFor(changeId), ...event }),
-        scope,
-      )
+      emitForChange('usage.change.created', changeId, scope, event)
     },
     changeWorkspace(changeId: string, action: 'added' | 'removed', scope: UsageScope) {
-      emit(
-        'usage.change.workspace',
-        async () => ({ changeCode: await changeCodeFor(changeId), action }),
-        scope,
-      )
+      emitForChange('usage.change.workspace', changeId, scope, { action })
     },
     changeMessage(changeId: string, scope: UsageScope) {
-      emit(
-        'usage.change.message',
-        async () => ({ changeCode: await changeCodeFor(changeId) }),
-        scope,
-      )
+      emitForChange('usage.change.message', changeId, scope)
     },
     changeShipped(
       changeId: string,
       event: Omit<UsageEvent<'usage.change.shipped'>, 'changeCode'>,
       scope: UsageScope,
     ) {
-      emit(
-        'usage.change.shipped',
-        async () => ({ changeCode: await changeCodeFor(changeId), ...event }),
-        scope,
-      )
+      emitForChange('usage.change.shipped', changeId, scope, event)
     },
     changeArchived(changeId: string, scope: UsageScope) {
-      emit(
-        'usage.change.archived',
-        async () => ({ changeCode: await changeCodeFor(changeId) }),
-        scope,
-      )
+      emitForChange('usage.change.archived', changeId, scope)
     },
     workspaceChanged(event: UsageEvent<'usage.workspace.changed'>, scope: UsageScope) {
       emit('usage.workspace.changed', () => event, scope)

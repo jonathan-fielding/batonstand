@@ -30,15 +30,6 @@ export function checkoutOf(db: Database, workspace: WorkspaceRow): Checkout | un
   return repo && build(workspace, repo)
 }
 
-/** `checkoutOf` for many workspaces, reading the repositories once for all. */
-export function checkoutOfAll(db: Database): (workspace: WorkspaceRow) => Checkout | undefined {
-  const repos = new Map(db.reads.listAllRepos().map((repo) => [repo.id, repo]))
-  return (workspace) => {
-    const repo = repos.get(workspace.repoId)
-    return repo && build(workspace, repo)
-  }
-}
-
 /** The checkout of a workspace that has to have one. */
 export function requireCheckout(db: Database, workspaceId: string) {
   const workspace = db.reads.getWorkspace(workspaceId)

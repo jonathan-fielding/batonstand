@@ -405,19 +405,11 @@ function ChangeList({
                 <div
                   className={`group relative flex items-center rounded-lg ${here ? 'bg-accent/15' : 'hover:bg-fg/5'}`}
                 >
-                  <button
-                    type="button"
-                    aria-expanded={open}
-                    aria-label={`${open ? 'Hide' : 'Show'} the workspaces of ${change.title}`}
-                    onClick={() => toggle(change.id)}
-                    className="rounded p-1.5 text-fg-muted hover:text-fg"
-                  >
-                    {open ? (
-                      <ChevronDown className="size-3" aria-hidden />
-                    ) : (
-                      <ChevronRight className="size-3" aria-hidden />
-                    )}
-                  </button>
+                  <GroupToggle
+                    open={open}
+                    what={`the workspaces of ${change.title}`}
+                    onToggle={() => toggle(change.id)}
+                  />
                   <button
                     type="button"
                     data-open-change
@@ -523,6 +515,34 @@ function NameInput({
   )
 }
 
+/** The chevron that opens and closes what a group holds. */
+function GroupToggle({
+  open,
+  what,
+  onToggle,
+}: {
+  open: boolean
+  /** What it shows or hides, for its name: "the workspaces of web". */
+  what: string
+  onToggle: () => void
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-label={`${open ? 'Hide' : 'Show'} ${what}`}
+      onClick={onToggle}
+      className="rounded p-1.5 text-fg-muted hover:text-fg"
+    >
+      {open ? (
+        <ChevronDown className="size-3" aria-hidden />
+      ) : (
+        <ChevronRight className="size-3" aria-hidden />
+      )}
+    </button>
+  )
+}
+
 /** A repository's row: its name, default branch, and a new workspace button. */
 function RepoHeader({
   repo,
@@ -543,19 +563,7 @@ function RepoHeader({
       title={repo.rootPath}
       className={`group relative flex items-center rounded-lg text-sm ${selection?.id === repo.id ? SELECTED : 'hover:bg-fg/5'}`}
     >
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-label={`${open ? 'Hide' : 'Show'} the workspaces of ${repo.name}`}
-        onClick={onToggle}
-        className="rounded p-1.5 text-fg-muted hover:text-fg"
-      >
-        {open ? (
-          <ChevronDown className="size-3" aria-hidden />
-        ) : (
-          <ChevronRight className="size-3" aria-hidden />
-        )}
-      </button>
+      <GroupToggle open={open} what={`the workspaces of ${repo.name}`} onToggle={onToggle} />
       <button
         type="button"
         aria-current={selection?.id === repo.id || undefined}
@@ -831,19 +839,7 @@ export function Sidebar({
           return (
             <li key={group.title} aria-label={group.title}>
               <div className="group flex items-center rounded-lg text-sm hover:bg-fg/5">
-                <button
-                  type="button"
-                  aria-expanded={open}
-                  aria-label={`${open ? 'Hide' : 'Show'} ${group.title}`}
-                  onClick={() => toggle(group.title)}
-                  className="rounded p-1.5 text-fg-muted hover:text-fg"
-                >
-                  {open ? (
-                    <ChevronDown className="size-3" aria-hidden />
-                  ) : (
-                    <ChevronRight className="size-3" aria-hidden />
-                  )}
-                </button>
+                <GroupToggle open={open} what={group.title} onToggle={() => toggle(group.title)} />
                 <button
                   type="button"
                   onClick={() => toggle(group.title)}

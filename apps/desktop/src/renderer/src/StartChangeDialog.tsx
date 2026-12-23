@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { useChanges } from './changes.ts'
 import { type AskedStart, useExtensionStarts } from './extension-dialogs.ts'
+import { RepositoryPicker } from './RepositoryPicker.tsx'
 import { useWorkspaces } from './workspaces.ts'
 
 const NEW = ''
@@ -108,24 +109,7 @@ function Form({ asked, repos }: { asked: AskedStart; repos: Repo[] }) {
           ))}
         </select>
       </label>
-      <fieldset className="flex flex-col">
-        <legend className="pb-1 text-fg-muted">Repositories involved</legend>
-        {repos.map((repo) => (
-          <label
-            key={repo.id}
-            className="flex items-center gap-2 border-t border-border py-1.5 first:border-t-0"
-          >
-            <input
-              type="checkbox"
-              disabled={taken.has(repo.id)}
-              checked={chosen.includes(repo.id)}
-              onChange={() => toggle(repo.id)}
-            />
-            <b>{repo.name}</b>
-            {taken.has(repo.id) && <span className="text-xs text-fg-muted">already in it</span>}
-          </label>
-        ))}
-      </fieldset>
+      <RepositoryPicker repos={repos} picked={chosen} onToggle={toggle} taken={taken} />
     </ConfirmDialog>
   )
 }

@@ -169,7 +169,7 @@ export interface NewWorkspace {
   changeId?: string
   /** Letters, digits, `.`, `_` and `-`; one is chosen if left out, or if it's taken. */
   name?: string
-  /** The new branch's name; not for a project. */
+  /** The new branch's name. */
   branch?: string
   /** What it starts from; the repository's default branch if left out. */
   baseBranch?: string

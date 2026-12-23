@@ -23,6 +23,22 @@ import {
 } from './schema.ts'
 
 /**
+ * Deletes a change nothing is left in: no workspace, and no chat of its own. Returns whether it
+ * did.
+ */
+function dropIfEmpty(db: Db, id: string): boolean {
+  const member = db
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .where(eq(workspaces.changeId, id))
+    .get()
+  const chat = db.select({ id: sessions.id }).from(sessions).where(eq(sessions.changeId, id)).get()
+  if (member || chat) return false
+  db.delete(changes).where(eq(changes.id, id)).run()
+  return true
+}
+
+/**
  * Where a new workspace goes: into `changeId`, after its other workspaces, or else into a change
  * of its own that has the workspace's id and starts on its branch.
  */
@@ -275,16 +291,9 @@ export const writeOps = {
     return db.insert(changes).values(values).returning().get()
   },
 
-  /** Deletes a change none of whose workspaces were made; one with workspaces is kept. */
+  /** Deletes a change that has nothing left in it: no workspaces, and no chats of its own. */
   deleteEmptyChange(db: Db, { id }: { id: string }) {
-    const member = db
-      .select({ id: workspaces.id })
-      .from(workspaces)
-      .where(eq(workspaces.changeId, id))
-      .get()
-    if (member) return false
-    db.delete(changes).where(eq(changes.id, id)).run()
-    return true
+    return dropIfEmpty(db, id)
   },
 
   /** Puts a change's workspaces in the order given. */
@@ -340,19 +349,7 @@ export const writeOps = {
         .where(eq(workspaces.id, row.id))
         .run()
     })
-    for (const id of left) {
-      const member = db
-        .select({ id: workspaces.id })
-        .from(workspaces)
-        .where(eq(workspaces.changeId, id))
-        .get()
-      const chat = db
-        .select({ id: sessions.id })
-        .from(sessions)
-        .where(eq(sessions.changeId, id))
-        .get()
-      if (!member && !chat) db.delete(changes).where(eq(changes.id, id)).run()
-    }
+    for (const id of left) dropIfEmpty(db, id)
     return made
   },
 
@@ -375,18 +372,7 @@ export const writeOps = {
       .where(eq(workspaces.id, workspaceId))
       .returning()
       .get()
-    const left = workspace.changeId
-    const member = db
-      .select({ id: workspaces.id })
-      .from(workspaces)
-      .where(eq(workspaces.changeId, left))
-      .get()
-    const chat = db
-      .select({ id: sessions.id })
-      .from(sessions)
-      .where(eq(sessions.changeId, left))
-      .get()
-    if (!member && !chat) db.delete(changes).where(eq(changes.id, left)).run()
+    dropIfEmpty(db, workspace.changeId)
     return moved
   },
 
