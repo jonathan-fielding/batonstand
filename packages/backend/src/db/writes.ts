@@ -9,7 +9,6 @@ import {
   changeRefs,
   changes,
   mcpServers,
-  projectRepos,
   pullRequests,
   repos,
   reviewComments,
@@ -20,7 +19,6 @@ import {
   spotlights,
   terminals,
   viewedFiles,
-  workspaceCheckouts,
   workspaces,
 } from './schema.ts'
 
@@ -229,53 +227,6 @@ export const writeOps = {
   ) {
     const [row] = db.insert(repos).values(values).returning().all()
     return row as typeof repos.$inferSelect
-  },
-
-  /** Makes a project, or changes one, with its repositories in order. */
-  saveProject(db: Db, { id, name, repoIds }: { id: string; name: string; repoIds?: string[] }) {
-    // A new one goes after what's there already.
-    const [{ last } = { last: null }] = db
-      .select({ last: max(repos.displayOrder) })
-      .from(repos)
-      .all()
-    const [row] = db
-      .insert(repos)
-      // Its root path names nothing on disk, so no git command can run there.
-      .values({
-        id,
-        name,
-        kind: 'project',
-        rootPath: `batonstand-project:${id}`,
-        displayOrder: (last ?? -1) + 1,
-      })
-      .onConflictDoUpdate({ target: repos.id, set: { name, updatedAt: Date.now() } })
-      .returning()
-      .all()
-    if (repoIds) {
-      db.delete(projectRepos).where(eq(projectRepos.projectId, id)).run()
-      db.insert(projectRepos)
-        .values(repoIds.map((repoId, position) => ({ projectId: id, repoId, position })))
-        .run()
-    }
-    return row as typeof repos.$inferSelect
-  },
-
-  updateCheckout(
-    db: Db,
-    {
-      workspaceId,
-      folder,
-      ...values
-    }: { workspaceId: string; folder: string } & Partial<
-      Pick<typeof workspaceCheckouts.$inferInsert, 'branch' | 'targetBranch' | 'archive'>
-    >,
-  ) {
-    db.update(workspaceCheckouts)
-      .set(values)
-      .where(
-        and(eq(workspaceCheckouts.workspaceId, workspaceId), eq(workspaceCheckouts.folder, folder)),
-      )
-      .run()
   },
 
   /** Records that a part of a change can't work alone; the same part is told of once. */
@@ -510,11 +461,8 @@ export const writeOps = {
       branch,
       id = crypto.randomUUID(),
       changeId,
-      checkouts = [],
     }: {
       repoId: string
-      /** For a project's workspace, its repositories; each is on the workspace's branch. */
-      checkouts?: { folder: string; repoId: string; targetBranch: string }[]
       candidates: string[]
       branchPrefix: string
       parentDir: string
@@ -552,20 +500,7 @@ export const writeOps = {
       })
       .returning()
       .all()
-    const made = row as typeof workspaces.$inferSelect
-    if (checkouts.length > 0) {
-      db.insert(workspaceCheckouts)
-        .values(
-          checkouts.map((checkout, position) => ({
-            ...checkout,
-            workspaceId: made.id,
-            branch: made.branch,
-            position,
-          })),
-        )
-        .run()
-    }
-    return made
+    return row as typeof workspaces.$inferSelect
   },
 
   updateWorkspace(
@@ -639,7 +574,7 @@ export const writeOps = {
   },
 
   /**
-   * Forgets a repository or project, with its workspaces, their chats and everything else the
+   * Forgets a repository, with its workspaces, their chats and everything else the
    * database holds about them. Nothing on disk is touched.
    */
   removeRepo(db: Db, { id }: { id: string }) {

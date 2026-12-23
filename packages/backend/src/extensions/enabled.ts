@@ -1,14 +1,8 @@
 import type { Database } from '../db/index.ts'
 
-/**
- * Whether an extension is turned off in a repository. A project's workspace
- * holds its repositories' files, so what's off in one of those is off in the project too.
- */
+/** Whether an extension is turned off in a repository. */
 export function offIn(db: Database, name: string, repoId: string): boolean {
-  const repo = db.reads.getRepo(repoId)
-  if (!repo) return false
-  const covered = [repo, ...(repo.kind === 'project' ? db.reads.listProjectRepos(repo.id) : [])]
-  return covered.some((one) => one.excludedExtensions.includes(name))
+  return db.reads.getRepo(repoId)?.excludedExtensions.includes(name) ?? false
 }
 
 /** The same, for the repository of a workspace. */

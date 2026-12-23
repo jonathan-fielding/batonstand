@@ -64,7 +64,6 @@ interface Snapshot {
       archived: boolean
       repoId: string
       changeId: string
-      kind: 'repository' | 'project'
     }
   >
   changes: Map<
@@ -133,7 +132,6 @@ export function createAppEvents({
             archived: state === 'archived',
             repoId,
             changeId,
-            kind: db.reads.getRepo(repoId)?.kind ?? 'repository',
           },
         ]),
       ),
@@ -152,8 +150,8 @@ export function createAppEvents({
     const changed = (
       action: 'created' | 'archived' | 'removed',
       workspaceId: string,
-      { repoId, kind }: { repoId: string; kind: 'repository' | 'project' },
-    ) => usage?.workspaceChanged({ action, kind }, { workspaceId, repoId })
+      { repoId }: { repoId: string },
+    ) => usage?.workspaceChanged({ action, kind: 'repository' }, { workspaceId, repoId })
     for (const [workspaceId, workspace] of now.workspaces) {
       const before = old.workspaces.get(workspaceId)
       if (!before) {

@@ -5,7 +5,7 @@ import { BRANCH_PREFIX_SETTING, ProtocolError } from '@batonstand/protocol'
 import type { Database } from '../db/index.ts'
 import { type GitResult, git } from '../git/git.ts'
 import { findRemote } from '../git/repository.ts'
-import { about, type Checkout, checkoutsOf } from './checkouts.ts'
+import { type Checkout, checkoutOf } from './checkouts.ts'
 import { copyIgnoredFiles } from './copy-files.ts'
 import { nameCandidates } from './names.ts'
 import { runSetupScript, type SetupOptions } from './setup.ts'
@@ -13,10 +13,7 @@ import { runSetupScript, type SetupOptions } from './setup.ts'
 type WorkspaceRow = NonNullable<ReturnType<Database['reads']['getWorkspace']>>
 
 export interface WorkspacePaths {
-  /**
-   * Worktrees go in `<workspacesDir>/<repo name>/<workspace name>`; a project's workspace is
-   * such a folder, with a worktree inside for each of its repositories.
-   */
+  /** Worktrees go in `<workspacesDir>/<repo name>/<workspace name>`. */
   workspacesDir: string
   /** Initialization logs go in `<logsDir>/workspaces/<workspace id>/`. */
   logsDir: string
@@ -102,31 +99,18 @@ export async function createWorkspace(
 ): Promise<{ workspace: WorkspaceRow; initialized: Promise<WorkspaceRow> }> {
   const repo = db.reads.getRepo(repoId)
   if (!repo) throw new ProtocolError('not_found', 'That repository no longer exists.')
-  const project = repo.kind === 'project'
-  const members = project ? db.reads.listProjectRepos(repo.id) : [repo]
-  const first = members[0]
-  if (!first) throw new ProtocolError('invalid_input', `${repo.name} has no repositories.`)
   const change = changeId ? db.reads.getChange(changeId) : undefined
   if (changeId && !change) throw new ProtocolError('not_found', 'That change no longer exists.')
   if (change?.archivedAt != null) {
     throw new ProtocolError('invalid_input', 'Restore the change first.')
   }
-  if (project && (start || targetBranch)) {
-    throw new ProtocolError(
-      'invalid_input',
-      'A project’s workspace starts from each repository’s default branch.',
-    )
-  }
 
   const branchPrefix = await validBranchPrefix(
-    first.rootPath,
+    repo.rootPath,
     db.reads.getSetting(BRANCH_PREFIX_SETTING),
   )
   const parentDir = join(paths.workspacesDir, repo.name)
-  // A branch is taken if any of the repositories has it.
-  const branches = new Set(
-    (await Promise.all(members.map((m) => existingBranches(m.rootPath)))).flatMap((s) => [...s]),
-  )
+  const branches = await existingBranches(repo.rootPath)
   const taken = new Set(
     db.reads
       .listWorkspaces()
@@ -144,26 +128,18 @@ export async function createWorkspace(
   }
 
   await mkdir(parentDir, { recursive: true })
-  const folders = checkoutFolders(members.map((m) => m.name))
   const workspace = await db.write('insertWorkspace', {
     repoId,
     candidates,
     branchPrefix,
     parentDir,
-    targetBranch: targetBranch ?? first.defaultBranch,
+    targetBranch: targetBranch ?? repo.defaultBranch,
     ...(id && { id }),
     ...(changeId && { changeId }),
     // Joining a change: its branch, or the next free name like it where this repository has it.
     ...(!start && change?.branch && { branch: uniqueBranch(change.branch, branches) }),
     ...(start && {
       branch: start.reuse ? start.branch : uniqueBranch(start.branch, branches),
-    }),
-    ...(project && {
-      checkouts: members.map((member, index) => ({
-        folder: folders[index] as string,
-        repoId: member.id,
-        targetBranch: member.defaultBranch,
-      })),
     }),
   })
   if (!workspace) throw new ProtocolError('internal', 'Couldn’t find a free workspace name.')
@@ -209,23 +185,7 @@ type Run = (cwd: string, args: string[], options?: { timeoutMs?: number }) => Pr
 type Warn = (warning: string) => Promise<void>
 type Log = (line: string) => Promise<void>
 
-/**
- * The folders of a project workspace's checkouts: the repositories' names, kept apart from one
- * another and from the workspace's own `.context`.
- */
-export function checkoutFolders(names: readonly string[]): string[] {
-  const used = new Set(['.context'])
-  return names.map((name) => {
-    // Listed with commas in places, and the start of paths.
-    const base = name.replace(/[,/\\]+/g, '-').replace(/^\.+/, '') || 'repository'
-    let folder = base
-    for (let n = 2; used.has(folder.toLowerCase()); n++) folder = `${base}-${n}`
-    used.add(folder.toLowerCase())
-    return folder
-  })
-}
-
-/** Step 7: each checkout's worktree, its config and copied files, and `.context/`. */
+/** Step 7: the worktree, its config and copied files, and `.context/`. */
 async function initializeWorkspace(
   db: Database,
   paths: WorkspacePaths,
@@ -249,22 +209,16 @@ async function initializeWorkspace(
   try {
     await mkdir(logDir, { recursive: true })
     await update({ id: workspace.id, initLogPath: logPath })
-    const checkouts = checkoutsOf(db, workspace)
-    let tracked = 0
-    for (const checkout of checkouts) {
-      await log(`Creating workspace “${workspace.name}” for ${checkout.repo.rootPath}`)
-      const warn: Warn = async (warning) => {
-        const said = about(checkout, warning)
-        warnings.push(said)
-        await log(`warning: ${said}`)
-      }
-      await initializeCheckout(checkout, { run, warn, log, start }).catch((error) => {
-        if (!(error instanceof InitializationError)) throw error
-        throw new InitializationError(about(checkout, error.message))
-      })
-      const files = await git(checkout.path, ['ls-files', '-z'])
-      tracked += files.stdout.split('\0').filter(Boolean).length
+    const checkout = checkoutOf(db, workspace)
+    if (!checkout) throw new InitializationError('The repository is gone.')
+    await log(`Creating workspace “${workspace.name}” for ${checkout.repo.rootPath}`)
+    const warn: Warn = async (warning) => {
+      warnings.push(warning)
+      await log(`warning: ${warning}`)
     }
+    await initializeCheckout(checkout, { run, warn, log, start })
+    const files = await git(checkout.path, ['ls-files', '-z'])
+    const tracked = files.stdout.split('\0').filter(Boolean).length
 
     // 6. `.context/` for agents, ignored by git through its own .gitignore.
     await mkdir(join(workspace.directoryPath, '.context'), { recursive: true })
@@ -283,7 +237,7 @@ async function initializeWorkspace(
   }
 }
 
-/** Steps 1–5 for one repository. */
+/** Steps 1–5: the worktree on its branch. */
 async function initializeCheckout(
   checkout: Checkout,
   { run, warn, log, start }: { run: Run; warn: Warn; log: Log; start?: StartFrom },

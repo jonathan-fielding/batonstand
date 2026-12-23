@@ -215,8 +215,7 @@ export function claudeDefaultModel({
 
 /**
  * Asks Claude Code, started as a chat there would be, for its `/` commands. A repository
- * without a workspace is asked about in its own checkout; a project, which has none, in the
- * home folder.
+ * without a workspace is asked about in its own checkout.
  */
 export function claudeCommandLister({
   agentLog,
@@ -240,12 +239,7 @@ export function claudeCommandLister({
       throw new ProtocolError('agent_unavailable', CLAUDE_NOT_INSTALLED)
     }
     // A workspace still being set up has no folder to ask in yet.
-    const cwd =
-      workspace?.state === 'ready'
-        ? workspace.directoryPath
-        : repo.kind === 'project'
-          ? homedir()
-          : repo.rootPath
+    const cwd = workspace?.state === 'ready' ? workspace.directoryPath : repo.rootPath
     return slashCommands({
       cwd,
       env,

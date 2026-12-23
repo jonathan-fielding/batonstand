@@ -28,8 +28,6 @@ export interface WorkspaceContext {
   remote?: string
   /** `owner/name` on GitHub, for pull request links. */
   githubRepo?: string
-  /** A project's workspace: its checkouts. `directory` then holds them and isn't one. */
-  checkouts?: readonly CheckoutContext[]
   /** The change it is part of, when other workspaces are in it too. */
   change?: {
     title: string
@@ -65,17 +63,6 @@ export interface ChangeChatContext {
 
 /** What a chat's first message is told about where it works. */
 export type ChatContext = WorkspaceContext | ChangeChatContext
-
-export interface CheckoutContext {
-  name: string
-  /** Its folder inside the workspace's. */
-  folder: string
-  repoRoot: string
-  branch: string
-  targetBranch: string
-  remote?: string
-  githubRepo?: string
-}
 
 export interface Attachment {
   /** Where the file was saved, under `.context/attachments/`. */
@@ -278,33 +265,6 @@ const CLOSING = [
   'If a message looks like it was meant for a different chat, ask before acting on it.',
 ]
 
-/** What one checkout of a project's workspace is, and the commands for it. */
-function checkoutLine(checkout: CheckoutContext): string {
-  const { folder, name, branch, targetBranch, remote, repoRoot } = checkout
-  const target = remote ? `${remote}/${targetBranch}` : targetBranch
-  return [
-    `- ${name} in ${folder}/, on branch ${branch}, merging into ${target}.`,
-    `  Changes: \`git -C ${folder} diff ${target}...\`.`,
-    ...(remote
-      ? [`  Pull request: \`gh pr create --base ${targetBranch}\`, run in ${folder}/.`]
-      : []),
-    `  The user's own checkout, to leave alone: ${repoRoot}.`,
-  ].join('\n')
-}
-
-function projectBlock(workspace: WorkspaceContext, checkouts: readonly CheckoutContext[]): string {
-  return instruction([
-    'You are working in Batonstand, a Mac app that runs coding agents side by side, each in its own workspace.',
-    `Your workspace is ${workspace.directory}, set up for this task. It is a plain folder, not a git repository: it holds a git worktree for each repository of the project.`,
-    ...checkouts.map(checkoutLine),
-    'Run git and gh inside the repository’s folder, and keep your work inside those folders.',
-    'No repository’s CLAUDE.md or AGENTS.md has been loaded: read it before you work in that repository.',
-    `${workspace.directory}/.context belongs to no repository: use it for notes, screenshots and files to share with other agents.`,
-    branchLine(workspace),
-    ...CLOSING,
-  ])
-}
-
 /** The block before the first message of a chat about a whole change. */
 function changeBlock({ directory, role, change }: ChangeChatContext): string {
   const workspaces = [
@@ -349,7 +309,6 @@ const INDEPENDENT = [
 /** The block before a session's first message. */
 export function workspaceBlock(workspace: ChatContext): string {
   if (!('repoRoot' in workspace)) return changeBlock(workspace)
-  if (workspace.checkouts) return projectBlock(workspace, workspace.checkouts)
   const target = workspace.remote
     ? `${workspace.remote}/${workspace.targetBranch}`
     : workspace.targetBranch

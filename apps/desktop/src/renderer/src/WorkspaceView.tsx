@@ -295,21 +295,12 @@ export function WorkspaceView({ workspace, repos }: { workspace: Workspace; repo
         ))}
     </>
   )
-  const project = workspace.checkouts.some((checkout) => checkout.folder)
-  const subtitleClass = 'truncate text-sm text-fg-muted'
-  const subtitle = project ? (
-    <p className={subtitleClass} title={workspace.directoryPath}>
-      {`${workspace.branch} in ${workspace.checkouts.map((c) => c.folder).join(', ')}`}
-    </p>
-  ) : (
-    <p className={subtitleClass} title={workspace.directoryPath}>
-      {`${workspace.branch} from ${workspace.targetBranch}`}
-    </p>
-  )
   const title = (
     <>
       {heading}
-      {subtitle}
+      <p className="truncate text-sm text-fg-muted" title={workspace.directoryPath}>
+        {`${workspace.branch} from ${workspace.targetBranch}`}
+      </p>
     </>
   )
 
@@ -326,7 +317,6 @@ export function WorkspaceView({ workspace, repos }: { workspace: Workspace; repo
             workspace={workspace}
             repos={repos}
             lead={heading}
-            subtitle={project ? subtitle : undefined}
             trailing={<OpenInButton workspaceId={workspace.id} />}
           />
         )}

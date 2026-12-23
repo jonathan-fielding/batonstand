@@ -295,7 +295,6 @@ export {
   siteElsewhere,
   withPort,
 } from './preview.ts'
-export { Checkout } from './projects.ts'
 export {
   awaitsExtensionPlan,
   EXPAND_TOOL_CALLS_SETTING,

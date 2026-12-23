@@ -6,7 +6,6 @@ import type { Database } from '../db/index.ts'
 import type { pullRequests } from '../db/schema.ts'
 import { findRemote, githubRepo } from '../git/repository.ts'
 import { fileIo } from '../sessions/enrich.ts'
-import { checkoutsOf } from '../workspaces/checkouts.ts'
 import { GitHubApiError, type GitHubClient } from './client.ts'
 import { fetchStatuses } from './pr-status.ts'
 
@@ -298,18 +297,16 @@ export function createPullRequestService({
   }
 
   async function runRefresh(workspaceId: string): Promise<void> {
-    const { workspace } = workspaceAndRepo(workspaceId)
+    const { workspace, repo } = workspaceAndRepo(workspaceId)
     // Archived, or the worktree not made yet (its branch may already be a pull request's).
     if (workspace.state === 'archived' || workspace.state === 'initializing') return
     const before = new Map(db.reads.listPullRequests(workspaceId).map((row) => [row.id, row.state]))
-    // A project's workspace has a branch, and maybe a pull request, in each repository.
-    for (const checkout of checkoutsOf(db, workspace)) {
-      const github = await repoOf(checkout.repo.rootPath)
-      // A branch still named after the workspace counts: a pull request opened from a terminal
-      // with `gh` needn't wait for the branch to be renamed.
-      if (!github || checkout.branch === checkout.targetBranch) continue
+    const github = await repoOf(repo.rootPath)
+    // A branch still named after the workspace counts: a pull request opened from a terminal
+    // with `gh` needn't wait for the branch to be renamed.
+    if (github && workspace.branch !== workspace.targetBranch) {
       const owner = github.split('/')[0]
-      const head = encodeURIComponent(`${owner}:${checkout.branch}`)
+      const head = encodeURIComponent(`${owner}:${workspace.branch}`)
       const { data: pulls } = await api.rest(
         'GET',
         `/repos/${github}/pulls?head=${head}&state=all&per_page=20`,
@@ -387,14 +384,11 @@ export function createPullRequestService({
    */
   async function afterTurn(workspaceId: string, turn: readonly SessionEvent[]): Promise<void> {
     try {
-      const { workspace } = workspaceAndRepo(workspaceId)
-      const found = await Promise.all(
-        checkoutsOf(db, workspace).map((checkout) => repoOf(checkout.repo.rootPath)),
-      )
-      const own = new Set(found.flatMap((github) => (github ? [github.toLowerCase()] : [])))
-      if (own.size === 0) return
-      const opened = openedPullRequests(turn).filter((pull) =>
-        own.has(pull.githubRepo.toLowerCase()),
+      const { workspace, repo } = workspaceAndRepo(workspaceId)
+      const own = (await repoOf(repo.rootPath))?.toLowerCase()
+      if (!own) return
+      const opened = openedPullRequests(turn).filter(
+        (pull) => pull.githubRepo.toLowerCase() === own,
       )
       for (const found of opened) {
         const pull = await fetchPull(found.githubRepo, found.number).catch(() => undefined)
