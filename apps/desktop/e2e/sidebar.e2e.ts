@@ -156,4 +156,23 @@ describe('the sidebar, end to end in the packaged app', () => {
     await expect.poll(() => page.locator('[data-change]').count()).toBe(5)
     expect(await page.locator('[data-change] li[data-workspace]').count()).toBe(5)
   })
+
+  it('regroups from Settings → Appearance, the same choice as the view menu', async () => {
+    // Grouped by change from the last test.
+    expect(await page.locator('[data-change]').count()).toBe(5)
+    await app.clickMenuItem('open-settings')
+    await page
+      .getByRole('navigation', { name: 'Settings' })
+      .getByRole('button', { name: 'Appearance', exact: true })
+      .click()
+    await page.getByLabel('Group workspaces by').selectOption('project')
+    await expect.poll(() => page.locator('[data-change]').count()).toBe(0)
+    await expect.poll(() => page.locator('[data-repo="web"]').count()).toBe(1)
+    // And back, from the sidebar's own menu.
+    await page.getByTestId('sidebar').getByRole('button', { name: 'View options' }).click()
+    expect(
+      await page.getByRole('menuitemradio', { name: 'Repository' }).getAttribute('aria-checked'),
+    ).toBe('true')
+    await page.keyboard.press('Escape')
+  })
 })

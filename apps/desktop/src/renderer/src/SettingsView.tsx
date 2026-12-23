@@ -124,8 +124,9 @@ const GROUPS = [
         id: 'appearance',
         icon: Palette,
         title: 'Appearance',
-        description: 'The app’s colours, in code and the terminal too.',
-        keywords: 'theme light dark system colours colors catppuccin gruvbox nord tokyo night',
+        description: 'The sidebar’s grouping, and the app’s colours, in code and the terminal too.',
+        keywords:
+          'sidebar group by repository status change ungrouped theme light dark system colours colors catppuccin gruvbox nord tokyo night',
       },
       {
         id: 'git',
