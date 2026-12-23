@@ -50,12 +50,7 @@
       ],
       "chosenAddresses": true,
       "secrets": true,
-      "workspaces": [
-        "create"
-      ],
       "events": [
-        "pullRequest.opened",
-        "pullRequest.merged",
         "change.pullRequests",
         "change.workspace.added"
       ],

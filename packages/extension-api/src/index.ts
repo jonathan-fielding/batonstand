@@ -153,7 +153,7 @@ export interface Workspace {
 }
 
 /**
- * Needs `workspaces:read` (or `create`). Repositories the user has turned the extension off in
+ * Needs `workspaces:read` (or `create`), or `changes:read` (or `create`). Repositories the user has turned the extension off in
  * are left out, with their workspaces, and no event about them is heard.
  */
 export interface Repositories {

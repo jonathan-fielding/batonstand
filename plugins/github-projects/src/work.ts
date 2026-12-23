@@ -1,4 +1,4 @@
-import type { ExtensionContext, PullRequestEvent } from '@batonstand/extension-api'
+import type { ExtensionContext } from '@batonstand/extension-api'
 import type { ChosenProject, Connection } from './connection.ts'
 import type { GitHub, Project } from './github.ts'
 import { draftFile, issueFile, itemReference, slug } from './issue.ts'
@@ -140,7 +140,6 @@ export function createWork(ctx: ExtensionContext, connection: Connection, status
     /** A badge for each of these items that has a change: its name and how many workspaces. */
     async changes(itemIds: string[]): Promise<Map<string, string>> {
       const found = new Map<string, string>()
-      if (typeof ctx.changes?.get !== 'function') return found
       const stored = new Set(await ctx.storage.kv.keys())
       const ids = new Map<string, string>()
       for (const itemId of itemIds) {
@@ -173,16 +172,11 @@ export function createWork(ctx: ExtensionContext, connection: Connection, status
       return found
     },
 
-    /** Asks how, then starts a workspace whose agent works on the item. */
+    /** Hands the item to Claude, as a change: a new one, or one that exists. */
     async assign(chosen: ChosenProject, project: Project, itemId: string): Promise<void> {
       const github = await connection.github()
       if (!github) throw new Error(NOT_CONNECTED)
-      const [repositories, item, started, last] = await Promise.all([
-        ctx.repositories.list(),
-        github.item(itemId),
-        ctx.storage.kv.get<string>(`item:${itemId}`),
-        ctx.storage.kv.get<string>('repository'),
-      ])
+      const [repositories, item] = await Promise.all([ctx.repositories.list(), github.item(itemId)])
       const { content } = item
       if (!content) throw new Error('Your token can’t read this item’s issue.')
       if (content.__typename === 'PullRequest') {
@@ -216,110 +210,46 @@ export function createWork(ctx: ExtensionContext, connection: Connection, status
       // The repository the issue is in, if Batonstand has it.
       const own = content.repository?.nameWithOwner.toLowerCase()
       const matched = repositories.find((one) => own && remoteName(one.remoteUrl) === own)
-      const closes = reference
-        ? ` When you open its pull request, write “Closes ${reference}” in the description.`
-        : ''
       const what = reference
         ? `the GitHub issue ${reference}`
         : `a draft issue of the project ${project.title}`
-      if (typeof ctx.changes?.start === 'function') {
-        // Each repository's pull request settles its own issue: the one that is in the
-        // repository the issue is in closes it, and the others only refer to it.
-        const links = reference
-          ? ` If your repository is ${own}, write “Closes ${reference}” in your pull request’s description; in any other, write “Part of ${reference}”.`
-          : ''
-        return startChange(github, project, itemId, {
-          ...(reference && { reference }),
-          file,
-          ...(matched && { matched: matched.id }),
-          message: `Read ${ctx.workspaceContext.directory}/${file.name}, ${what}, and implement it.${links}`,
-        })
-      }
-      // The first time in a project, where its items move is asked too, from its own statuses.
-      const workflow = await statuses.movesOf(project)
-      const askMoves = on('moveItems') && !workflow.chosen && !!workflow.field
-      const answer = await ctx.ui.showDialog({
-        title: `Assign ${reference ?? 'a draft'} to Claude`,
-        message: [
-          file.title,
-          'Claude gets it as a file, in a new workspace.',
-          started ? 'A workspace was already started for this item; this makes another.' : '',
-          askMoves
-            ? `Below, where ${project.title}’s items move as the work goes. It’s kept for the project: change it from the Project menu above the board.`
-            : '',
-        ]
-          .filter(Boolean)
-          .join('\n\n')
-          .slice(0, 2000),
-        confirmLabel: 'Start',
-        fields: [
-          {
-            id: 'repository',
-            label: 'Repository',
-            type: 'select',
-            value: matched?.id ?? last,
-            options: repositories.slice(0, 200).map(({ id, name }) => ({ value: id, label: name })),
-          },
-          { id: 'base', label: 'Base branch (empty for the repository’s default)' },
-          {
-            id: 'message',
-            label: 'First message',
-            type: 'multiline',
-            value: `Read ${ctx.workspaceContext.directory}/${file.name}, ${what}, and implement it.${closes}`,
-            required: true,
-          },
-          ...(askMoves ? statuses.fields(workflow.field, workflow.moves) : []),
-        ],
+      // Each repository's pull request settles its own issue: the one that is in the
+      // repository the issue is in closes it, and the others only refer to it.
+      const links = reference
+        ? ` If your repository is ${own}, write “Closes ${reference}” in your pull request’s description; in any other, write “Part of ${reference}”.`
+        : ''
+      return startChange(github, project, itemId, {
+        ...(reference && { reference }),
+        file,
+        ...(matched && { matched: matched.id }),
+        message: `Read ${ctx.workspaceContext.directory}/${file.name}, ${what}, and implement it.${links}`,
       })
-      if (!answer) return
-      if (askMoves) await statuses.keep(project, answer)
-      const repository = repositories.find((one) => one.id === answer.repository)
-      if (!repository) throw new Error('That repository is gone.')
-      const end = slug(file.title)
-      const name =
-        content.number !== undefined ? `issue-${content.number}` : `draft-${end || 'issue'}`
-      const { workspace } = await ctx.workspaces.create({
-        repositoryId: repository.id,
-        name: name.slice(0, 60),
-        // A project has no branches.
-        ...(repository.kind === 'repository'
-          ? {
-              branch:
-                content.number !== undefined
-                  ? `issue/${content.number}${end ? `-${end}` : ''}`
-                  : `draft/${end || 'issue'}`,
-              baseBranch: answer.base?.trim() || undefined,
-            }
-          : {}),
-        firstSession: {
-          message: answer.message ?? '',
-          title: reference ?? file.title.slice(0, 100),
-        },
-        files: [{ path: file.name, contents: file.contents }],
-      })
-      const link: Link = {
-        projectId: project.id,
-        itemId,
-        ...(reference ? { reference } : {}),
-        ...(file.subject ? { subject: file.subject } : {}),
+    },
+
+    /**
+     * Items assigned before changes were kept per workspace (`workspace:<id>`) move to the
+     * change that workspace is in, where the rest of this looks for them. Done once: what was
+     * moved is deleted.
+     */
+    async moveOldAssignments(): Promise<void> {
+      const old = (await ctx.storage.kv.keys()).filter((name) => name.startsWith('workspace:'))
+      if (old.length === 0) return
+      const changes = await ctx.changes.list({ includeArchived: true })
+      for (const name of old) {
+        const workspaceId = name.slice('workspace:'.length)
+        const link = await ctx.storage.kv.get<Link>(name)
+        const change = changes.find((one) => one.workspaceIds.includes(workspaceId))
+        if (link && change) {
+          if (!(await ctx.storage.kv.get(`change:${link.itemId}`))) {
+            await ctx.storage.kv.set(`change:${link.itemId}`, change.id)
+          }
+          const links = await linksOf(change.id)
+          if (!links.some((one) => one.itemId === link.itemId)) {
+            await ctx.storage.kv.set(`links:${change.id}`, [...links, link])
+          }
+        }
+        await ctx.storage.kv.delete(name)
       }
-      await ctx.storage.kv.set(`item:${itemId}`, workspace.id)
-      await ctx.storage.kv.set(`workspace:${workspace.id}`, link)
-      await ctx.storage.kv.set('repository', repository.id)
-      changed()
-      const where = workspace.branch ? ` on the branch \`${workspace.branch}\`` : ''
-      await attempt(
-        `Started ${reference ?? file.title}, but not all of it reached GitHub.`,
-        () => moveTo(github, link, 'start'),
-        async () => {
-          if (!on('comment') || !link.subject) return
-          await github.comment(
-            link.subject,
-            `Work started in Batonstand, in the workspace ${workspace.name}${where}.`,
-          )
-        },
-      )
-      changed()
     },
 
     /** Moves the items of a change as the change reaches each stage. */
@@ -359,28 +289,6 @@ export function createWork(ctx: ExtensionContext, connection: Connection, status
           () => moveTo(github, link, 'start'),
         )
       }
-      changed()
-    },
-
-    /** Moves the item of a workspace whose pull request was opened or merged. */
-    async pullRequest(what: 'opened' | 'merged', event: PullRequestEvent): Promise<void> {
-      const link = await ctx.storage.kv.get<Link>(`workspace:${event.workspaceId}`)
-      if (!link) return
-      // Each is passed on once, however often it's heard.
-      const done = `told:${what}:${event.url}`
-      if (await ctx.storage.kv.get(done)) return
-      const github = await connection.github()
-      if (!github) return
-      const told = await attempt(
-        `${link.reference ?? 'The draft'}’s pull request was ${what}, but not all of it reached GitHub.`,
-        () => moveTo(github, link, what === 'opened' ? 'review' : 'done'),
-        async () => {
-          // GitHub links a pull request that says it closes the issue; this says so either way.
-          if (what !== 'opened' || !on('comment') || !link.subject) return
-          await github.comment(link.subject, `Pull request opened: ${event.url}`)
-        },
-      )
-      if (told) await ctx.storage.kv.set(done, true)
       changed()
     },
   }

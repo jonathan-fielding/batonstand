@@ -373,6 +373,8 @@ beforeAll(async () => {
         folder,
         permissionsGranted: ['workspaces:create', 'sessions:create'],
       },
+      // What an extension that only starts changes has.
+      { name: 'changer', version: '1.0.0', folder, permissionsGranted: ['changes:create'] },
     ],
     spawn: async () => {
       const { port1, port2 } = new MessageChannel()
@@ -829,6 +831,12 @@ describe('what an extension may do to the app', () => {
     expect((await starter('list')).error).toMatch(/workspaces:read permission/)
   })
 
+  it('lists repositories for an extension that only starts changes', async () => {
+    const changer = probe('changer')
+    expect((await changer('repositories')).value).toHaveLength(1)
+    expect((await changer('list')).error).toMatch(/workspaces:read permission/)
+  })
+
   it('reads repositories and workspaces', async () => {
     expect((await run('repositories')).value).toMatchObject([
       { id: repoId, name: 'widgets', kind: 'repository', defaultBranch: 'main' },
@@ -1084,7 +1092,7 @@ describe('an extension turned off in a repository', () => {
 
     // The others run the same code, and are still on.
     const found = (await manager.searchMentions('AB', repoId)).results.map((one) => one.name)
-    expect(new Set(found)).toEqual(new Set(['nobody', 'starter']))
+    expect(new Set(found)).toEqual(new Set(['nobody', 'starter', 'changer']))
     expect(await manager.typedMentions(workspace, 'AB-1')).toEqual([])
     await expect(manager.resolveMention(workspace, mention)).rejects.toThrow(/turned off/)
     expect(await manager.agentTools(repoId)).toEqual([])
