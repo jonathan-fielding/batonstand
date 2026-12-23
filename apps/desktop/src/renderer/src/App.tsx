@@ -56,17 +56,16 @@ import { useArchivedWorkspaces, useCreateWorkspace, useWorkspaces } from './work
 
 /**
  * Whether a page has nothing for a right panel: Settings, the app's or a repository's,
- * the Dashboard and Artifacts. With no repository yet, the welcome keeps it.
+ * the Repositories page, the Dashboard and Artifacts. With no repository yet, the welcome keeps
+ * it on all of these but Repositories, which is the place to begin.
  */
 const hasNoRightPanel = (selection: Selection, hasRepos: boolean) =>
   selection?.kind === 'settings' ||
   selection?.kind === 'repo' ||
   selection?.kind === 'extension' ||
   selection?.kind === 'change' ||
-  (hasRepos &&
-    (selection?.kind === 'dashboard' ||
-      selection?.kind === 'artifacts' ||
-      selection?.kind === 'repositories'))
+  selection?.kind === 'repositories' ||
+  (hasRepos && (selection?.kind === 'dashboard' || selection?.kind === 'artifacts'))
 
 function statusText(status: BackendStatus | undefined): string {
   switch (status?.state) {
