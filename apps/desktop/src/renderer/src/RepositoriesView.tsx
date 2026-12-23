@@ -1,13 +1,28 @@
 import type { Repo, Workspace } from '@batonstand/protocol'
 import { useState } from 'react'
 import { useRemoveRequest } from './RemoveRepository.tsx'
-import { useAddRepository } from './repositories.ts'
+import { useAddRepository, useRepoDescription } from './repositories.ts'
 import { InitRepositoryDialog } from './Sidebar.tsx'
 import { useSelection } from './selection.ts'
 import { BUTTON, PAGE_TITLE, PRIMARY } from './ui.tsx'
 
 /** More repositories than this get a search box. */
 const SEARCH_FROM = 6
+
+/** What the repository says it is, under its name; nothing while it's looked up or if it's silent. */
+function Description({ repoId }: { repoId: string }) {
+  const found = useRepoDescription(repoId).data
+  if (!found) return null
+  return (
+    <p
+      data-testid="repo-description"
+      title={found.source === 'github' ? 'From GitHub' : 'From package.json'}
+      className="line-clamp-2 pb-1 text-sm text-fg-muted"
+    >
+      {found.text}
+    </p>
+  )
+}
 
 /** Every repository added to the app: where it is, and its workspaces. */
 export function RepositoriesView({
@@ -94,6 +109,7 @@ export function RepositoriesView({
             >
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="truncate text-sm font-medium">{repo.name}</span>
+                <Description repoId={repo.id} />
                 <span className="truncate text-xs text-fg-muted select-text" title={repo.rootPath}>
                   {repo.rootPath}
                 </span>

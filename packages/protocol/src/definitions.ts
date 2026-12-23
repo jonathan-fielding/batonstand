@@ -368,6 +368,18 @@ export const commands = {
     output: RepoHealth,
   }),
   /**
+   * What a repository says it is, for its card: its description on GitHub when its remote is
+   * there and the user is signed in, else the one in its package.json; null when neither has one.
+   */
+  'repos.description': defineCommand({
+    input: z.object({ id: z.string() }),
+    output: z.object({
+      description: z
+        .object({ text: z.string(), source: z.enum(['github', 'package.json']) })
+        .nullable(),
+    }),
+  }),
+  /**
    * Takes a repository out of the app, with its workspaces and their chats. Its workspaces are
    * archived first, keeping their branches; the repository's folder isn't touched. Fails,
    * changing nothing, while a workspace needs the user's say before it can be archived. Returns once the worktrees are gone.

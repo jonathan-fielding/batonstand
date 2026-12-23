@@ -85,6 +85,7 @@ import type { McpService } from './mcp/service.ts'
 import type { Notices } from './notices.ts'
 import { createOpenIn, type OpenInOptions } from './open-in/service.ts'
 import type { PluginService } from './plugins/service.ts'
+import { describeRepository } from './repos/description.ts'
 import { createReviewService } from './reviews/service.ts'
 import type { CommandHandlers, StreamHandlers } from './rpc-server.ts'
 import type { Secrets } from './secrets.ts'
@@ -953,6 +954,12 @@ export function createCommandHandlers({
         throw new ProtocolError('already_exists', `“${repo.name}” is already added.`)
       }
       return { repo: toRepo(repo) }
+    },
+    'repos.description': async ({ id }) => {
+      const repo = db.reads.getRepo(id)
+      if (!repo) throw new ProtocolError('not_found', 'That repository no longer exists.')
+      const found = await describeRepository(repo, githubApi)
+      return { description: found && { text: found.description, source: found.source } }
     },
     'repos.remove': async ({ id }) => {
       await remover.remove(id)

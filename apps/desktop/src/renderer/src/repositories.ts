@@ -10,6 +10,20 @@ import { useState } from 'react'
 
 const reposKey = ['repos'] as const
 
+/**
+ * What a repository says it is: GitHub's description, else its package.json's; null when
+ * neither has one. Kept for a while: it rarely changes, and GitHub is asked at most that often.
+ */
+export function useRepoDescription(repoId: string) {
+  return useQuery({
+    queryKey: ['repo-description', repoId],
+    queryFn: async () =>
+      unwrap(await window.api.invoke('repos.description', { id: repoId })).description,
+    staleTime: 10 * 60_000,
+    retry: false,
+  })
+}
+
 /** Repositories in sidebar order. */
 export function useRepos() {
   return useQuery({

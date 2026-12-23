@@ -114,4 +114,19 @@ describe('adding a repository, end to end in the packaged app', () => {
       .poll(() => page.getByRole('alert').textContent())
       .toContain('“my-app” is already added.')
   })
+
+  it('says on its card what a repository is, from its package.json when it isn’t on GitHub', async () => {
+    writeFileSync(
+      join(fixtures, 'service', 'package.json'),
+      JSON.stringify({ name: 'service', description: 'The billing service.' }),
+    )
+    await page.getByRole('button', { name: 'Repositories', exact: true }).click()
+    const card = (name: string) => page.locator(`li[data-repo-row="${name}"]`)
+    await card('service').waitFor()
+    await expect
+      .poll(() => card('service').getByTestId('repo-description').textContent())
+      .toBe('The billing service.')
+    // One with nothing to say has no line for it.
+    expect(await card('my-app').getByTestId('repo-description').count()).toBe(0)
+  })
 })
