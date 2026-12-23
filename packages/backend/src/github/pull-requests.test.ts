@@ -141,24 +141,6 @@ async function setup(exchanges: Exchange[], onMerged?: (pullRequest: PullRequest
   return { workspace, service, server, seen, changed }
 }
 
-describe('the prompts for a workspace of several checkouts', () => {
-  it('asks the agent about every repository, or the one named', () => {
-    const checkouts = [
-      { folder: 'api', targetBranch: 'main', remote: 'origin' },
-      { folder: 'web', targetBranch: 'develop' },
-    ]
-    const context = { branch: 'oak', targetBranch: 'main', checkouts }
-    for (const action of ['commitAndPush', 'createPullRequest', 'review'] as const) {
-      const prompt = agentActionPrompt(action, context)
-      expect(prompt).toContain('`api/`, merging into `origin/main`')
-      expect(prompt).toContain('`web/`, merging into `develop`')
-    }
-    expect(
-      agentActionPrompt('commitAndPush', { branch: 'oak', targetBranch: 'main', folder: 'web' }),
-    ).toMatch(/^This is about the repository in the `web\/` folder/)
-  })
-})
-
 describe('pull request URLs', () => {
   it('reads the repository and number', () => {
     expect(parsePullRequestUrl('https://github.com/acme/widgets/pull/12')).toEqual({

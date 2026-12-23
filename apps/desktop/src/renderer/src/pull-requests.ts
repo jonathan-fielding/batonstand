@@ -79,11 +79,10 @@ export function useAgentAction(workspaceId: string) {
  * Where the workspace's branch stands. Refreshed when its files change (the diff stream), and
  * every so often for what that doesn't see, such as a push from a terminal.
  */
-export function useBranchStatus(workspaceId: string, enabled: boolean, folder?: string) {
+export function useBranchStatus(workspaceId: string, enabled: boolean) {
   return useQuery({
-    queryKey: ['branch-status', workspaceId, folder ?? ''],
-    queryFn: async () =>
-      unwrap(await window.api.invoke('git.branchStatus', { workspaceId, folder })),
+    queryKey: ['branch-status', workspaceId],
+    queryFn: async () => unwrap(await window.api.invoke('git.branchStatus', { workspaceId })),
     enabled,
     refetchInterval: 10_000,
     retry: false,
@@ -91,11 +90,10 @@ export function useBranchStatus(workspaceId: string, enabled: boolean, folder?: 
 }
 
 /** Pulls the target branch into the workspace; the branch status is read again after. */
-export function usePullLatest(workspaceId: string, folder?: string) {
+export function usePullLatest(workspaceId: string) {
   const queryClient = useQueryClient()
   return useMutation<PullLatestResult, ProtocolError>({
-    mutationFn: async () =>
-      unwrap(await window.api.invoke('git.pullLatest', { workspaceId, folder })),
+    mutationFn: async () => unwrap(await window.api.invoke('git.pullLatest', { workspaceId })),
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: ['branch-status', workspaceId] })
       void window.api.invoke('pullRequests.refresh', { workspaceId })
@@ -103,22 +101,22 @@ export function usePullLatest(workspaceId: string, folder?: string) {
   })
 }
 
-/** The repository's branches a checkout can target; read when the picker opens. */
-export function useTargetBranches(workspaceId: string, enabled: boolean, folder?: string) {
+/** The repository's branches a workspace can target; read when the picker opens. */
+export function useTargetBranches(workspaceId: string, enabled: boolean) {
   return useQuery({
-    queryKey: ['target-branches', workspaceId, folder ?? ''],
-    queryFn: async () => unwrap(await window.api.invoke('git.branches', { workspaceId, folder })),
+    queryKey: ['target-branches', workspaceId],
+    queryFn: async () => unwrap(await window.api.invoke('git.branches', { workspaceId })),
     enabled,
     retry: false,
   })
 }
 
-/** Changes a checkout's target branch; the diff and git header are read again after. */
-export function useSetTargetBranch(workspaceId: string, folder?: string) {
+/** Changes a workspace's target branch; the diff and git header are read again after. */
+export function useSetTargetBranch(workspaceId: string) {
   const queryClient = useQueryClient()
   return useMutation<unknown, ProtocolError, string>({
     mutationFn: async (targetBranch) =>
-      unwrap(await window.api.invoke('git.setTargetBranch', { workspaceId, folder, targetBranch })),
+      unwrap(await window.api.invoke('git.setTargetBranch', { workspaceId, targetBranch })),
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['diff', workspaceId] }),

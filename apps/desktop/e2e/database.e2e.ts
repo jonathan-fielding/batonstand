@@ -35,7 +35,6 @@ describe('database, end to end in the packaged app', () => {
       'change_refs',
       'changes',
       'mcp_servers',
-      'project_repos',
       'pull_requests',
       'repos',
       'review_comments',
@@ -45,7 +44,6 @@ describe('database, end to end in the packaged app', () => {
       'spotlights',
       'terminals',
       'viewed_files',
-      'workspace_checkouts',
       'workspaces',
     ])
     expect(query('pragma journal_mode')).toBe('wal')

@@ -113,7 +113,8 @@ export const UsageEvents = {
   }),
   'usage.workspace.changed': z.strictObject({
     action: z.enum(['created', 'archived', 'removed']),
-    kind: z.enum(['repository', 'project']),
+    /** Always a repository's, kept for extensions that read it. */
+    kind: z.enum(['repository']),
   }),
   'usage.change.created': z.strictObject({
     changeCode: ChangeCode,

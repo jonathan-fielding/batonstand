@@ -103,7 +103,7 @@ import type { TerminalService } from './terminals/service.ts'
 import { createThemeService } from './themes/service.ts'
 import type { Usage } from './usage/usage.ts'
 import { type Archiver, archiveLogPath } from './workspaces/archive.ts'
-import { checkoutsOf, checkoutsOfAll } from './workspaces/checkouts.ts'
+import { requireCheckout } from './workspaces/checkouts.ts'
 import { createWorkspace, validBranchPrefix, type WorkspacePaths } from './workspaces/create.ts'
 import { shownName } from './workspaces/names.ts'
 import { createRepoRemover } from './workspaces/remove.ts'
@@ -222,40 +222,28 @@ function requireSessions(sessions: SessionService | undefined): SessionService {
   return sessions
 }
 
-const repoMapper = (db: Database) => (row: Parameters<typeof toRepo>[0]) =>
-  toRepo(
-    row,
-    row.kind === 'project' ? db.reads.listProjectRepos(row.id).map((member) => member.id) : [],
-  )
-
-function toRepo(
-  {
-    id,
-    kind,
-    name,
-    rootPath,
-    remoteUrl,
-    defaultBranch,
-    setupScript,
-    archiveScript,
-    runScript,
-    runMode,
-    actions,
-    deleteBranchOnArchive,
-    archiveOnMerge,
-    prompts,
-    previewUrls,
-    spotlightTesting,
-    excludedMcpServers,
-    excludedExtensions,
-    createdAt,
-  }: Omit<Repo, 'memberRepoIds'>,
-  memberRepoIds: string[],
-): Repo {
+function toRepo({
+  id,
+  name,
+  rootPath,
+  remoteUrl,
+  defaultBranch,
+  setupScript,
+  archiveScript,
+  runScript,
+  runMode,
+  actions,
+  deleteBranchOnArchive,
+  archiveOnMerge,
+  prompts,
+  previewUrls,
+  spotlightTesting,
+  excludedMcpServers,
+  excludedExtensions,
+  createdAt,
+}: Repo): Repo {
   return {
     id,
-    kind,
-    memberRepoIds,
     name,
     rootPath,
     remoteUrl,
@@ -336,7 +324,6 @@ function workspaceMapper(db: Database) {
   for (const link of db.reads.linkedPullRequests()) {
     linked.set(link.workspaceId, [...(linked.get(link.workspaceId) ?? []), link])
   }
-  const checkoutsFor = checkoutsOfAll(db)
   return (row: WorkspaceRow): Workspace => {
     const sessions = byWorkspace.get(row.id)
     const activity = activityOf(sessions?.statuses ?? [])
@@ -351,12 +338,6 @@ function workspaceMapper(db: Database) {
       branch: row.branch,
       targetBranch: row.targetBranch,
       directoryPath: row.directoryPath,
-      checkouts: checkoutsFor(row).map(({ repo, folder, branch, targetBranch }) => ({
-        repoId: repo.id,
-        folder,
-        branch,
-        targetBranch,
-      })),
       state: row.state,
       setupWaiting: isSetupWaiting(row.id),
       port: row.port,
@@ -423,33 +404,6 @@ export function createCommandHandlers({
   })
   /** A text setting, unless it's unset or blank. */
   const textSetting = (key: SettingKeyOf<string>) => db.reads.getSetting(key).trim() || undefined
-  /** The checkouts of a workspace that has files to work with. */
-  const requireCheckouts = (workspaceId: string) => {
-    const workspace = db.reads.getWorkspace(workspaceId)
-    const checkouts = workspace ? checkoutsOf(db, workspace) : []
-    const first = checkouts[0]
-    if (!workspace || !first) {
-      throw new ProtocolError('not_found', 'That workspace no longer exists.')
-    }
-    return { workspace, checkouts, first }
-  }
-  const checkoutNamed = (workspaceId: string, folder: string | undefined) => {
-    const found = requireCheckouts(workspaceId)
-    if (folder === undefined) return { ...found, checkout: found.first }
-    const checkout = found.checkouts.find((c) => c.folder === folder)
-    if (!checkout) throw new ProtocolError('not_found', `The workspace has no ${folder} folder.`)
-    return { ...found, checkout }
-  }
-  /** The checkout of a pull request's repository, going by its remote. */
-  const checkoutOfPull = async (workspaceId: string, name: string) => {
-    const { checkouts, first } = requireCheckouts(workspaceId)
-    if (checkouts.length === 1) return first
-    for (const checkout of checkouts) {
-      const remote = await findRemote(checkout.repo.rootPath)
-      if (githubRepo(remote?.url)?.toLowerCase() === name.toLowerCase()) return checkout
-    }
-    throw new ProtocolError('invalid_input', `None of the workspace’s repositories is ${name}.`)
-  }
   /** The message a git header button sends the workspace's agent. */
   /** What a pull request says about its change, when the change has several workspaces. */
   const changeNoteFor = (workspace: { id: string; changeId: string; dependsOn: string | null }) => {
@@ -473,48 +427,21 @@ export function createCommandHandlers({
   const actionMessage = async (
     workspaceId: string,
     action: AgentAction,
-    options: Pick<ActionContext, 'draft' | 'title' | 'body' | 'folder'> = {},
+    options: Pick<ActionContext, 'draft' | 'title' | 'body'> = {},
   ) => {
-    const { workspace, checkouts } = requireCheckouts(workspaceId)
+    const { workspace, checkout } = requireCheckout(db, workspaceId)
     const aboutPull =
       action === 'fixChecks' || action === 'addressReview' || action === 'resolveConflicts'
-    const open = aboutPull
-      ? db.reads.listPullRequests(workspaceId).find((pr) => pr.state === 'open')
-      : undefined
-    // What's about one pull request is about its repository's checkout.
-    let { checkout } = checkoutNamed(workspaceId, options.folder)
-    if (aboutPull && options.folder === undefined && open) {
-      checkout = await checkoutOfPull(workspaceId, open.githubRepo).catch(() => checkout)
-    }
-    const many = checkouts.length > 1
-    const workspaceRepo = db.reads.getRepo(workspace.repoId)
     const remote = await findRemote(checkout.repo.rootPath)
     const context: ActionContext = {
       branch: checkout.branch,
       targetBranch: checkout.targetBranch,
       remote: remote?.remote,
       ...options,
-      ...(many && { folder: checkout.folder }),
-    }
-    // Asked about the whole of a project's workspace.
-    if (many && options.folder === undefined && !aboutPull) {
-      context.folder = undefined
-      context.checkouts = await Promise.all(
-        checkouts.map(async ({ folder, targetBranch, repo }) => ({
-          folder,
-          targetBranch,
-          remote: (await findRemote(repo.rootPath))?.remote,
-        })),
-      )
     }
     if (action === 'createPullRequest') context.change = changeNoteFor(workspace)
     if (aboutPull) {
-      const github = githubRepo(remote?.url)?.toLowerCase()
-      const mine = many
-        ? db.reads
-            .listPullRequests(workspaceId)
-            .find((pr) => pr.state === 'open' && pr.githubRepo.toLowerCase() === github)
-        : open
+      const mine = db.reads.listPullRequests(workspaceId).find((pr) => pr.state === 'open')
       if (mine) context.pullRequest = { number: mine.number, githubRepo: mine.githubRepo }
       if (action === 'fixChecks' && mine?.status && githubApi) {
         context.failedChecks = await collectFailedChecks(
@@ -527,9 +454,7 @@ export function createCommandHandlers({
         context.prefersRebase = await prefersRebase(checkout.path)
       }
     }
-    // The project's own instructions (a project's workspace) come before its repository's.
-    const own = (key: RepoPromptKey) =>
-      repoPrompt(workspaceRepo?.prompts, key) ?? repoPrompt(checkout.repo.prompts, key)
+    const own = (key: RepoPromptKey) => repoPrompt(checkout.repo.prompts, key)
     if (action === 'review') {
       context.preferences = own('review') ?? textSetting(REVIEW_PREFERENCES_SETTING)
     } else if (action !== 'commitAndPush' && action !== 'addressReview') {
@@ -851,8 +776,7 @@ export function createCommandHandlers({
     }),
     'repos.health': async ({ id }) => {
       const repo = db.reads.getRepo(id)
-      if (!repo || repo.kind === 'project')
-        throw new ProtocolError('not_found', 'No such repository.')
+      if (!repo) throw new ProtocolError('not_found', 'No such repository.')
       return repoHealth(repo.rootPath, repo.setupScript)
     },
     'claude.defaultModel': async () => ({ model: (await sessions?.defaultModel()) ?? null }),
@@ -917,7 +841,7 @@ export function createCommandHandlers({
         throw new ProtocolError('invalid_input', `${row.githubRepo} doesn’t allow auto-merge.`)
       }
       // Merge exactly what the workspace has, and only if GitHub has the same.
-      const checkout = await checkoutOfPull(row.workspaceId, row.githubRepo)
+      const { checkout } = requireCheckout(db, row.workspaceId)
       const sha = await localHead(checkout.path)
       let githubHead = status.headSha
       if (sha !== githubHead) {
@@ -973,41 +897,31 @@ export function createCommandHandlers({
       await service.refresh(row.workspaceId)
       return {}
     },
-    'git.branchStatus': async ({ workspaceId, folder }) => {
-      const { workspace, checkout } = checkoutNamed(workspaceId, folder)
+    'git.branchStatus': async ({ workspaceId }) => {
+      const { workspace, checkout } = requireCheckout(db, workspaceId)
       if (workspace.state === 'archived' || !existsSync(checkout.path)) {
         throw new ProtocolError('invalid_input', 'The workspace has no files.')
       }
       return branchStatus(checkout.path, checkout.targetBranch)
     },
-    'git.pullLatest': async ({ workspaceId, folder }) => {
-      const { workspace, checkout } = checkoutNamed(workspaceId, folder)
+    'git.pullLatest': async ({ workspaceId }) => {
+      const { workspace, checkout } = requireCheckout(db, workspaceId)
       if (workspace.state === 'archived' || !existsSync(checkout.path)) {
         throw new ProtocolError('invalid_input', 'The workspace has no files.')
       }
       return pullLatest(checkout.path, checkout.targetBranch)
     },
-    'git.branches': async ({ workspaceId, folder }) => {
-      const { checkout } = checkoutNamed(workspaceId, folder)
+    'git.branches': async ({ workspaceId }) => {
+      const { checkout } = requireCheckout(db, workspaceId)
       return { branches: await listBranches(checkout.repo.rootPath) }
     },
-    'git.setTargetBranch': async ({ workspaceId, folder, targetBranch }) => {
-      const { workspace, checkouts, checkout } = checkoutNamed(workspaceId, folder)
+    'git.setTargetBranch': async ({ workspaceId, targetBranch }) => {
+      const { workspace, checkout } = requireCheckout(db, workspaceId)
       const branch = targetBranch.replace(/^refs\/heads\//, '')
       if (!(await listBranches(checkout.repo.rootPath)).includes(branch)) {
         throw new ProtocolError('invalid_input', `There’s no branch ${branch} in this repository.`)
       }
-      if (checkout.folder) {
-        await db.write('updateCheckout', {
-          workspaceId,
-          folder: checkout.folder,
-          targetBranch: branch,
-        })
-      }
-      // The workspace itself says the first one's.
-      if (checkout.folder === checkouts[0]?.folder) {
-        await db.write('updateWorkspace', { id: workspace.id, targetBranch: branch })
-      }
+      await db.write('updateWorkspace', { id: workspace.id, targetBranch: branch })
       sidebarUpdates?.notify()
       return {}
     },
@@ -1019,7 +933,7 @@ export function createCommandHandlers({
     'reviews.prompt': async ({ workspaceId }) => ({
       message: await actionMessage(workspaceId, 'review'),
     }),
-    'repos.list': () => ({ repos: db.reads.listRepos().map(repoMapper(db)) }),
+    'repos.list': () => ({ repos: db.reads.listRepos().map(toRepo) }),
     'repos.add': async ({ path, init }) => {
       if (init) await initRepository(path)
       const info = await inspectRepository(path)
@@ -1027,7 +941,7 @@ export function createCommandHandlers({
       if (existing) {
         throw new ProtocolError('already_exists', `“${repo.name}” is already added.`)
       }
-      return { repo: repoMapper(db)(repo) }
+      return { repo: toRepo(repo) }
     },
     'repos.remove': async ({ id }) => {
       await remover.remove(id)
@@ -1036,15 +950,9 @@ export function createCommandHandlers({
     'repos.promptPreview': async ({ id, key, text }) => {
       const repo = db.reads.getRepo(id)
       if (!repo) throw new ProtocolError('not_found', 'That repository no longer exists.')
-      return { text: promptPreview(key, repo.kind === 'project', text) }
+      return { text: promptPreview(key, text) }
     },
     'repos.update': async ({ id, setupScript, archiveScript, runScript, prompts, ...settings }) => {
-      if (settings.spotlightTesting && db.reads.getRepo(id)?.kind === 'project') {
-        throw new ProtocolError(
-          'invalid_input',
-          'Spotlight testing works in a repository’s folder, which a project doesn’t have.',
-        )
-      }
       // First, so the setting isn't off while the repository's folder is still Spotlight's.
       if (settings.spotlightTesting === false) await spotlight?.stop(id)
       /** A blank script is no script. */
@@ -1065,7 +973,7 @@ export function createCommandHandlers({
       if (settings.excludedExtensions) sessions?.refreshRunners()
       // Terminals of actions that are gone go with them.
       await terminals?.prune(repo.id)
-      return { repo: repoMapper(db)(repo) }
+      return { repo: toRepo(repo) }
     },
     'changes.list': ({ archived }) => ({
       changes: db.reads.listChanges({ archived }).map(changeViews(db)),
@@ -1333,7 +1241,7 @@ export function createCommandHandlers({
       for (const workspace of db.reads.listChangeWorkspaces(id)) {
         if (workspace.archivedAt !== null) continue
         try {
-          const { checkout } = checkoutNamed(workspace.id, undefined)
+          const { checkout } = requireCheckout(db, workspace.id)
           if (!existsSync(checkout.path)) throw new Error('The workspace has no files.')
           found.push({
             workspaceId: workspace.id,
@@ -1445,7 +1353,7 @@ export function createCommandHandlers({
       for (const workspace of db.reads.listChangeWorkspaces(id)) {
         if (workspace.archivedAt !== null) continue
         try {
-          const { checkout } = checkoutNamed(workspace.id, undefined)
+          const { checkout } = requireCheckout(db, workspace.id)
           if (workspace.state !== 'ready' || !existsSync(checkout.path)) {
             throw new Error('The workspace isn’t ready.')
           }
@@ -1544,8 +1452,6 @@ export function createCommandHandlers({
     'repos.branches': async ({ id }) => {
       const repo = db.reads.getRepo(id)
       if (!repo) throw new ProtocolError('not_found', 'That repository no longer exists.')
-      // A project's workspaces start from each repository's default branch.
-      if (repo.kind === 'project') return { branches: [], defaultBranch: repo.defaultBranch }
       return { branches: await listBranches(repo.rootPath), defaultBranch: repo.defaultBranch }
     },
     'workspaces.runSetup': async ({ id }) => {

@@ -6,7 +6,7 @@ import { useChanges } from './changes.ts'
 import { useSelection } from './selection.ts'
 import { useSidebarView } from './sidebar-data.ts'
 
-/** The repository or project the user asked to remove, until they've answered. */
+/** The repository the user asked to remove, until they’ve answered. */
 export const useRemoveRequest = create<{
   id: string | null
   ask(id: string): void
@@ -99,7 +99,7 @@ function Confirm({ repo, workspaces }: { repo: Repo; workspaces: Workspace[] }) 
   )
 }
 
-/** The dialog for the repository or project being removed, if any. */
+/** The dialog for the repository being removed, if any. */
 export function RemoveRepositoryDialog({
   repos,
   workspaces,

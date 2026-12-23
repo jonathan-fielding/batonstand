@@ -10,9 +10,7 @@ import {
   type ReviewThread,
 } from '@batonstand/protocol'
 import type { Database } from '../db/index.ts'
-import { comparedAt } from '../diff/compared.ts'
 import { MAX_PATCH_BYTES, readBlobLines, splitLines } from '../git/diff.ts'
-import { checkoutsOf } from '../workspaces/checkouts.ts'
 import { type Anchor, placeAnchor, takeAnchor } from './anchor.ts'
 import { type AttachedThread, reviewDocument } from './attachment.ts'
 
@@ -115,16 +113,13 @@ export function createReviewService(db: Database): ReviewService {
 
   return {
     async list(workspaceId, compared) {
-      const checkouts = checkoutsOf(db, workspaceFor(workspaceId))
+      const { directoryPath } = workspaceFor(workspaceId)
       // Each file is read once, however many comments it has.
       const files = new Map<string, Promise<string[] | undefined>>()
       const linesOf = (side: DiffSide, path: string) => {
         const key = `${side}:${path}`
-        const read = async () => {
-          const found = comparedAt(checkouts, compared, path)
-          const revision = side === 'new' ? found.tree : found.base
-          return readBlobLines(found.checkout.path, revision, found.path)
-        }
+        const read = () =>
+          readBlobLines(directoryPath, side === 'new' ? compared.tree : compared.base, path)
         const lines = files.get(key) ?? read()
         files.set(key, lines)
         return lines
@@ -151,13 +146,12 @@ export function createReviewService(db: Database): ReviewService {
     },
 
     async add({ workspaceId, base, tree, path, oldPath, side, body, author = 'user', ...range }) {
-      const checkouts = checkoutsOf(db, workspaceFor(workspaceId))
+      const { directoryPath } = workspaceFor(workspaceId)
       // Read from the trees the user was looking at: the file may have moved on since.
-      const found = comparedAt(checkouts, { base, tree }, path)
       const lines = await readBlobLines(
-        found.checkout.path,
-        side === 'new' ? found.tree : found.base,
-        side === 'old' && oldPath !== undefined ? found.pathOf(oldPath) : found.path,
+        directoryPath,
+        side === 'new' ? tree : base,
+        side === 'old' && oldPath !== undefined ? oldPath : path,
       )
       const anchor: Anchor | undefined = lines && takeAnchor(lines, range as LineRange)
       if (!anchor) throw new ProtocolError('invalid_input', 'Those lines aren’t in the file.')

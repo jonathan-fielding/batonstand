@@ -4,14 +4,13 @@ import type { ArtifactService } from '../artifacts/service.ts'
 import type { Database } from '../db/index.ts'
 import type { SpotlightService } from '../spotlight/service.ts'
 import type { Archiver } from './archive.ts'
-import { checkoutsOf } from './checkouts.ts'
 import { shownName } from './names.ts'
 
 type WorkspaceRow = NonNullable<ReturnType<Database['reads']['getWorkspace']>>
 type RepoRow = NonNullable<ReturnType<Database['reads']['getRepo']>>
 
 /**
- * Removing a repository or project from the app. Its workspaces are archived first, so their
+ * Removing a repository from the app. Its workspaces are archived first, so their
  * work is saved in the repository and their worktrees go, and their branches are kept. Then
  * everything the app holds about it is forgotten. The repository's folder isn't touched.
  */
@@ -36,37 +35,9 @@ export function createRepoRemover({
       (workspace) => workspace.repoId === repoId,
     )
 
-  /** A project that has the repository, or a workspace with a checkout of it. */
-  function projectHolding(repoId: string): RepoRow | undefined {
-    return db.reads
-      .listRepos()
-      .find(
-        (project) =>
-          project.kind === 'project' &&
-          (db.reads.listProjectRepos(project.id).some((member) => member.id === repoId) ||
-            workspacesOf(project.id).some((workspace) =>
-              db.reads.listCheckouts(workspace.id).some((checkout) => checkout.repoId === repoId),
-            )),
-      )
-  }
-
-  function requireUnheld(repo: RepoRow) {
-    const project = repo.kind === 'repository' ? projectHolding(repo.id) : undefined
-    if (!project) return
-    const member = db.reads.listProjectRepos(project.id).some(({ id }) => id === repo.id)
-    throw new ProtocolError(
-      'invalid_input',
-      member
-        ? `“${repo.name}” is part of the project “${project.name}”. Take it out of the ` +
-            'project, or remove the project, first.'
-        : `The project “${project.name}” has workspaces with a copy of “${repo.name}”. ` +
-            'Remove the project first.',
-    )
-  }
-
-  /** Whether the repositories a workspace has checkouts of are still where they were. */
+  /** Whether the workspace's repository is still where it was. */
   const reachable = (workspace: WorkspaceRow) =>
-    checkoutsOf(db, workspace).every(({ repo }) => existsSync(repo.rootPath))
+    existsSync(db.reads.getRepo(workspace.repoId)?.rootPath ?? '')
 
   function requireArchiver() {
     if (!archiver) throw new ProtocolError('internal', 'Archiving isn’t available.')
@@ -89,15 +60,12 @@ export function createRepoRemover({
   }
 
   async function removeNow(repo: RepoRow) {
-    requireUnheld(repo)
     const active = workspacesOf(repo.id).filter((workspace) => workspace.state !== 'archived')
     for (const workspace of active) {
       if (reachable(workspace)) await requireArchivable(workspace)
     }
     // The folder is put back first. One that's gone has nothing to put back.
-    await spotlight?.stop(repo.id, {
-      leave: repo.kind === 'repository' && !existsSync(repo.rootPath),
-    })
+    await spotlight?.stop(repo.id, { leave: !existsSync(repo.rootPath) })
     for (const workspace of active) {
       // Without its repository nothing can be saved, so its folder is left as it is.
       if (!reachable(workspace)) await requireArchiver().release(workspace.id)
@@ -109,8 +77,6 @@ export function createRepoRemover({
         await artifacts?.remove(artifact.id)
       }
     }
-    // A project may have taken it while the workspaces were being archived.
-    requireUnheld(repo)
     const affected = [...new Set(workspacesOf(repo.id).map((w) => w.changeId))]
     await db.write('removeRepo', { id: repo.id })
     // A change with nothing left goes; one with other workspaces carries on, and says so.

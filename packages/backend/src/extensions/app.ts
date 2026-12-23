@@ -143,7 +143,7 @@ export function createExtensionApp({
 
   async function checkBranch(repositoryId: string, branch: string): Promise<void> {
     const repo = db.reads.getRepo(repositoryId)
-    if (repo?.kind !== 'repository') return
+    if (!repo) return
     // `@{…}` would name another branch.
     const valid =
       !branch.includes('@{') &&
@@ -233,7 +233,7 @@ export function createExtensionApp({
         .map((repo) => ({
           id: repo.id,
           name: repo.name,
-          kind: repo.kind,
+          kind: 'repository' as const,
           defaultBranch: repo.defaultBranch,
           remoteUrl: repo.remoteUrl,
         }))

@@ -61,17 +61,6 @@ export const WorkspaceItem = z.object({
   status: z.enum(WORKSPACE_STATUSES),
   createdAt: z.number(),
   lastActivityAt: z.number().nullable(),
-  /** A project's workspace only: its repositories' checkouts, in folders of `path`. */
-  checkouts: z
-    .array(
-      z.object({
-        repositoryId: z.string(),
-        directory: z.string(),
-        branch: z.string(),
-        targetBranch: z.string(),
-      }),
-    )
-    .optional(),
 })
 export type WorkspaceItem = z.infer<typeof WorkspaceItem>
 
@@ -97,8 +86,6 @@ export const RepositoryItem = z.object({
   path: z.string(),
   defaultBranch: z.string(),
   remoteUrl: z.string().nullable(),
-  /** A project only (it has no path of its own): the repositories it groups. */
-  repositoryIds: z.array(z.string()).optional(),
 })
 export type RepositoryItem = z.infer<typeof RepositoryItem>
 

@@ -3,7 +3,6 @@ import type { Logger } from '@batonstand/logger'
 import type { Database } from '../db/index.ts'
 import { git } from '../git/git.ts'
 import type { SessionLog } from '../sessions/log.ts'
-import { checkoutsOf } from '../workspaces/checkouts.ts'
 import { CHECKPOINT_REFS } from './checkpointer.ts'
 
 /** How long a checkpoint nothing can use any more is still kept. */
@@ -50,10 +49,9 @@ export async function pruneCheckpoints({
   let deleted = 0
   for (const repo of db.reads.listRepos()) {
     if (!existsSync(repo.rootPath)) continue
-    // A project's workspaces have checkpoints in each of their repositories.
     const sessions = new Set(
       workspaces
-        .filter((w) => checkoutsOf(db, w).some((checkout) => checkout.repo.id === repo.id))
+        .filter((w) => w.repoId === repo.id)
         .flatMap((w) => db.reads.listSessions(w.id).map((s) => s.id)),
     )
     const refs = await git(repo.rootPath, ['for-each-ref', '--format=%(refname)', CHECKPOINT_REFS])

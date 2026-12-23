@@ -1,6 +1,5 @@
 import type {
   AgentAction,
-  Checkout,
   GitHubState,
   MergeMethod,
   PullRequest,
@@ -266,67 +265,28 @@ function CreatePullRequestButton({
 
 /**
  * A workspace's header: its title, with Open in (`trailing`) and its git buttons, and below it
- * the pull request; for a project's workspace, a line for each repository instead. The menu's
- * git commands go to the first line with an open pull request.
+ * the pull request.
  */
 export function WorkspaceGitActions({
   workspace,
   repos,
   lead,
-  subtitle,
   trailing,
 }: {
   workspace: Workspace
   repos: Repo[]
   lead: ReactNode
-  /** In a project's workspace, the line under the title; one repository's draws its own. */
-  subtitle?: ReactNode
   trailing: ReactNode
 }) {
-  const pullRequests = usePullRequests(workspace.id)
-  const gitHub = useGitHubStatus()?.state
-  const [first, ...others] = workspace.checkouts
-  const repoOf = (checkout: Checkout | undefined) => repos.find((r) => r.id === checkout?.repoId)
-  if (others.length === 0 && !first?.folder) {
-    return (
-      <GitActions
-        workspace={workspace}
-        repo={repoOf(first)}
-        pullRequests={pullRequests}
-        gitHub={gitHub}
-        primary
-        lead={lead}
-        trailing={trailing}
-      />
-    )
-  }
-  const rows = workspace.checkouts.map((checkout) => ({ checkout, repo: repoOf(checkout) }))
-  const owner = (pr: PullRequest) =>
-    rows.find((row) => gitHubName(row.repo?.remoteUrl) === pr.githubRepo.toLowerCase()) ?? rows[0]
-  const lines = rows.map((row) => ({
-    ...row,
-    pullRequests: pullRequests?.filter((pr) => owner(pr) === row),
-  }))
-  const primary = lines.find((line) => line.pullRequests?.some((pr) => pr.state === 'open'))
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-3">
-        <div className="min-w-0 flex-1">{lead}</div>
-        {trailing}
-      </div>
-      {subtitle}
-      {lines.map((line) => (
-        <GitActions
-          key={line.checkout.folder}
-          workspace={workspace}
-          repo={line.repo}
-          checkout={line.checkout}
-          pullRequests={line.pullRequests}
-          gitHub={gitHub}
-          primary={line === (primary ?? lines[0])}
-        />
-      ))}
-    </div>
+    <GitActions
+      workspace={workspace}
+      repo={repos.find((r) => r.id === workspace.repoId)}
+      pullRequests={usePullRequests(workspace.id)}
+      gitHub={useGitHubStatus()?.state}
+      lead={lead}
+      trailing={trailing}
+    />
   )
 }
 
@@ -338,38 +298,31 @@ export function WorkspaceGitActions({
 function GitActions({
   workspace,
   repo,
-  checkout,
   pullRequests,
   gitHub,
-  primary,
   lead,
   trailing,
 }: {
   workspace: Workspace
   repo: Repo | undefined
-  /** In a project's workspace, the one this line is about. */
-  checkout?: Checkout
   pullRequests: PullRequest[] | undefined
   /** The app's GitHub connection; undefined until known. */
   gitHub: GitHubState | undefined
-  /** The line that answers the menu, and that links pull requests. */
-  primary: boolean
-  /** A workspace with one repository: its title, which this line sits beside. */
-  lead?: ReactNode
-  /** And what goes after the buttons, beside the title. */
-  trailing?: ReactNode
+  /** Its title, which the buttons sit beside. */
+  lead: ReactNode
+  /** And what goes after the buttons. */
+  trailing: ReactNode
 }) {
-  const folder = checkout?.folder
   const shown = shownPullRequest(pullRequests)
   const ready = workspace.state === 'ready'
-  const branch = useBranchStatus(workspace.id, ready, folder)
+  const branch = useBranchStatus(workspace.id, ready)
   const action = useAgentAction(workspace.id)
-  const pull = usePullLatest(workspace.id, folder)
+  const pull = usePullLatest(workspace.id)
   const behindTarget = branch.data?.behindTarget ?? 0
   const [retargeting, setRetargeting] = useState(false)
   const [picked, setPicked] = useState('')
-  const targets = useTargetBranches(workspace.id, retargeting, folder)
-  const setTarget = useSetTargetBranch(workspace.id, folder)
+  const targets = useTargetBranches(workspace.id, retargeting)
+  const setTarget = useSetTargetBranch(workspace.id)
   const { link, unlink, close, markReady } = usePullRequestLinks(workspace.id)
   const [closing, setClosing] = useState<PullRequest>()
   const [linking, setLinking] = useState(false)
@@ -395,10 +348,9 @@ function GitActions({
   // Left out when the badge already says it: closed, merged, loading, or the checks.
   const label = shown && saysAlready(state.kind, shown) ? '' : state.label
 
-  /** From the menu, about the whole workspace; from a button, about this line's repository. */
-  const run = (name: AgentAction, draft?: boolean, whole?: boolean) => {
+  const run = (name: AgentAction, draft?: boolean) => {
     if (!ready || action.isPending) return
-    action.mutate({ action: name, ...(draft && { draft }), ...(!whole && { folder }) })
+    action.mutate({ action: name, ...(draft && { draft }) })
   }
   const act = (what: PrButtonAction) => {
     if (what === 'archive') useArchiveRequests.getState().archive(workspace.id)
@@ -420,10 +372,8 @@ function GitActions({
   useEffect(() => {
     if (!request || request.at === handled.current) return
     handled.current = request.at
-    if (!primary || request.workspaceId !== workspace.id) return
-    // Another repository of a project may still need one.
-    if (request.action === 'createPullRequest' && !checkout && shown?.state === 'open') return
-    run(request.action, false, true)
+    if (request.workspaceId !== workspace.id) return
+    run(request.action)
   })
 
   // ⇧⌘G, ⇧⌘M and ⇧⌘X from the menu. A key press asks before it merges.
@@ -439,7 +389,7 @@ function GitActions({
       ? method !== undefined
       : false
   useCommands((command) => {
-    if (!primary || document.querySelector('dialog[open]')) return
+    if (document.querySelector('dialog[open]')) return
     const say = (text: string) => setNothing({ text })
     if (command === 'pull-latest') {
       if (!busy) pull.mutate()
@@ -571,13 +521,13 @@ function GitActions({
       data-testid="pull-latest"
       className={BUTTON}
       disabled={busy}
-      title={`Fetch and bring this branch up to date with ${checkout?.targetBranch ?? 'its target'} (${shortcut('pull-latest')})`}
+      title={`Fetch and bring this branch up to date with ${workspace.targetBranch} (${shortcut('pull-latest')})`}
       onClick={() => pull.mutate()}
     >
       {pull.isPending ? 'Pulling…' : `Pull latest (${behindTarget} behind)`}
     </button>
   )
-  const currentTarget = checkout?.targetBranch ?? workspace.targetBranch
+  const currentTarget = workspace.targetBranch
   const targetButton = (
     <button
       type="button"
@@ -621,8 +571,7 @@ function GitActions({
       aria-label="Link a pull request"
       aria-expanded={linking}
       title="Link a pull request by its URL"
-      // Kept in place on the other lines, so their buttons line up.
-      className={`${BUTTON} flex items-center self-stretch text-fg-muted ${primary ? '' : 'invisible'}`}
+      className={`${BUTTON} flex items-center self-stretch text-fg-muted`}
       onClick={() => setLinking(!linking)}
     >
       <Link2 className="size-4" aria-hidden />
@@ -631,53 +580,25 @@ function GitActions({
 
   return (
     <div className="flex flex-col gap-2">
-      {lead !== undefined ? (
-        <>
-          {/* The title, with the buttons that are always there beside it; the pull request on a
-              line of its own below, when there's one to show. */}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <div className="min-w-40 flex-1">{lead}</div>
-            <div className="flex shrink-0 items-center gap-2">
-              {approve}
-              {pullButton}
-              {commit}
-              {linkButton}
-              {trailing}
-            </div>
-          </div>
-          {/* A project's workspace has its own line under the title; one repository's is here. */}
-          {!checkout && (
-            <p className="-mt-1 truncate text-sm text-fg-muted" title={workspace.directoryPath}>
-              {workspace.branch} from {targetButton}
-            </p>
-          )}
-          {(pullRequest || nextStep) && (
-            <div data-testid="git-actions" className="flex flex-wrap items-center gap-2">
-              {pullRequest}
-              {nextStep}
-            </div>
-          )}
-        </>
-      ) : (
-        <div
-          data-testid="git-actions"
-          data-repository={folder}
-          className="flex w-full flex-wrap items-center justify-end gap-2"
-        >
-          {checkout && (
-            <span
-              className={`truncate text-sm font-medium ${shown || creates || label ? '' : 'mr-auto'}`}
-            >
-              {checkout.folder}
-              <span className="font-normal text-fg-muted"> → {targetButton}</span>
-            </span>
-          )}
-          {pullRequest}
-          {nextStep}
+      {/* The title, with the buttons that are always there beside it; the pull request on a
+          line of its own below, when there's one to show. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="min-w-40 flex-1">{lead}</div>
+        <div className="flex shrink-0 items-center gap-2">
           {approve}
           {pullButton}
           {commit}
           {linkButton}
+          {trailing}
+        </div>
+      </div>
+      <p className="-mt-1 truncate text-sm text-fg-muted" title={workspace.directoryPath}>
+        {workspace.branch} from {targetButton}
+      </p>
+      {(pullRequest || nextStep) && (
+        <div data-testid="git-actions" className="flex flex-wrap items-center gap-2">
+          {pullRequest}
+          {nextStep}
         </div>
       )}
       {linking && (
@@ -710,7 +631,7 @@ function GitActions({
       )}
       {retargeting && (
         <ConfirmDialog
-          title={`Change target branch${folder ? ` of ${folder}` : ''}`}
+          title="Change target branch"
           confirmLabel={setTarget.isPending ? 'Changing…' : 'Change target'}
           busy={setTarget.isPending}
           disabled={!picked || picked === currentTarget}

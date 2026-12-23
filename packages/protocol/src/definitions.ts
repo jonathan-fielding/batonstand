@@ -30,7 +30,6 @@ import { Notice } from './notices.ts'
 import { openInCommands } from './open-in.ts'
 import { pluginCommands } from './plugins.ts'
 import { MAX_PREVIEW_URLS, PreviewUrl } from './preview.ts'
-import { Checkout } from './projects.ts'
 import { FOLLOW_UP_MODES } from './queue.ts'
 import { RepoPromptKey, RepoPrompts } from './repo-prompts.ts'
 import { reviewCommands } from './review.ts'
@@ -115,9 +114,6 @@ const MessageText = z
 export const Repo = z.object({
   id: z.string(),
   name: z.string(),
-  /** A project has no folder of its own: it groups the repositories in `memberRepoIds`. */
-  kind: z.enum(['repository', 'project']),
-  memberRepoIds: z.array(z.string()),
   /** The repository's top-level folder. */
   rootPath: z.string(),
   remoteUrl: z.string().nullable(),
@@ -174,8 +170,6 @@ export const Workspace = z.object({
   branch: z.string(),
   targetBranch: z.string(),
   directoryPath: z.string(),
-  /** Its repositories' checkouts: one, or for a project's workspace one for each. */
-  checkouts: z.array(Checkout),
   state: WorkspaceState,
   /** Its setup script is waiting for others to finish: only so many run at once. */
   setupWaiting: z.boolean(),
@@ -285,8 +279,6 @@ export type ArchiveCheck = z.infer<typeof ArchiveCheck>
 export const RestoreConflict = z.object({
   reason: z.enum(['branchTaken', 'branchDiverged', 'branchDeleted']),
   branch: z.string(),
-  /** In a project's workspace, the checkout it's about. */
-  repository: z.string().optional(),
 })
 export type RestoreConflict = z.infer<typeof RestoreConflict>
 
@@ -376,16 +368,15 @@ export const commands = {
     output: RepoHealth,
   }),
   /**
-   * Takes a repository or project out of the app, with its workspaces and their chats. Its
-   * workspaces are archived first, keeping their branches; the repository's folder isn't
-   * touched. Fails, changing nothing, while a project has the repository or a workspace needs
-   * the user's say before it can be archived. Returns once the worktrees are gone.
+   * Takes a repository out of the app, with its workspaces and their chats. Its workspaces are
+   * archived first, keeping their branches; the repository's folder isn't touched. Fails,
+   * changing nothing, while a workspace needs the user's say before it can be archived. Returns once the worktrees are gone.
    */
   'repos.remove': defineCommand({
     input: z.object({ id: z.string() }),
     output: z.object({}),
   }),
-  /** Changes a repository's or project's settings. */
+  /** Changes a repository's settings. */
   'repos.update': defineCommand({
     input: z.object({
       id: z.string(),
@@ -910,28 +901,26 @@ export const commands = {
   'pullRequests.resolveThread': defineCommand(pullRequestCommands.resolveThread),
   /** Where the workspace's branch stands: uncommitted files, ahead and behind. */
   'git.branchStatus': defineCommand({
-    /** `folder`: which checkout of a project's workspace; the first when left out. */
-    input: z.object({ workspaceId: z.string(), folder: z.string().optional() }),
+    input: z.object({ workspaceId: z.string() }),
     output: BranchStatus,
   }),
   /** Fetches and brings the branch up to date with its target, as `pull.rebase` says. */
   'git.pullLatest': defineCommand({
-    input: z.object({ workspaceId: z.string(), folder: z.string().optional() }),
+    input: z.object({ workspaceId: z.string() }),
     output: PullLatestResult,
   }),
-  /** The branches of a checkout's repository a workspace can target: remote ones first. */
+  /** The branches of a workspace's repository it can target: remote ones first. */
   'git.branches': defineCommand({
-    input: z.object({ workspaceId: z.string(), folder: z.string().optional() }),
+    input: z.object({ workspaceId: z.string() }),
     output: z.object({ branches: z.array(z.string()) }),
   }),
   /**
-   * Changes the branch a checkout is compared with and its pull request targets. A pull request
+   * Changes the branch a workspace is compared with and its pull request targets. A pull request
    * that's open keeps its base on GitHub.
    */
   'git.setTargetBranch': defineCommand({
     input: z.object({
       workspaceId: z.string(),
-      folder: z.string().optional(),
       targetBranch: z.string().min(1),
     }),
     output: z.object({}),

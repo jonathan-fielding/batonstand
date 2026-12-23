@@ -9,7 +9,6 @@ import {
   changeRefs,
   changes,
   mcpServers,
-  projectRepos,
   pullRequests,
   repos,
   reviewComments,
@@ -20,7 +19,6 @@ import {
   spotlights,
   terminals,
   viewedFiles,
-  workspaceCheckouts,
   workspaces,
 } from './schema.ts'
 
@@ -61,32 +59,6 @@ export function createReads(db: Db) {
 
     getRepo(id: string) {
       return db.select().from(repos).where(eq(repos.id, id)).get()
-    },
-
-    /** The repositories a project groups, in order. */
-    listProjectRepos(projectId: string) {
-      return db
-        .select({ repo: repos })
-        .from(projectRepos)
-        .innerJoin(repos, eq(repos.id, projectRepos.repoId))
-        .where(eq(projectRepos.projectId, projectId))
-        .orderBy(asc(projectRepos.position))
-        .all()
-        .map((row) => row.repo)
-    },
-
-    /** A project workspace's checkouts, in order; none for a repository's workspace. */
-    listCheckouts(workspaceId: string) {
-      return db
-        .select()
-        .from(workspaceCheckouts)
-        .where(eq(workspaceCheckouts.workspaceId, workspaceId))
-        .orderBy(asc(workspaceCheckouts.position))
-        .all()
-    },
-
-    listAllCheckouts() {
-      return db.select().from(workspaceCheckouts).orderBy(asc(workspaceCheckouts.position)).all()
     },
 
     /** The user's MCP servers, by name. */

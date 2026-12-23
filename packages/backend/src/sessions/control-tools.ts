@@ -26,7 +26,7 @@ import {
 } from '@batonstand/protocol'
 import { z } from 'zod'
 import type { Database } from '../db/index.ts'
-import { githubRepo, inspectRepository } from '../git/repository.ts'
+import { inspectRepository } from '../git/repository.ts'
 import type { PullRequestService } from '../github/pull-requests.ts'
 import type { CommandHandlers } from '../rpc-server.ts'
 import { createWorkspace, type WorkspacePaths } from '../workspaces/create.ts'
@@ -265,14 +265,6 @@ export function createControlTools({
       status: workspace.status,
       createdAt: workspace.createdAt,
       lastActivityAt: workspace.lastActivityAt,
-      ...(workspace.checkouts.some((checkout) => checkout.folder) && {
-        checkouts: workspace.checkouts.map(({ repoId, folder, branch, targetBranch }) => ({
-          repositoryId: repoId,
-          directory: folder,
-          branch,
-          targetBranch,
-        })),
-      }),
     }
   }
 
@@ -308,11 +300,9 @@ export function createControlTools({
   const repositoryItem = (repo: Repo): RepositoryItem => ({
     id: repo.id,
     name: repo.name,
-    // A project has no folder of its own.
-    path: repo.kind === 'project' ? '' : repo.rootPath,
+    path: repo.rootPath,
     defaultBranch: repo.defaultBranch,
     remoteUrl: repo.remoteUrl,
-    ...(repo.kind === 'project' && { repositoryIds: repo.memberRepoIds }),
   })
 
   async function repoOf(id: string): Promise<Repo> {
@@ -325,17 +315,11 @@ export function createControlTools({
     return repoOf((await getWorkspace(caller.workspaceId)).repoId)
   }
 
-  /** The workspace's repository the pull request is in, going by its address on GitHub. */
-  async function linkedItem(pr: PullRequest, workspace: Workspace): Promise<LinkedPullRequestItem> {
-    const { repos } = await commands['repos.list']({})
-    const own = workspace.checkouts.find((checkout) => {
-      const remote = repos.find((repo) => repo.id === checkout.repoId)?.remoteUrl
-      return githubRepo(remote ?? undefined)?.toLowerCase() === pr.githubRepo.toLowerCase()
-    })
+  function linkedItem(pr: PullRequest, workspace: Workspace): LinkedPullRequestItem {
     return {
       id: pr.id,
       workspaceId: pr.workspaceId,
-      repositoryId: own?.repoId ?? workspace.repoId,
+      repositoryId: workspace.repoId,
       pullRequestRepository: pr.githubRepo,
       number: pr.number,
       url: pr.url,
@@ -616,10 +600,7 @@ export function createControlTools({
     async CloneRepository({ repositoryId, url, parentDirectory }, caller) {
       const known = db.reads.getRepo(repositoryId)
       if (known) return { repository: repositoryItem(await repoOf(known.id)) }
-      let beside = await callerRepo(caller)
-      // From a project's workspace: next to the first of its repositories.
-      const [member] = beside.memberRepoIds
-      if (member) beside = await repoOf(member)
+      const beside = await callerRepo(caller)
       const parent = resolve(parentDirectory ?? dirname(beside.rootPath))
       const name = basename(url.replace(/\/+$/, '')).replace(/\.git$/, '')
       if (!/^[\w.-]+$/.test(name) || name.startsWith('.')) {
@@ -690,7 +671,7 @@ export function createControlTools({
       const pr = existing
         ? (pullRequests.list(existing.workspaceId).find((p) => p.id === id) as PullRequest)
         : await pullRequests.link(target, url, { id, linkedBy: 'agent' })
-      return { pullRequest: await linkedItem(pr, workspace) }
+      return { pullRequest: linkedItem(pr, workspace) }
     },
 
     async UnlinkPullRequests({ ids }) {
@@ -704,9 +685,7 @@ export function createControlTools({
       if (!pullRequests) return { items: [], nextCursor: null }
       const workspace = await getWorkspace(workspaceId ?? caller.workspaceId)
       return {
-        items: await Promise.all(
-          pullRequests.list(workspace.id).map((pr) => linkedItem(pr, workspace)),
-        ),
+        items: pullRequests.list(workspace.id).map((pr) => linkedItem(pr, workspace)),
         nextCursor: null,
       }
     },

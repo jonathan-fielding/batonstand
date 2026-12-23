@@ -14,7 +14,6 @@ const workspace = (values: Partial<Workspace>): Workspace => ({
   branch: 'oak',
   targetBranch: 'main',
   directoryPath: '/w',
-  checkouts: [],
   state: 'ready',
   port: null,
   error: null,
