@@ -1,10 +1,59 @@
 import type { Repo, Workspace } from '@batonstand/protocol'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { useRemoveRequest } from './RemoveRepository.tsx'
 import { useAddRepository, useRepoDescription } from './repositories.ts'
 import { InitRepositoryDialog } from './Sidebar.tsx'
 import { useSelection } from './selection.ts'
+import { useShortcuts } from './shortcuts.ts'
 import { BUTTON, PAGE_TITLE, PRIMARY } from './ui.tsx'
+
+/** Why adding a repository failed, or the question whether to make a plain folder one. */
+function AddingFeedback({ add }: { add: ReturnType<typeof useAddRepository> }) {
+  return (
+    <>
+      {add.error && !add.needsInit && (
+        <p role="alert" className="text-sm text-danger">
+          {add.error.message}
+        </p>
+      )}
+      {add.needsInit && (
+        <InitRepositoryDialog
+          path={add.needsInit}
+          busy={add.isPending}
+          error={add.error?.message}
+          onConfirm={(path) => add.init(path)}
+          onCancel={add.cancelInit}
+        />
+      )}
+    </>
+  )
+}
+
+/**
+ * What a page has in place of its content until there is a repository: what it will show
+ * (`children`), and the way to add one.
+ */
+export function AddFirstRepository({ children }: { children: ReactNode }) {
+  const add = useAddRepository()
+  const shortcut = useShortcuts()
+  return (
+    <div className="m-auto flex max-w-md flex-col items-center gap-3 px-6 text-center">
+      <p className="text-fg-muted">{children}</p>
+      <button
+        type="button"
+        className={PRIMARY}
+        disabled={add.isPending}
+        onClick={() => add.mutate(undefined)}
+      >
+        {add.isPending ? 'Adding…' : 'Add a repository'}
+      </button>
+      <p className="text-xs text-fg-muted">
+        Choose a folder with a Git repository in it ({shortcut('add-repository')}).
+      </p>
+      <AddingFeedback add={add} />
+    </div>
+  )
+}
 
 /** More repositories than this get a search box. */
 const SEARCH_FROM = 6
@@ -81,20 +130,7 @@ export function RepositoriesView({
           {add.isPending ? 'Adding…' : 'Add repository…'}
         </button>
       </header>
-      {add.error && !add.needsInit && (
-        <p role="alert" className="text-sm text-danger">
-          {add.error.message}
-        </p>
-      )}
-      {add.needsInit && (
-        <InitRepositoryDialog
-          path={add.needsInit}
-          busy={add.isPending}
-          error={add.error?.message}
-          onConfirm={(path) => add.init(path)}
-          onCancel={add.cancelInit}
-        />
-      )}
+      <AddingFeedback add={add} />
       {repos.length > SEARCH_FROM && (
         <input
           type="search"
@@ -107,7 +143,7 @@ export function RepositoriesView({
       )}
       {repos.length === 0 && (
         <p className="py-8 text-center text-sm text-fg-muted">
-          No repositories yet. Add one to begin.
+          Add a repository to begin: changes and workspaces are made in one.
         </p>
       )}
       {repos.length > 0 && shown.length === 0 && (

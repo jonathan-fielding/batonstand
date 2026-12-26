@@ -20,6 +20,7 @@ import { draggableCard, KanbanColumn } from './Kanban.tsx'
 import { useNewChangeDialog } from './NewChangeDialog.tsx'
 import { useNewWorkspaceDialog } from './NewWorkspaceDialog.tsx'
 import { byLastActive } from './palette-model.ts'
+import { AddFirstRepository } from './RepositoriesView.tsx'
 import { useRepoName } from './repositories.ts'
 import { useSelection } from './selection.ts'
 import { setupLabel } from './setup-label.ts'
@@ -353,6 +354,19 @@ export function DashboardView({
     } else if (everything.find((w) => w.id === id)?.status !== status) {
       setStatus.mutate({ id, status })
     }
+  }
+  if (repos.length === 0) {
+    return (
+      <section aria-label="Dashboard" className="flex min-h-0 flex-1 flex-col">
+        <header className="border-b border-border px-6 pb-3">
+          <h1 className={PAGE_TITLE}>Dashboard</h1>
+        </header>
+        <AddFirstRepository>
+          Your changes and workspaces show here as cards, in a column for where each one is, with
+          what needs you at the top.
+        </AddFirstRepository>
+      </section>
+    )
   }
   return (
     <section aria-label="Dashboard" className="flex min-h-0 flex-1 flex-col">

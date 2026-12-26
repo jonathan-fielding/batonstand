@@ -1,3 +1,6 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -6,16 +9,51 @@ import { canUseAccessibility, pressKey } from './menu.ts'
 
 let app: RunningApp
 let page: Page
+const fixtures = realpathSync(mkdtempSync(join(tmpdir(), 'baton-shell-')))
+
+/**
+ * Opens the workspace from its Dashboard card, where the window starts (the sidebar may be
+ * hidden): a workspace's page has a right panel, which may be collapsed.
+ */
+async function openWorkspace() {
+  await page.locator('section[aria-label="Dashboard"] li[data-card] button').first().click()
+  await page.locator('[data-testid="right-panel"]').waitFor({ state: 'attached' })
+}
 
 beforeAll(async () => {
+  const repo = join(fixtures, 'atlas')
+  mkdirSync(repo)
+  const git = (...args: string[]) =>
+    execFileSync('git', [
+      '-C',
+      repo,
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.invalid',
+      ...args,
+    ])
+  git('init', '--quiet', '--initial-branch', 'main')
+  writeFileSync(join(repo, 'README.md'), '# Atlas\n')
+  git('add', '-A')
+  git('commit', '--quiet', '-m', 'x')
   app = await launchApp()
   page = app.page
   await page.setViewportSize({ width: 1280, height: 800 })
-  await page.waitForSelector('[data-testid="sidebar"]', { state: 'attached' })
-}, 30_000)
+  await page.waitForSelector('nav[aria-label="Repositories"]')
+  await app.setPickedFolder(repo)
+  await app.clickMenuItem('add-repository')
+  await page.locator('[data-repo="atlas"] > div').hover()
+  await page.getByRole('button', { name: 'New workspace in atlas' }).click()
+  await page
+    .locator('[data-repo="atlas"] [data-state="ready"] button[data-row]')
+    .waitFor({ timeout: 20_000 })
+  await reload()
+}, 60_000)
 
 afterAll(async () => {
   await app?.close()
+  rmSync(fixtures, { recursive: true, force: true })
 })
 
 const width = async (testId: string) =>
@@ -47,9 +85,11 @@ async function drag(separator: string, dx: number) {
   await page.mouse.up()
 }
 
+/** Reloads the window, which opens on the Dashboard, and goes back to the workspace. */
 const reload = async () => {
   await page.reload()
   await page.waitForSelector('[data-testid="sidebar"]', { state: 'attached' })
+  await openWorkspace()
 }
 
 /** Waits for a width to settle near `expected`. */

@@ -56,16 +56,17 @@ import { useArchivedWorkspaces, useCreateWorkspace, useWorkspaces } from './work
 
 /**
  * Whether a page has nothing for a right panel: Settings, the app's or a repository's,
- * the Repositories page, the Dashboard and Artifacts. With no repository yet, the welcome keeps
- * it on all of these but Repositories, which is the place to begin.
+ * a change, the Repositories page, the Dashboard and Artifacts. Each says what it is for while
+ * there are no repositories yet.
  */
-const hasNoRightPanel = (selection: Selection, hasRepos: boolean) =>
+const hasNoRightPanel = (selection: Selection) =>
   selection?.kind === 'settings' ||
   selection?.kind === 'repo' ||
   selection?.kind === 'extension' ||
   selection?.kind === 'change' ||
   selection?.kind === 'repositories' ||
-  (hasRepos && (selection?.kind === 'dashboard' || selection?.kind === 'artifacts'))
+  selection?.kind === 'dashboard' ||
+  selection?.kind === 'artifacts'
 
 function statusText(status: BackendStatus | undefined): string {
   switch (status?.state) {
@@ -321,7 +322,7 @@ export function App() {
   const extensions = useExtensions()
   usePreviewEvents()
   const hasRepos = (repos.data?.length ?? 0) > 0
-  const noRightPanel = hasNoRightPanel(selection, hasRepos)
+  const noRightPanel = hasNoRightPanel(selection)
   useMenuCommands(
     addRepository.mutate,
     workspaces.data,
@@ -423,18 +424,18 @@ export function App() {
       />
     ) : selectedRepo ? (
       <RepositoryView key={selectedRepo.id} repo={selectedRepo} />
-    ) : hasRepos && selection?.kind === 'dashboard' ? (
+    ) : repos.data && selection?.kind === 'dashboard' ? (
       <DashboardView
         workspaces={workspaces.data ?? []}
         archived={archived.data ?? []}
         repos={repos.data ?? []}
       />
-    ) : hasRepos && selection?.kind === 'repositories' ? (
+    ) : repos.data && selection?.kind === 'repositories' ? (
       <RepositoriesView
         repos={repos.data ?? []}
         workspaces={[...(workspaces.data ?? []), ...(archived.data ?? [])]}
       />
-    ) : hasRepos && selection?.kind === 'artifacts' ? (
+    ) : repos.data && selection?.kind === 'artifacts' ? (
       <ArtifactsPage
         workspaces={[...(workspaces.data ?? []), ...(archived.data ?? [])]}
         repos={repos.data ?? []}
