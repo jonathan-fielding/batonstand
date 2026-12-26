@@ -18,6 +18,14 @@ const fixtures = realpathSync(mkdtempSync(join(tmpdir(), 'baton-shell-')))
 async function openWorkspace() {
   await page.locator('section[aria-label="Dashboard"] li[data-card] button').first().click()
   await page.locator('[data-testid="right-panel"]').waitFor({ state: 'attached' })
+  // The workspace's page lays out over a moment: a drag before then lands short. (A plain
+  // loop: this runs in beforeAll too, where expect.poll can't.)
+  for (let same = 0, last = -1, tries = 0; same < 3 && tries < 50; tries++) {
+    const now = (await width('sidebar')) + (await width('right-panel'))
+    same = now === last ? same + 1 : 0
+    last = now
+    await page.waitForTimeout(100)
+  }
 }
 
 beforeAll(async () => {

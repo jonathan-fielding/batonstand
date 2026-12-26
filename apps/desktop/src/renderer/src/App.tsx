@@ -362,6 +362,13 @@ export function App() {
     [],
   )
 
+  /** How the backend is: always there for screen readers, and on the welcome when it's not running. */
+  const backendStatus = (shown: boolean) => (
+    <p className={shown ? 'text-sm text-fg-muted' : 'sr-only'} data-testid="backend-status">
+      {statusText(status)}
+    </p>
+  )
+  const running = status?.state === 'running'
   const welcome = (
     <div className="m-auto flex max-w-md flex-col items-center gap-3 px-6 text-center">
       <h1 className="text-2xl font-semibold">Welcome to Batonstand</h1>
@@ -378,13 +385,7 @@ export function App() {
           </p>
         </>
       )}
-      {/* Said only when something's wrong; always there for screen readers. */}
-      <p
-        className={status?.state === 'running' ? 'sr-only' : 'text-sm text-fg-muted'}
-        data-testid="backend-status"
-      >
-        {statusText(status)}
-      </p>
+      {!running && backendStatus(true)}
     </div>
   )
   const selectedWorkspace =
@@ -460,6 +461,7 @@ export function App() {
         main={
           <>
             {main}
+            {(main !== welcome || running) && backendStatus(false)}
             <NewWorkspaceDialog repos={repos.data ?? []} />
             <NewChangeDialog repos={repos.data ?? []} />
             <StartChangeDialog repos={repos.data ?? []} />
