@@ -98,10 +98,7 @@ export function createAppEvents({
     const pulls = new Map(
       all.flatMap(({ id }) => db.reads.listPullRequests(id).map((pull) => [pull.id, pull])),
     )
-    const byWorkspace = new Map<string, Pull[]>()
-    for (const pull of pulls.values()) {
-      byWorkspace.set(pull.workspaceId, [...(byWorkspace.get(pull.workspaceId) ?? []), pull])
-    }
+    const byWorkspace = Map.groupBy(pulls.values(), (pull) => pull.workspaceId)
     const live = new Set(all.filter((w) => w.state !== 'archived').map((w) => w.id))
     return {
       changes: new Map(

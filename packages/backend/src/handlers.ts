@@ -33,6 +33,7 @@ import type { ArtifactService } from './artifacts/service.ts'
 import { createAttachmentService } from './attachments/service.ts'
 import { createChangeCommands } from './changes/commands.ts'
 import { changeMapper } from './changes/mapper.ts'
+import { repoName, tellCoordinator as tellCoordinatorOf } from './changes/members.ts'
 import { changePullRequestNote } from './changes/pull-requests.ts'
 import type { Database } from './db/index.ts'
 import { settingWrite } from './db/writes.ts'
@@ -317,10 +318,7 @@ function workspaceMapper(db: Database) {
     entry.statuses.push(status)
     byWorkspace.set(workspaceId, entry)
   }
-  const linked = new Map<string, ReturnType<Database['reads']['linkedPullRequests']>>()
-  for (const link of db.reads.linkedPullRequests()) {
-    linked.set(link.workspaceId, [...(linked.get(link.workspaceId) ?? []), link])
-  }
+  const linked = Map.groupBy(db.reads.linkedPullRequests(), (link) => link.workspaceId)
   return (row: WorkspaceRow): Workspace => {
     const sessions = byWorkspace.get(row.id)
     const activity = activityOf(sessions?.statuses ?? [])
@@ -382,22 +380,19 @@ export function createCommandHandlers({
   const diffs = createDiffService(db)
   const reviews = createReviewService(db)
   const attachments = createAttachmentService(db, paths?.draftsDir)
+  /** A short note to the change's coordinator, queued behind what it is doing. */
+  const tellCoordinator = (changeId: string, message: string) =>
+    sessions ? tellCoordinatorOf(db, sessions, changeId, message) : Promise.resolve()
   const remover = createRepoRemover({
     db,
     archiver,
     spotlight,
     artifacts,
-    changeLost: (changeId, repoName) => {
-      const coordinator = db.reads.getChange(changeId)?.coordinatorSessionId
-      if (!coordinator || !sessions) return
-      void sessions
-        .send(coordinator, {
-          ...sessions.openingChoice(coordinator),
-          message: `${repoName} was removed from Batonstand with its repository, so its workspace is gone from this change. The others carry on.`,
-          mode: 'queue',
-        })
-        .catch(() => {})
-    },
+    changeLost: (changeId, repo) =>
+      tellCoordinator(
+        changeId,
+        `${repo} was removed from Batonstand with its repository, so its workspace is gone from this change. The others carry on.`,
+      ),
   })
   /** A text setting, unless it's unset or blank. */
   const textSetting = (key: SettingKeyOf<string>) => db.reads.getSetting(key).trim() || undefined
@@ -408,16 +403,15 @@ export function createCommandHandlers({
     if (!change) return undefined
     const live = db.reads.listChangeWorkspaces(change.id).filter((w) => w.archivedAt === null)
     if (live.length < 2) return undefined
-    const repoName = (w: { repoId: string }) =>
-      db.reads.getRepo(w.repoId)?.name ?? 'another repository'
+    const nameOf = (w: { repoId: string }) => repoName(db, w.repoId, 'another repository')
     const view = changeViews(db)(change)
     const after = live.find((w) => w.id === workspace.dependsOn)
     return changePullRequestNote({
       title: view.title,
       goal: change.goal,
       refs: db.reads.listChangeRefs().filter((r) => r.changeId === change.id),
-      others: live.filter((w) => w.id !== workspace.id).map(repoName),
-      releaseAfter: after ? repoName(after) : null,
+      others: live.filter((w) => w.id !== workspace.id).map(nameOf),
+      releaseAfter: after ? nameOf(after) : null,
       breaking: change.breaking.find((b) => b.workspaceId === workspace.id) ?? null,
     })
   }
@@ -562,33 +556,6 @@ export function createCommandHandlers({
     return { sessionId: session.id }
   }
 
-  /** A short note to the change's coordinator, queued behind what it is doing. */
-  const tellCoordinator = (changeId: string, message: string) => {
-    const coordinator = db.reads.getChange(changeId)?.coordinatorSessionId
-    if (!coordinator || !sessions) return
-    void sessions
-      .send(coordinator, { ...sessions.openingChoice(coordinator), message, mode: 'queue' })
-      .catch(() => {})
-  }
-
-  /** Says so to the change's coordinator, if it has one, when a workspace couldn't be set up. */
-  const tellCoordinatorOfFailure = async (workspace: {
-    changeId: string
-    repoId: string
-    error: string | null
-  }) => {
-    const coordinator = db.reads.getChange(workspace.changeId)?.coordinatorSessionId
-    if (!coordinator || !sessions) return
-    const repo = db.reads.getRepo(workspace.repoId)?.name ?? 'A workspace'
-    await sessions
-      .send(coordinator, {
-        ...sessions.openingChoice(coordinator),
-        message: `${repo}'s workspace couldn’t be set up: ${workspace.error ?? 'its setup script failed'}. Don’t wait on it; the user has been told.`,
-        mode: 'queue',
-      })
-      .catch(() => {})
-  }
-
   /** Makes a workspace, in a change of its own or joining `changeId`, with its first chat. */
   const newWorkspace = async (
     { initialMessage, from, agent, ...input }: CommandInput<'workspaces.create'>,
@@ -660,7 +627,10 @@ export function createCommandHandlers({
     void initialized.then(async (done) => {
       console.log(`[workspaces] ${done.name} (${done.id}) is ${done.state}`)
       if (done.state === 'failed') {
-        await tellCoordinatorOfFailure(done)
+        await tellCoordinator(
+          done.changeId,
+          `${repoName(db, done.repoId, 'A workspace')}'s workspace couldn’t be set up: ${done.error ?? 'its setup script failed'}. Don’t wait on it; the user has been told.`,
+        )
         return
       }
       // Bound to the pull request it was made from.
@@ -1006,9 +976,9 @@ export function createCommandHandlers({
         .listChangeWorkspaces(workspace.changeId)
         .filter((w) => w.id !== workspace.id && w.state !== 'archived')
       if (others.length > 0)
-        tellCoordinator(
+        void tellCoordinator(
           workspace.changeId,
-          `${db.reads.getRepo(workspace.repoId)?.name ?? 'A workspace'}’s workspace was archived by the user. The other workspaces carry on.`,
+          `${repoName(db, workspace.repoId, 'A workspace')}’s workspace was archived by the user. The other workspaces carry on.`,
         )
       return { workspace: workspaceMapper(db)(workspace) }
     },

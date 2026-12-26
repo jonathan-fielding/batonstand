@@ -49,6 +49,7 @@ import {
   usageLimitOf,
 } from '@batonstand/protocol'
 import type { AttentionEvent } from '../attention.ts'
+import { repoName } from '../changes/members.ts'
 import { ensureNotes, linkNotes, NOTES_LINK } from '../changes/notes.ts'
 import {
   CheckpointError,
@@ -159,7 +160,7 @@ function inChange(
     others: live
       .filter((w) => w.id !== workspace.id)
       .map((w) => ({
-        repo: db.reads.getRepo(w.repoId)?.name ?? 'unknown',
+        repo: repoName(db, w.repoId, 'unknown'),
         directory: w.directoryPath,
         branch: w.branch,
       })),

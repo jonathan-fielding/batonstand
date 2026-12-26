@@ -19,14 +19,8 @@ export function changeMapper(
   /** A workspace's status, as the window shows it. */
   workspaceStatus: (workspaceId: string) => WorkspaceStatus | undefined = () => undefined,
 ) {
-  const members = new Map<string, ReturnType<Database['reads']['changeMembers']>>()
-  for (const member of db.reads.changeMembers()) {
-    members.set(member.changeId, [...(members.get(member.changeId) ?? []), member])
-  }
-  const refs = new Map<string, ChangeRef[]>()
-  for (const { changeId, kind, key, url, title } of db.reads.listChangeRefs()) {
-    refs.set(changeId, [...(refs.get(changeId) ?? []), { kind, key, url, title }])
-  }
+  const members = Map.groupBy(db.reads.changeMembers(), (member) => member.changeId)
+  const refs = Map.groupBy(db.reads.listChangeRefs(), (ref) => ref.changeId)
   return (row: ChangeRow): Change => {
     const workspaces = members.get(row.id) ?? []
     const first = workspaces[0]
@@ -37,7 +31,9 @@ export function changeMapper(
       goal: row.goal,
       branch: row.branch,
       workspaceIds: workspaces.map((workspace) => workspace.id),
-      refs: refs.get(row.id) ?? [],
+      refs: (refs.get(row.id) ?? []).map(
+        ({ kind, key, url, title }): ChangeRef => ({ kind, key, url, title }),
+      ),
       breaking: row.breaking,
       coordinatorSessionId: row.coordinatorSessionId,
       status:

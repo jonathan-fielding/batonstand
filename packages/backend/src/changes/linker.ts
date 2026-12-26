@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { Database } from '../db/index.ts'
 import type { GitHubClient } from '../github/client.ts'
 import { applyBlock, type LinkedPull, removeBlock, renderBlock } from './link-block.ts'
+import { repoName } from './members.ts'
 
 const Pull = z.object({ body: z.string().nullable() })
 
@@ -29,7 +30,7 @@ export function createChangeLinker({
     if (!change) return
     const live = db.reads.listChangeWorkspaces(changeId).filter((w) => w.archivedAt === null)
     const entries = live.flatMap((w) => {
-      const repo = db.reads.getRepo(w.repoId)?.name ?? 'repository'
+      const repo = repoName(db, w.repoId)
       const pull = db.reads
         .listPullRequests(w.id)
         .find((p) => p.state === 'open' || p.state === 'merged')

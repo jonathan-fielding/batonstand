@@ -44,12 +44,13 @@ describe('a pull request merging in a change', () => {
   it('is told to the others’ agents and the coordinator, without changing anything', async () => {
     await db.write('updateChange', { id: api, coordinatorSessionId: 'coord' })
     const sent: [string, string][] = []
-    const chats: Record<string, string> = { [web]: 'web-chat', [docs]: 'docs-chat' }
+    const chat = async (workspaceId: string) =>
+      (await db.write('createSession', { workspaceId, agentType: 'claude' })).id
+    const webChat = await chat(web)
+    const docsChat = await chat(docs)
     const notify = createSiblingNotifier({
       db,
       sessions: {
-        list: (workspaceId: string) =>
-          chats[workspaceId] ? [{ id: chats[workspaceId], closedAt: null } as never] : [],
         openingChoice: () => ({}),
         send: async (id: string, { message }: { message: string }) => {
           sent.push([id, message])
@@ -60,11 +61,11 @@ describe('a pull request merging in a change', () => {
     await notify({ workspaceId: api, number: 212, baseRef: 'main' } as PullRequest)
     expect(sent).toEqual([
       [
-        'web-chat',
+        webChat,
         "api's pull request #212 merged into main. This workspace was meant to be released after it: pull the latest main (git pull) if you need what it added.",
       ],
       [
-        'docs-chat',
+        docsChat,
         "api's pull request #212 merged into main. Pull the latest main if you need it; nothing was changed in your workspace.",
       ],
       ['coord', "api's pull request #212 merged into main."],

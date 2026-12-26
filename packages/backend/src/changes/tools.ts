@@ -10,11 +10,11 @@ import {
 } from '@batonstand/protocol'
 import { z } from 'zod'
 import type { Database } from '../db/index.ts'
-import { messageItems } from '../sessions/control-tools.ts'
 import type { SessionLog } from '../sessions/log.ts'
 import type { SessionService } from '../sessions/service.ts'
 import type { Usage } from '../usage/usage.ts'
 import { shownName } from '../workspaces/names.ts'
+import { lastSaid, liveMembers, mainChat, repoName } from './members.ts'
 import { readNotes, writeNotes } from './notes.ts'
 
 /** Which chat calls a change tool, and what it is to the change. */
@@ -56,67 +56,40 @@ export function createChangeTools({
   /** A workspace's diff, as GetWorkspaceDiff gives it. */
   diff?: (workspaceId: string, input: { file?: string; stat?: boolean }) => Promise<string>
 }): ChangeToolHandlers {
-  /** The change's workspaces that aren't archived, with their repositories' names. */
-  function members(changeId: string) {
-    return db.reads
-      .listChangeWorkspaces(changeId)
-      .filter((w) => w.archivedAt === null)
-      .map((w) => ({ ...w, repo: db.reads.getRepo(w.repoId)?.name ?? 'unknown' }))
-  }
-
-  /** The workspace named, by repository name or id, the caller's own included. */
-  function namedAny(caller: ChangeCaller, name: string) {
-    const all = members(caller.changeId)
+  /** The workspace named, by repository name or id; the caller's own only when `allowOwn`. */
+  function named(caller: ChangeCaller, name: string, { allowOwn = false } = {}) {
+    const all = liveMembers(db, caller.changeId)
     const wanted = name.trim().toLowerCase()
     const found = all.find((w) => w.id === name || w.repo.toLowerCase() === wanted)
     if (!found) {
       const names = all.map((w) => w.repo).join(', ') || 'none'
       throw refuse(`No workspace “${name}” in this change. Its workspaces: ${names}.`)
     }
-    return found
-  }
-
-  /** The workspace named, by repository name or id; never the caller's own. */
-  function named(caller: ChangeCaller, name: string) {
-    const all = members(caller.changeId)
-    const wanted = name.trim().toLowerCase()
-    const found = all.find((w) => w.id === name || w.repo.toLowerCase() === wanted)
-    if (!found) {
-      const names = all.map((w) => w.repo).join(', ') || 'none'
-      throw refuse(`No workspace “${name}” in this change. Its workspaces: ${names}.`)
-    }
-    if (found.id === caller.workspaceId) throw refuse('That is your own workspace.')
+    if (!allowOwn && found.id === caller.workspaceId) throw refuse('That is your own workspace.')
     return found
   }
 
   /** The chat a workspace's work goes on in: its first open one, made if there is none. */
-  async function mainChat(workspaceId: string) {
-    const open = sessions.list(workspaceId).find((s) => s.closedAt === null)
-    return open ?? (await sessions.create(workspaceId))
+  async function chatFor(workspaceId: string) {
+    const open = mainChat(db, workspaceId)
+    return open ? { id: open.id } : await sessions.create(workspaceId)
   }
 
   /** What the workspace's agent said last, cut to a length a reply can hold. */
-  function lastReply(sessionId: string): string | null {
-    const said = messageItems(log.read(sessionId)).findLast(
-      (item) => item.role === 'assistant' && (item.kind === 'text' || item.kind === 'error'),
-    )
-    if (!said) return null
-    return said.text.length > MAX_REPLY ? `${said.text.slice(0, MAX_REPLY)}…` : said.text
-  }
+  const lastReply = (sessionId: string) => lastSaid(log.read(sessionId), MAX_REPLY)
 
   /** Who a message is from, as the workspace's agent reads it. */
   function from(caller: ChangeCaller): string {
     if (caller.role !== 'workspace' || !caller.workspaceId) return 'the change’s coordinator'
     const own = db.reads.getWorkspace(caller.workspaceId)
-    const repo = own && db.reads.getRepo(own.repoId)
-    return `the agent working on ${repo?.name ?? 'another repository'} in this change`
+    return `the agent working on ${own ? repoName(db, own.repoId, 'another repository') : 'another repository'} in this change`
   }
 
   return {
     async ReadChange(_input, caller) {
       const change = db.reads.getChange(caller.changeId)
       if (!change) throw new ProtocolError('not_found', 'That change no longer exists.')
-      const all = members(caller.changeId)
+      const all = liveMembers(db, caller.changeId)
       const byId = new Map(all.map((w) => [w.id, w.repo]))
       const notes = readNotes(changeFolder(change.id))
       return JSON.stringify({
@@ -124,7 +97,7 @@ export function createChangeTools({
         goal: change.goal,
         notes: notes.length > MAX_NOTES ? `${notes.slice(0, MAX_NOTES)}…` : notes,
         workspaces: all.map((w) => {
-          const chat = sessions.list(w.id).find((s) => s.closedAt === null)
+          const chat = mainChat(db, w.id)
           return {
             workspace: w.repo,
             ...(w.id === caller.workspaceId && { you: true }),
@@ -157,7 +130,7 @@ export function createChangeTools({
 
     async MessageWorkspace({ workspace, message }, caller) {
       const target = named(caller, workspace)
-      const chat = await mainChat(target.id)
+      const chat = await chatFor(target.id)
       const sent = await sessions.send(chat.id, {
         ...sessions.openingChoice(chat.id),
         message: `A message from ${from(caller)}:\n\n${message}`,
@@ -172,8 +145,8 @@ export function createChangeTools({
     async WaitForWorkspaces({ workspaces, timeoutSeconds = 30 }, caller) {
       const targets = (
         workspaces?.map((name) => named(caller, name)) ??
-        members(caller.changeId).filter((w) => w.id !== caller.workspaceId)
-      ).map((w) => ({ ...w, chat: sessions.list(w.id).find((s) => s.closedAt === null) }))
+        liveMembers(db, caller.changeId).filter((w) => w.id !== caller.workspaceId)
+      ).map((w) => ({ ...w, chat: mainChat(db, w.id) }))
       const busy = () =>
         targets.some((t) => t.chat && db.reads.getSession(t.chat.id)?.status === 'running')
       const deadline = Date.now() + timeoutSeconds * 1000
@@ -190,14 +163,15 @@ export function createChangeTools({
 
     async ReportBreakingChange({ reason, releaseFirst, workspace }, caller) {
       const own =
-        caller.workspaceId && members(caller.changeId).find((w) => w.id === caller.workspaceId)
+        caller.workspaceId &&
+        liveMembers(db, caller.changeId).find((w) => w.id === caller.workspaceId)
       // A workspace's agent reports its own part; the coordinator names one.
-      const part = workspace ? namedAny(caller, workspace) : own
+      const part = workspace ? named(caller, workspace, { allowOwn: true }) : own
       if (!part) throw refuse('Say which workspace’s part can’t work alone.')
       if (caller.role === 'workspace' && part.id !== caller.workspaceId) {
         throw refuse('You can only report your own part.')
       }
-      const first = releaseFirst ? namedAny(caller, releaseFirst) : undefined
+      const first = releaseFirst ? named(caller, releaseFirst, { allowOwn: true }) : undefined
       if (first && first.id === part.id) throw refuse('A part can’t be released before itself.')
       await db.write('addBreakingNotice', {
         changeId: caller.changeId,

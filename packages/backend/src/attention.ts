@@ -2,7 +2,6 @@ import {
   type ApprovalRequest,
   type HostCallInput,
   NOTIFICATIONS_SETTING,
-  type SessionStatus,
   SOUND_SETTING,
 } from '@batonstand/protocol'
 import type { Database } from './db/index.ts'
@@ -30,13 +29,9 @@ function describe(event: AttentionEvent): string {
 
 /** How many workspaces are waiting for the user or have news: the dock badge. */
 export function countNeedingAttention(db: Database): number {
-  const statuses = new Map<string, SessionStatus[]>()
-  for (const { workspaceId, status } of db.reads.sessionStatuses()) {
-    if (!workspaceId) continue
-    statuses.set(workspaceId, [...(statuses.get(workspaceId) ?? []), status])
-  }
+  const statuses = Map.groupBy(db.reads.sessionStatuses(), (row) => row.workspaceId)
   return db.reads.listWorkspaces().filter((workspace) => {
-    const activity = activityOf(statuses.get(workspace.id) ?? [])
+    const activity = activityOf(statuses.get(workspace.id)?.map((row) => row.status) ?? [])
     return activity === 'waiting' || isUnread(workspace, activity)
   }).length
 }

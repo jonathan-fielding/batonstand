@@ -13,12 +13,12 @@ import type { Database } from '../db/index.ts'
 import { branchStatus } from '../git/branch-status.ts'
 import { pullLatest } from '../git/pull-latest.ts'
 import type { CommandHandlers } from '../rpc-server.ts'
-import { messageItems } from '../sessions/control-tools.ts'
 import { createSessionLog } from '../sessions/log.ts'
 import { type SessionService, toSession } from '../sessions/service.ts'
 import type { TerminalService } from '../terminals/service.ts'
 import type { Archiver } from '../workspaces/archive.ts'
 import { requireCheckout } from '../workspaces/checkouts.ts'
+import { lastSaid, liveMembers, mainChat, repoName } from './members.ts'
 import { readNotes, writeNotes } from './notes.ts'
 
 type ChangeRow = NonNullable<ReturnType<Database['reads']['getChange']>>
@@ -61,6 +61,21 @@ export function createChangeCommands({
   changeViews,
   workspaceMapper,
 }: ChangeCommandDeps) {
+  /** What `act` gives for one workspace, or why it failed: one failing leaves the rest to go on. */
+  const attempt = async <T extends object>(workspaceId: string, act: () => Promise<T>) => {
+    try {
+      return { workspaceId, ...(await act()) }
+    } catch (error) {
+      return { workspaceId, error: (error as Error).message }
+    }
+  }
+  /** `act` for each workspace, one after another. */
+  const inTurn = async <W, T>(workspaces: readonly W[], act: (workspace: W) => Promise<T>) => {
+    const done: T[] = []
+    for (const workspace of workspaces) done.push(await act(workspace))
+    return done
+  }
+
   return {
     'changes.list': ({ archived }) => ({
       changes: db.reads.listChanges({ archived }).map(changeViews()),
@@ -167,8 +182,7 @@ export function createChangeCommands({
     'changes.archive': async ({ id, workspaceIds }) => {
       requireChange(id)
       const failed: { workspaceId: string; message: string }[] = []
-      for (const workspace of db.reads.listChangeWorkspaces(id)) {
-        if (workspace.state === 'archived') continue
+      for (const workspace of liveMembers(db, id)) {
         if (workspaceIds && !workspaceIds.includes(workspace.id)) continue
         try {
           await archiver().archive(workspace.id)
@@ -177,7 +191,7 @@ export function createChangeCommands({
         }
       }
       // Archived once all its workspaces are; until then the rest stay where they are.
-      const left = db.reads.listChangeWorkspaces(id).some((w) => w.state !== 'archived')
+      const left = liveMembers(db, id).length > 0
       if (failed.length === 0 && !left)
         await db.write('updateChange', { id, archivedAt: Date.now() })
       return { change: requireChange(id), failed }
@@ -187,7 +201,7 @@ export function createChangeCommands({
       await db.write('updateChange', { id, archivedAt: null })
       const failed: { workspaceId: string; message: string }[] = []
       for (const workspace of db.reads.listChangeWorkspaces(id)) {
-        if (workspace.state !== 'archived') continue
+        if (workspace.archivedAt === null) continue
         try {
           const result = await archiver().restore(workspace.id)
           if ('conflict' in result) {
@@ -267,10 +281,7 @@ export function createChangeCommands({
           pulls.some((pr) => pr.state === 'merged') && !pulls.some((pr) => pr.state === 'open')
         return merged ? { merged } : {}
       }
-      const byChange = new Map<string, Workspace[]>()
-      for (const workspace of db.reads.listWorkspaces().map(toWorkspace)) {
-        byChange.set(workspace.changeId, [...(byChange.get(workspace.changeId) ?? []), workspace])
-      }
+      const byChange = Map.groupBy(db.reads.listWorkspaces().map(toWorkspace), (w) => w.changeId)
       const items = db.reads.listChanges().flatMap((change) =>
         changeAttention(
           change.id,
@@ -295,21 +306,17 @@ export function createChangeCommands({
     'changes.run': async ({ id }) => {
       requireChange(id)
       const service = terminals()
+      // All at once: they're meant to run side by side.
       const started = await Promise.all(
-        db.reads
-          .listChangeWorkspaces(id)
-          .filter((workspace) => workspace.archivedAt === null)
-          .map(async (workspace) => {
+        liveMembers(db, id).map((workspace) =>
+          attempt(workspace.id, async () => {
             const repo = db.reads.getRepo(workspace.repoId)
             const action = repo && runnable(repo)[0]
-            if (!action) return { workspaceId: workspace.id }
-            try {
-              await service.start(workspace.id, action.id, { cols: 80, rows: 24 })
-              return { workspaceId: workspace.id, action: action.name }
-            } catch (error) {
-              return { workspaceId: workspace.id, error: (error as Error).message }
-            }
+            if (!action) return {}
+            await service.start(workspace.id, action.id, { cols: 80, rows: 24 })
+            return { action: action.name }
           }),
+        ),
       )
       return { workspaces: started }
     },
@@ -324,63 +331,41 @@ export function createChangeCommands({
     },
     'changes.branchStatus': async ({ id }) => {
       requireChange(id)
-      const found = []
-      for (const workspace of db.reads.listChangeWorkspaces(id)) {
-        if (workspace.archivedAt !== null) continue
-        try {
+      const found = await inTurn(liveMembers(db, id), (workspace) =>
+        attempt(workspace.id, async () => {
           const { checkout } = requireCheckout(db, workspace.id)
           if (!existsSync(checkout.path)) throw new Error('The workspace has no files.')
-          found.push({
-            workspaceId: workspace.id,
-            status: await branchStatus(checkout.path, checkout.targetBranch),
-          })
-        } catch (error) {
-          found.push({ workspaceId: workspace.id, error: (error as Error).message })
-        }
-      }
+          return { status: await branchStatus(checkout.path, checkout.targetBranch) }
+        }),
+      )
       return { workspaces: found }
     },
     'changes.openPullRequests': async ({ id }) => {
       requireChange(id)
-      const asked: { workspaceId: string; error?: string }[] = []
-      const live = db.reads
-        .listChangeWorkspaces(id)
-        .filter((w) => w.archivedAt === null && w.state === 'ready')
-      for (const workspace of live) {
-        // One that already has an open pull request is left as it is.
-        if (db.reads.listPullRequests(workspace.id).some((pr) => pr.state === 'open')) continue
-        try {
+      // One that already has an open pull request is left as it is.
+      const wanted = liveMembers(db, id).filter(
+        (w) =>
+          w.state === 'ready' && !db.reads.listPullRequests(w.id).some((pr) => pr.state === 'open'),
+      )
+      const asked = await inTurn(wanted, (workspace) =>
+        attempt(workspace.id, async () => {
           await runAgentAction({ workspaceId: workspace.id, action: 'createPullRequest' })
-          asked.push({ workspaceId: workspace.id })
-        } catch (error) {
-          asked.push({
-            workspaceId: workspace.id,
-            error: error instanceof Error ? error.message : 'Couldn’t ask its agent.',
-          })
-        }
-      }
+          return {}
+        }),
+      )
       return { asked }
     },
     'changes.replies': async ({ id }) => {
       requireChange(id)
       const log = createSessionLog(db)
-      const replies = db.reads
-        .listChangeWorkspaces(id)
-        .filter((w) => w.archivedAt === null)
-        .map((w) => {
-          const chat = db.reads.listSessions(w.id).find((s) => s.closedAt === null)
-          const said = chat
-            ? messageItems(log.read(chat.id)).findLast(
-                (item) => item.role === 'assistant' && item.kind === 'text',
-              )
-            : undefined
-          const text = said
-            ? said.text.length > 600
-              ? `${said.text.slice(0, 600)}…`
-              : said.text
-            : null
-          return { workspaceId: w.id, repo: db.reads.getRepo(w.repoId)?.name ?? 'repository', text }
-        })
+      const replies = liveMembers(db, id).map((w) => {
+        const chat = mainChat(db, w.id)
+        return {
+          workspaceId: w.id,
+          repo: w.repo,
+          text: chat ? lastSaid(log.read(chat.id), 600) : null,
+        }
+      })
       return { replies }
     },
     'changes.chats': async ({ id }) => {
@@ -417,9 +402,8 @@ export function createChangeCommands({
         if (part.tokens > 0) parts.push(part)
       }
       for (const workspace of db.reads.listChangeWorkspaces(id)) {
-        const repo = db.reads.getRepo(workspace.repoId)?.name ?? 'repository'
         sum(
-          repo,
+          repoName(db, workspace.repoId),
           db.reads.listSessions(workspace.id).map((s) => s.id),
         )
       }
@@ -436,27 +420,22 @@ export function createChangeCommands({
     },
     'changes.pullLatest': async ({ id }) => {
       requireChange(id)
-      const done = []
-      for (const workspace of db.reads.listChangeWorkspaces(id)) {
-        if (workspace.archivedAt !== null) continue
-        try {
+      const done = await inTurn(liveMembers(db, id), (workspace) =>
+        attempt(workspace.id, async () => {
           const { checkout } = requireCheckout(db, workspace.id)
           if (workspace.state !== 'ready' || !existsSync(checkout.path)) {
             throw new Error('The workspace isn’t ready.')
           }
           const result = await pullLatest(checkout.path, checkout.targetBranch)
-          done.push({ workspaceId: workspace.id, result })
           // Left for its own agent, in the workspace's own chat, as Resolve conflicts does.
           if (result.result === 'conflict') {
-            await runAgentAction({
-              workspaceId: workspace.id,
-              action: 'resolveConflicts',
-            }).catch(() => {})
+            await runAgentAction({ workspaceId: workspace.id, action: 'resolveConflicts' }).catch(
+              () => {},
+            )
           }
-        } catch (error) {
-          done.push({ workspaceId: workspace.id, error: (error as Error).message })
-        }
-      }
+          return { result }
+        }),
+      )
       return { workspaces: done }
     },
     'changes.notes': async ({ id }) => {

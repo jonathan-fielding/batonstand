@@ -1,7 +1,7 @@
 import type { StoredSessionEvent } from '@batonstand/protocol'
 import type { Database } from '../db/index.ts'
-import { messageItems } from '../sessions/control-tools.ts'
 import type { SessionService } from '../sessions/service.ts'
+import { lastSaid, repoName, tell } from './members.ts'
 
 /** The most of a workspace's reply the coordinator is woken with. */
 const MAX_REPLY = 2_000
@@ -33,22 +33,14 @@ export function createCoordinatorWaker({
       const workspace = db.reads.getWorkspace(workspaceId)
       const change = workspace && db.reads.getChange(workspace.changeId)
       if (!change || change.coordinatorSessionId !== coordinator) return undefined
-      const repo = db.reads.getRepo(workspace.repoId)?.name ?? 'A workspace'
-      const said = messageItems(events).findLast(
-        (item) => item.role === 'assistant' && (item.kind === 'text' || item.kind === 'error'),
-      )?.text
-      const reply = said && said.length > MAX_REPLY ? `${said.slice(0, MAX_REPLY)}…` : said
-      return sessions
-        .send(coordinator, {
-          ...sessions.openingChoice(coordinator),
-          message: `${repo}'s agent has finished what you asked. It said:\n\n${reply ?? '(nothing)'}`,
-          mode: 'queue',
-          senderSessionId: sessionId,
-        })
-        .then(() => undefined)
-        .catch((error) =>
-          console.error(`[changes] couldn’t tell the coordinator of ${change.id}:`, error),
-        )
+      const repo = repoName(db, workspace.repoId, 'A workspace')
+      const reply = lastSaid(events, MAX_REPLY) ?? '(nothing)'
+      return tell(
+        sessions,
+        coordinator,
+        `${repo}'s agent has finished what you asked. It said:\n\n${reply}`,
+        { senderSessionId: sessionId },
+      )
     },
   }
 }

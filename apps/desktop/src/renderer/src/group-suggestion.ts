@@ -12,18 +12,16 @@ export function groupSuggestions(
   workspaces: readonly Workspace[],
   turnedDown: readonly string[],
 ): { branch: string; workspaces: Workspace[] }[] {
-  const byBranch = new Map<string, Workspace[]>()
-  for (const w of workspaces) {
-    if (
-      w.state === 'archived' ||
-      !w.branch ||
-      COMMON.has(w.branch) ||
-      turnedDown.includes(w.branch)
-    ) {
-      continue
-    }
-    byBranch.set(w.branch, [...(byBranch.get(w.branch) ?? []), w])
-  }
+  const byBranch = Map.groupBy(
+    workspaces.filter(
+      (w) =>
+        w.state !== 'archived' &&
+        w.branch &&
+        !COMMON.has(w.branch) &&
+        !turnedDown.includes(w.branch),
+    ),
+    (w) => w.branch,
+  )
   const alone = (w: Workspace) => workspaces.filter((o) => o.changeId === w.changeId).length === 1
   return [...byBranch]
     .map(([branch, list]) => ({ branch, workspaces: list.filter(alone) }))
