@@ -722,8 +722,7 @@ function ErrorBox({
 }
 
 /**
- * The left sidebar: pinned workspaces, custom sections, then the rest grouped
- * by project, status or not at all. Rows drag into Pinned, a section or back to the list.
+ * The left sidebar: the workspaces grouped by repository, change, status or not at all.
  */
 export function Sidebar({
   repos = [],

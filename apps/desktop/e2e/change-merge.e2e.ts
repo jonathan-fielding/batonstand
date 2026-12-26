@@ -166,9 +166,12 @@ describe('merging the pull requests of a change, in the packaged app', () => {
 
     // Gadgets is released after widgets; merging it first warns and explains.
     const gadgets = merging.locator('li[data-merge-row="gadgets"]')
-    await changePage.getByLabel('Release gadgets after').selectOption({ label: 'widgets' })
+    const after = changePage.getByLabel('Release gadgets after')
+    await after.selectOption({ label: 'widgets' })
+    // The select shows what is saved, so this waits for the order to be kept; widgets is first
+    // in the list either way, and merging before it was saved would not warn.
     await expect
-      .poll(() => merging.locator('li[data-merge-row]').first().getAttribute('data-merge-row'))
+      .poll(() => after.evaluate((el) => (el as HTMLSelectElement).selectedOptions[0]?.textContent))
       .toBe('widgets')
     await gadgets.getByRole('button', { name: 'Merge', exact: true }).click()
     const warn = page.getByRole('dialog', { name: 'Merge gadgets now?' })
