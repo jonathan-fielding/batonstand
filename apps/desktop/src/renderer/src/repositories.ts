@@ -31,6 +31,12 @@ export function useRepos() {
   })
 }
 
+/** Names a workspace's repository, from the repositories loaded; "repository" until then, or once it's gone. */
+export function useRepoName(): (workspace: { repoId: string }) => string {
+  const repos = useRepos().data
+  return (workspace) => repos?.find((r) => r.id === workspace.repoId)?.name ?? 'repository'
+}
+
 /**
  * Add repository → Open project: pick a folder, then add the git repository in it.
  * Resolves to null when the picker is cancelled. A plain folder isn't an error: it sets

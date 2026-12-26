@@ -70,3 +70,36 @@ export function ChangeRefs({ refs }: { refs?: readonly ChangeRef[] }) {
 /** A panel of the change's overview. */
 export const BOX = 'rounded-lg border border-border bg-bg-elevated p-3'
 export const BOX_TITLE = 'text-xs font-medium tracking-wide text-fg-muted uppercase'
+
+/** The list with `id` taken out if it's in it, or put in at the end if it isn't. */
+export function toggled(list: readonly string[], id: string): string[] {
+  return list.includes(id) ? list.filter((one) => one !== id) : [...list, id]
+}
+
+/** What a change or a workspace of one is for: the first message its agents get. */
+export function GoalField({
+  label,
+  value,
+  onChange,
+  placeholder,
+}: {
+  label: string
+  value: string
+  onChange: (text: string) => void
+  placeholder?: string
+}) {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-fg-muted">{label}</span>
+      <textarea
+        // biome-ignore lint/a11y/noAutofocus: the dialog asks for it
+        autoFocus
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={placeholder}
+        rows={6}
+        className="min-h-40 resize-y rounded-lg border border-border bg-bg-elevated px-3 py-2.5 text-sm outline-none focus:border-accent/60"
+      />
+    </label>
+  )
+}

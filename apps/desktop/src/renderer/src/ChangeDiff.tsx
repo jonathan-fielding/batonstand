@@ -2,6 +2,7 @@ import { unwrap, type Workspace } from '@batonstand/protocol'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { BOX, BOX_TITLE } from './change-bits.tsx'
+import { useRepoName } from './repositories.ts'
 import { useSelection } from './selection.ts'
 
 /** What each workspace of a change edits, a tab to a repository. */
@@ -38,13 +39,8 @@ export function useDiffSums(members: Workspace[]) {
   }
 }
 
-export function ChangeDiff({
-  members,
-  repoName,
-}: {
-  members: Workspace[]
-  repoName: (w: Workspace) => string
-}) {
+export function ChangeDiff({ members }: { members: Workspace[] }) {
+  const repoName = useRepoName()
   const [picked, setPicked] = useState<string>()
   const select = useSelection((state) => state.select)
   const current = members.find((w) => w.id === picked) ?? members[0]
@@ -105,13 +101,12 @@ export function ChangeDiff({
 /** Which workspace did something last, and what it is doing. */
 export function ChangeActivity({
   members,
-  repoName,
   timeAgo,
 }: {
   members: Workspace[]
-  repoName: (w: Workspace) => string
   timeAgo: (at: number) => string
 }) {
+  const repoName = useRepoName()
   const recent = [...members]
     .filter((w) => w.lastActivityAt !== null)
     .sort((a, b) => (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0))

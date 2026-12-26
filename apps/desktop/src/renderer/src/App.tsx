@@ -420,7 +420,6 @@ export function App() {
         change={selectedChange}
         workspaces={workspaces.data ?? []}
         archived={archived.data ?? []}
-        repos={repos.data ?? []}
       />
     ) : selectedRepo ? (
       <RepositoryView key={selectedRepo.id} repo={selectedRepo} />
@@ -464,14 +463,7 @@ export function App() {
             <NewChangeDialog repos={repos.data ?? []} />
             <StartChangeDialog repos={repos.data ?? []} />
             <ArchiveChangeDialog />
-            <AddWorkspaceDialog
-              repos={repos.data ?? []}
-              titleOf={(id) => changes.data?.find((c) => c.id === id)?.title}
-              branchOf={(id) => changes.data?.find((c) => c.id === id)?.branch}
-              joined={(id) =>
-                (workspaces.data ?? []).filter((w) => w.changeId === id).map((w) => w.repoId)
-              }
-            />
+            <AddWorkspaceDialog repos={repos.data ?? []} />
             <ChangeIntroDialog />
             <Overlays
               workspace={selectedWorkspace}

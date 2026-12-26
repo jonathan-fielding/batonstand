@@ -1,6 +1,7 @@
 import { type Repo, unwrap } from '@batonstand/protocol'
 import { useState } from 'react'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
+import { GoalField, toggled } from './change-bits.tsx'
 import { useChanges } from './changes.ts'
 import { type AskedStart, useExtensionStarts } from './extension-dialogs.ts'
 import { RepositoryPicker } from './RepositoryPicker.tsx'
@@ -35,8 +36,7 @@ function Form({ asked, repos }: { asked: AskedStart; repos: Repo[] }) {
       : (workspaces.data ?? []).filter((w) => w.changeId === target).map((w) => w.repoId),
   )
   const chosen = picked.filter((repoId) => !taken.has(repoId))
-  const toggle = (repoId: string) =>
-    setPicked((now) => (now.includes(repoId) ? now.filter((r) => r !== repoId) : [...now, repoId]))
+  const toggle = (repoId: string) => setPicked((now) => toggled(now, repoId))
 
   async function answer(given: boolean) {
     setBusy(true)
@@ -77,17 +77,7 @@ function Form({ asked, repos }: { asked: AskedStart; repos: Repo[] }) {
       onCancel={() => void answer(false)}
     >
       <p className="text-xs text-fg-muted">Asked by the {name} extension</p>
-      <label className="flex flex-col gap-1">
-        <span className="text-fg-muted">What should change?</span>
-        <textarea
-          // biome-ignore lint/a11y/noAutofocus: the dialog asks for it
-          autoFocus
-          value={goal}
-          onChange={(event) => setGoal(event.target.value)}
-          rows={6}
-          className="min-h-40 resize-y rounded-lg border border-border bg-bg-elevated px-3 py-2.5 text-sm outline-none focus:border-accent/60"
-        />
-      </label>
+      <GoalField label="What should change?" value={goal} onChange={setGoal} />
       {request.refs.length > 0 && (
         <p className="text-xs text-fg-muted">
           Linked to {request.refs.map((ref) => ref.key).join(', ')}

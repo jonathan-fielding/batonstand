@@ -20,6 +20,7 @@ import { draggableCard, KanbanColumn } from './Kanban.tsx'
 import { useNewChangeDialog } from './NewChangeDialog.tsx'
 import { useNewWorkspaceDialog } from './NewWorkspaceDialog.tsx'
 import { byLastActive } from './palette-model.ts'
+import { useRepoName } from './repositories.ts'
 import { useSelection } from './selection.ts'
 import { setupLabel } from './setup-label.ts'
 import { rowStatus } from './sidebar-model.ts'
@@ -103,14 +104,13 @@ const REASONS: Record<AttentionReason, string> = {
 function ChangeCard({
   change,
   members,
-  repoName,
   archived = false,
 }: {
   change: Change
   members: Workspace[]
-  repoName: (w: Workspace) => string
   archived?: boolean
 }) {
+  const repoName = useRepoName()
   const select = useSelection((state) => state.select)
   const attention = useChangeAttention()
   const ready = readyCount(members)
@@ -322,7 +322,7 @@ export function DashboardView({
   const words = filter.trim().toLowerCase()
   const matches = (...texts: string[]) =>
     words === '' || texts.some((text) => text.toLowerCase().includes(words))
-  const repoOf = (w: Workspace) => repos.find((r) => r.id === w.repoId)?.name ?? 'repository'
+  const repoOf = useRepoName()
   // A change of several workspaces is one card; a workspace alone, or archived, is its own.
   const grouped = [
     ...changes.map((change) => ({ change, gone: false })),
@@ -432,7 +432,6 @@ export function DashboardView({
                     key={card.change.id}
                     change={card.change}
                     members={card.members}
-                    repoName={repoOf}
                     archived={card.archived}
                   />
                 ) : (

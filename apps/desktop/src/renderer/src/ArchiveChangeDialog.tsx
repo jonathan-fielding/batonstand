@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { create } from 'zustand'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
+import { toggled } from './change-bits.tsx'
 import { useChangeCommand, useChanges } from './changes.ts'
-import { useRepos } from './repositories.ts'
+import { useRepoName } from './repositories.ts'
 import { useSelection } from './selection.ts'
 import { useWorkspaces } from './workspaces.ts'
 
@@ -17,7 +18,7 @@ export const useArchiveChange = create<{
 function Form({ id }: { id: string }) {
   const { done } = useArchiveChange()
   const change = useChanges().data?.find((c) => c.id === id)
-  const repos = useRepos().data ?? []
+  const repoName = useRepoName()
   const live = (useWorkspaces().data ?? []).filter((w) => w.changeId === id)
   const [unticked, setUnticked] = useState<string[]>([])
   const archive = useChangeCommand('changes.archive')
@@ -67,13 +68,9 @@ function Form({ id }: { id: string }) {
             <input
               type="checkbox"
               checked={!unticked.includes(w.id)}
-              onChange={() =>
-                setUnticked((now) =>
-                  now.includes(w.id) ? now.filter((x) => x !== w.id) : [...now, w.id],
-                )
-              }
+              onChange={() => setUnticked((now) => toggled(now, w.id))}
             />
-            {repos.find((r) => r.id === w.repoId)?.name ?? 'repository'}: {w.name}
+            {repoName(w)}: {w.name}
           </label>
         ))}
       </fieldset>

@@ -10,6 +10,7 @@ import {
   readiness,
 } from './merge-order.ts'
 import { shownPullRequest, useMergeActions, usePullRequests } from './pull-requests.ts'
+import { useRepoName } from './repositories.ts'
 
 const LABELS: Record<Readiness, string> = {
   merged: 'Merged',
@@ -48,15 +49,8 @@ function Watcher({
  * merges them one at a time; nothing is promised to be atomic, and a merge out of order is
  * allowed after a warning.
  */
-export function ChangeMerge({
-  change,
-  members,
-  repoName,
-}: {
-  change: Change
-  members: Workspace[]
-  repoName: (w: Workspace) => string
-}) {
+export function ChangeMerge({ change, members }: { change: Change; members: Workspace[] }) {
+  const repoName = useRepoName()
   const [pulls, setPulls] = useState<Record<string, PullRequest | undefined>>({})
   const report = (id: string, pull: PullRequest | undefined) =>
     setPulls((now) => (now[id] === pull ? now : { ...now, [id]: pull }))

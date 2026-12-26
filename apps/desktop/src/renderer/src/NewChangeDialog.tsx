@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { create } from 'zustand'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
+import { GoalField, toggled } from './change-bits.tsx'
 import { changesKey } from './changes.ts'
 import { RepositoryPicker } from './RepositoryPicker.tsx'
 import { useAddRepository } from './repositories.ts'
@@ -110,8 +111,7 @@ function Form({ repos, close }: { repos: Repo[]; close: () => void }) {
       else close()
     },
   })
-  const toggle = (id: string) =>
-    setPicked((now) => (now.includes(id) ? now.filter((r) => r !== id) : [...now, id]))
+  const toggle = (id: string) => setPicked((now) => toggled(now, id))
   return (
     <ConfirmDialog
       title="New change"
@@ -126,18 +126,12 @@ function Form({ repos, close }: { repos: Repo[]; close: () => void }) {
       onConfirm={() => (warning ? close() : create.mutate())}
       onCancel={close}
     >
-      <label className="flex flex-col gap-1">
-        <span className="text-fg-muted">What should change?</span>
-        <textarea
-          // biome-ignore lint/a11y/noAutofocus: the dialog asks for it
-          autoFocus
-          value={goal}
-          onChange={(event) => setGoal(event.target.value)}
-          placeholder="Add team billing: subscribe and see invoices"
-          rows={6}
-          className="min-h-40 resize-y rounded-lg border border-border bg-bg-elevated px-3 py-2.5 text-sm outline-none focus:border-accent/60"
-        />
-      </label>
+      <GoalField
+        label="What should change?"
+        value={goal}
+        onChange={setGoal}
+        placeholder="Add team billing: subscribe and see invoices"
+      />
       <RepositoryPicker repos={repos} picked={picked} onToggle={toggle}>
         <button
           type="button"

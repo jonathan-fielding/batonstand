@@ -3,8 +3,11 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { create } from 'zustand'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
+import { GoalField } from './change-bits.tsx'
+import { changesKey, useChanges } from './changes.ts'
 import { useAddRepository } from './repositories.ts'
 import { useSelection } from './selection.ts'
+import { useWorkspaces } from './workspaces.ts'
 
 /** The change a workspace is being added to. */
 export const useAddWorkspace = create<{
@@ -19,29 +22,19 @@ export const useAddWorkspace = create<{
 const ADD = '__add__'
 
 /** Starts a workspace in a repository as part of a change, with what it is for as its first message. */
-export function AddWorkspaceDialog({
-  repos,
-  titleOf,
-  branchOf,
-  joined,
-}: {
-  repos: Repo[]
-  /** The name of the change being added to. */
-  titleOf: (changeId: string) => string | undefined
-  branchOf: (changeId: string) => string | null | undefined
-  /** The repositories the change already has a workspace in. */
-  joined: (changeId: string) => string[]
-}) {
+export function AddWorkspaceDialog({ repos }: { repos: Repo[] }) {
   const { changeId, close } = useAddWorkspace()
+  const change = useChanges().data?.find((c) => c.id === changeId)
+  const workspaces = useWorkspaces().data ?? []
   if (!changeId) return null
   return (
     <Form
       key={changeId}
       changeId={changeId}
       repos={repos}
-      title={titleOf(changeId) ?? 'this change'}
-      branch={branchOf(changeId)}
-      joined={joined(changeId)}
+      title={change?.title ?? 'this change'}
+      branch={change?.branch}
+      joined={workspaces.filter((w) => w.changeId === changeId).map((w) => w.repoId)}
       close={close}
     />
   )
@@ -79,7 +72,7 @@ function Form({
         }),
       ).workspace,
     onSuccess: (workspace) => {
-      void queryClient.invalidateQueries({ queryKey: ['changes'] })
+      void queryClient.invalidateQueries({ queryKey: changesKey })
       void queryClient.invalidateQueries({ queryKey: ['workspaces'] })
       select({ kind: 'workspace', id: workspace.id })
       close()
@@ -117,18 +110,12 @@ function Form({
           <option value={ADD}>+ Add repository…</option>
         </select>
       </label>
-      <label className="flex flex-col gap-1">
-        <span className="text-fg-muted">What’s it for?</span>
-        <textarea
-          // biome-ignore lint/a11y/noAutofocus: the dialog asks for it
-          autoFocus
-          value={goal}
-          onChange={(event) => setGoal(event.target.value)}
-          placeholder="Update the mobile app"
-          rows={6}
-          className="min-h-40 resize-y rounded-lg border border-border bg-bg-elevated px-3 py-2.5 text-sm outline-none focus:border-accent/60"
-        />
-      </label>
+      <GoalField
+        label="What’s it for?"
+        value={goal}
+        onChange={setGoal}
+        placeholder="Update the mobile app"
+      />
       <p className="text-xs text-fg-muted">
         {branch ? (
           <>

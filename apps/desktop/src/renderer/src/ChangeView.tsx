@@ -1,4 +1,4 @@
-import type { Change, Repo, Workspace } from '@batonstand/protocol'
+import type { Change, Workspace } from '@batonstand/protocol'
 import { formatCost, formatTokens } from '@batonstand/ui/transcript'
 import { ArrowLeft, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -19,12 +19,11 @@ import {
   useUpdateChange,
 } from './changes.ts'
 import { shownPullRequest, usePullRequests } from './pull-requests.ts'
+import { useRepoName } from './repositories.ts'
 import { useSelection } from './selection.ts'
 import { setupLabel } from './setup-label.ts'
 import { timeAgo } from './sidebar-model.ts'
-import { BUTTON as PAGE_BUTTON, PAGE_TITLE, PRIMARY } from './ui.tsx'
-
-const BUTTON = PAGE_BUTTON
+import { BUTTON, PAGE_TITLE, PRIMARY } from './ui.tsx'
 
 /** A title the user can change in place. */
 function Title({ change }: { change: Change }) {
@@ -106,15 +105,8 @@ function Usage({ id }: { id: string }) {
 }
 
 /** One workspace of the change: where it stands, what it has edited, its checks, and a way in. */
-function MemberRow({
-  workspace,
-  members,
-  repoName,
-}: {
-  workspace: Workspace
-  members: Workspace[]
-  repoName: (w: Workspace) => string
-}) {
+function MemberRow({ workspace, members }: { workspace: Workspace; members: Workspace[] }) {
+  const repoName = useRepoName()
   const select = useSelection((state) => state.select)
   const state = memberState(workspace, members)
   const waitsFor = members.find((m) => m.id === workspace.dependsOn)
@@ -172,13 +164,12 @@ function MemberRow({
 /** Which workspace waits for which: the order they are best released in, and the way to change it. */
 function OrderBox({
   members,
-  repoName,
   onChange,
 }: {
   members: Workspace[]
-  repoName: (w: Workspace) => string
   onChange: (workspaceId: string, dependsOn: string | null) => void
 }) {
+  const repoName = useRepoName()
   const dependents = members.filter((w) => w.dependsOn)
   return (
     <section aria-label="Order" className={`${BOX} flex flex-col gap-2`}>
@@ -237,14 +228,13 @@ function OrderBox({
 function ShipDialog({
   change,
   members,
-  repoName,
   close,
 }: {
   change: Change
   members: Workspace[]
-  repoName: (w: Workspace) => string
   close: () => void
 }) {
+  const repoName = useRepoName()
   const openPulls = useChangeCommand('changes.openPullRequests')
   const first = members.find((m) => !m.dependsOn)
   const [done, setDone] = useState<string>()
@@ -317,12 +307,10 @@ export function ChangeView({
   change,
   workspaces,
   archived,
-  repos,
 }: {
   change: Change
   workspaces: Workspace[]
   archived: Workspace[]
-  repos: Repo[]
 }) {
   const select = useSelection((state) => state.select)
   const members = change.workspaceIds
@@ -330,7 +318,7 @@ export function ChangeView({
     .filter((w): w is Workspace => w !== undefined)
   const gone = archived.filter((w) => w.changeId === change.id)
   const requests = useArchiveRequests.getState()
-  const repoName = (w: Workspace) => repos.find((r) => r.id === w.repoId)?.name ?? 'repository'
+  const repoName = useRepoName()
   const run = useChangeCommand('changes.run')
   const stop = useChangeCommand('changes.stopRun')
   const pull = useChangeCommand('changes.pullLatest')
@@ -425,7 +413,7 @@ export function ChangeView({
           )}
           <ul>
             {members.map((w) => (
-              <MemberRow key={w.id} workspace={w} members={members} repoName={repoName} />
+              <MemberRow key={w.id} workspace={w} members={members} />
             ))}
             {gone.map((w) => (
               <li
@@ -452,21 +440,16 @@ export function ChangeView({
           )}
         </section>
 
-        <ChangeDiff members={members} repoName={repoName} />
-        <ChangeMerge change={change} members={members} repoName={repoName} />
+        <ChangeDiff members={members} />
+        <ChangeMerge change={change} members={members} />
       </div>
       <div className="flex min-w-0 flex-col gap-3">
         <Notes id={change.id} />
         <OrderBox
           members={members}
-          repoName={repoName}
           onChange={(workspaceId, dependsOn) => order.mutate({ workspaceId, dependsOn })}
         />
-        <ChangeActivity
-          members={members}
-          repoName={repoName}
-          timeAgo={(at) => timeAgo(at, Date.now())}
-        />
+        <ChangeActivity members={members} timeAgo={(at) => timeAgo(at, Date.now())} />
         <Usage id={change.id} />
       </div>
     </div>
@@ -557,12 +540,7 @@ export function ChangeView({
         overview={overview}
       />
       {shipping && (
-        <ShipDialog
-          change={change}
-          members={members}
-          repoName={repoName}
-          close={() => setShipping(false)}
-        />
+        <ShipDialog change={change} members={members} close={() => setShipping(false)} />
       )}
     </section>
   )
