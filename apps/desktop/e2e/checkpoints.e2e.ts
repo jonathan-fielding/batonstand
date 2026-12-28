@@ -122,12 +122,12 @@ describe('turn checkpoints, end to end in the packaged app', () => {
   it('shows one turn’s changes on their own', async () => {
     // Made after the turn: part of the workspace's changes, not the turn's.
     writeFileSync(join(workspaceFolder(), 'later.txt'), 'by hand\n')
-    const panel = page.getByRole('region', { name: 'Changes', exact: true })
+    const panel = page.getByRole('region', { name: 'Diff', exact: true })
     const files = () =>
       panel
         .locator('button[data-path]')
         .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-path')))
-    const turn = panel.getByRole('combobox', { name: 'Changes from one turn' })
+    const turn = panel.getByRole('combobox', { name: 'Edits from one turn' })
     await expect.poll(files).toEqual(['a.txt', 'b.txt', 'c.txt', 'd.txt', 'later.txt'])
     expect(await turn.locator('option').allTextContents()).toEqual([
       'All turns',
@@ -136,7 +136,7 @@ describe('turn checkpoints, end to end in the packaged app', () => {
 
     await changes().getByRole('button', { name: 'View diff' }).click()
     await expect.poll(files).toEqual(['a.txt', 'b.txt', 'c.txt', 'd.txt'])
-    const diff = page.getByRole('region', { name: 'Changes to a.txt' })
+    const diff = page.getByRole('region', { name: 'Edits to a.txt' })
     await diff.getByText('second line').waitFor()
     await diff.getByText('As one turn changed it').waitFor()
     expect(await diff.getByRole('checkbox').count()).toBe(0)

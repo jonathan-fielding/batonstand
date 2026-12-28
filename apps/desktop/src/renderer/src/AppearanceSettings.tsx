@@ -1,13 +1,7 @@
-import {
-  ANSI_COLORS,
-  SIDEBAR_LAYOUT_SETTING,
-  type SidebarLayout,
-  type Theme,
-} from '@batonstand/protocol'
+import { ANSI_COLORS, type Theme } from '@batonstand/protocol'
 import { CodeBlock } from '@batonstand/ui/transcript'
 import { Check, TriangleAlert } from 'lucide-react'
-import { useSetSetting } from './settings.ts'
-import { useSidebarLayout } from './sidebar-data.ts'
+import { type GroupBy, useSidebarView } from './sidebar-data.ts'
 import { themeFor, useThemeChoice, useThemes } from './themes.ts'
 
 const SAMPLE = `// Counts the files a workspace changed.
@@ -78,42 +72,39 @@ export function ThemeCard({
   )
 }
 
-const LAYOUTS: [SidebarLayout, string][] = [
-  ['workspaces', 'Workspaces'],
-  ['groups', 'Groups'],
+const GROUPINGS: { value: GroupBy; label: string }[] = [
+  { value: 'project', label: 'Repository' },
+  { value: 'status', label: 'Status' },
+  { value: 'change', label: 'Change' },
+  { value: 'none', label: 'Ungrouped' },
 ]
 
-/** How the sidebar is organised. */
-function SidebarLayoutChoice() {
-  const layout = useSidebarLayout()
-  const setLayout = useSetSetting(SIDEBAR_LAYOUT_SETTING)
+/** How the sidebar groups workspaces: the same choice as its view menu. */
+function SidebarGrouping() {
+  const groupBy = useSidebarView((state) => state.groupBy)
+  const set = useSidebarView((state) => state.set)
   return (
-    <div className="flex flex-wrap items-center gap-6 border-b border-border py-4">
-      <div className="min-w-48 flex-1">
-        <h2 className="text-sm font-medium">Sidebar layout</h2>
-        <p className="mt-1 text-sm text-fg-muted">
-          Workspaces: pinned workspaces and sections, then workspaces by repository. Groups: your
-          own groups of repositories, each with its workspaces.
-        </p>
-      </div>
-      <fieldset className="flex rounded-md border border-border p-0.5">
-        <legend className="sr-only">Sidebar layout</legend>
-        {LAYOUTS.map(([value, name]) => (
-          <label
-            key={value}
-            className="cursor-pointer rounded px-3 py-0.5 text-sm text-fg-muted has-checked:bg-accent/15 has-checked:text-fg has-focus-visible:outline-2 has-focus-visible:outline-accent"
-          >
-            <input
-              type="radio"
-              name="sidebar-layout"
-              checked={layout === value}
-              onChange={() => setLayout.mutate(value)}
-              className="sr-only"
-            />
-            {name}
-          </label>
-        ))}
-      </fieldset>
+    <div className="border-b border-border py-4">
+      <label className="flex items-center justify-between gap-4">
+        <span>
+          <span className="block text-sm font-medium">Group workspaces by</span>
+          <span className="mt-1 block text-sm text-fg-muted">
+            How the sidebar lists them. The sidebar’s view menu changes the same choice.
+          </span>
+        </span>
+        <select
+          aria-label="Group workspaces by"
+          value={groupBy}
+          onChange={(event) => set({ groupBy: event.target.value as GroupBy })}
+          className="rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm"
+        >
+          {GROUPINGS.map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
     </div>
   )
 }
@@ -131,7 +122,7 @@ export function AppearancePage() {
   ]
   return (
     <>
-      <SidebarLayoutChoice />
+      <SidebarGrouping />
       <div className="border-b border-border py-4">
         <fieldset>
           <legend className="text-sm font-medium">Theme</legend>

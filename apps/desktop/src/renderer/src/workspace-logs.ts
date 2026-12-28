@@ -28,15 +28,9 @@ export const NO_LOG: Record<LogName, string> = {
 export const LOG_CLASS =
   'w-full overflow-auto rounded-md border border-border bg-bg-elevated p-3 font-mono text-xs whitespace-pre-wrap select-text'
 
-/** Whether a setup script runs for the workspace: a project's from each of its repositories. */
-export function hasSetupScript(workspace: Workspace, repos: Repo[]) {
-  return (
-    !!repos.find((r) => r.id === workspace.repoId)?.setupScript ||
-    workspace.checkouts.some(
-      (checkout) => checkout.folder && repos.find((r) => r.id === checkout.repoId)?.setupScript,
-    )
-  )
-}
+/** Whether a setup script runs for the workspace. */
+export const hasSetupScript = (workspace: Workspace, repos: Repo[]) =>
+  !!repos.find((r) => r.id === workspace.repoId)?.setupScript
 
 /** A workspace still being made, or whose making failed: what the chat's card is about. */
 export const isInitializing = (workspace: Workspace) =>

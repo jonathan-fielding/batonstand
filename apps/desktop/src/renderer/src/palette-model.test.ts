@@ -25,7 +25,7 @@ const section = (
 
 const sections = [
   section('workspace', 'diff changes archive', [
-    ['Show changes', 'diff git'],
+    ['Show diff', 'diff git changes'],
     ['Archive workspace', 'remove close'],
   ]),
   section('actions', 'toggle sidebar', [
@@ -50,7 +50,7 @@ describe('the palette’s sections', () => {
 
   it('keep only what matches, by label or keywords', () => {
     expect(shown('worktree')).toEqual([['actions', ['New workspace']]])
-    expect(shown('git')).toEqual([['workspace', ['Show changes']]])
+    expect(shown('git')).toEqual([['workspace', ['Show diff']]])
     expect(shown('qqqq')).toEqual([])
   })
 

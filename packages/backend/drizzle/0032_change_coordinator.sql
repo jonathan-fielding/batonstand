@@ -1,0 +1,1 @@
+ALTER TABLE `changes` ADD `coordinator_session_id` text;

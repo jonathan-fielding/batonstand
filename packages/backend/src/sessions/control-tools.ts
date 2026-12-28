@@ -11,14 +11,12 @@ import {
   controlToolInputs,
   EFFORT_LEVELS,
   type LinkedPullRequestItem,
-  MAX_PROJECT_REPOS,
   type MessageItem,
   ProtocolError,
   type PullRequest,
   type Repo,
   type RepositoryItem,
   SESSION_TOOLS_SERVER,
-  type SectionItem,
   type Session,
   type SessionItem,
   type StoredSessionEvent,
@@ -28,12 +26,11 @@ import {
 } from '@batonstand/protocol'
 import { z } from 'zod'
 import type { Database } from '../db/index.ts'
-import { githubRepo, inspectRepository } from '../git/repository.ts'
+import { inspectRepository } from '../git/repository.ts'
 import type { PullRequestService } from '../github/pull-requests.ts'
 import type { CommandHandlers } from '../rpc-server.ts'
 import { createWorkspace, type WorkspacePaths } from '../workspaces/create.ts'
 import { shownName } from '../workspaces/names.ts'
-import { createProject, updateProject } from '../workspaces/projects.ts'
 import type { Env } from '../workspaces/shell-env.ts'
 import { createSessionLog } from './log.ts'
 import type { SessionService } from './service.ts'
@@ -266,17 +263,8 @@ export function createControlTools({
       state: workspace.state,
       failureReason: workspace.error,
       status: workspace.status,
-      sectionId: workspace.sectionId,
       createdAt: workspace.createdAt,
       lastActivityAt: workspace.lastActivityAt,
-      ...(workspace.checkouts.some((checkout) => checkout.folder) && {
-        checkouts: workspace.checkouts.map(({ repoId, folder, branch, targetBranch }) => ({
-          repositoryId: repoId,
-          directory: folder,
-          branch,
-          targetBranch,
-        })),
-      }),
     }
   }
 
@@ -286,7 +274,7 @@ export function createControlTools({
     return found
   }
 
-  function sessionItem(session: Session): SessionItem {
+  function sessionItem(session: Session & { workspaceId: string }): SessionItem {
     return {
       id: session.id,
       workspaceId: session.workspaceId,
@@ -300,22 +288,21 @@ export function createControlTools({
     }
   }
 
-  function sessionOf(id: string): Session {
+  /** A workspace's chat; a change's own chats aren't reached by these tools. */
+  function sessionOf(id: string): Session & { workspaceId: string } {
     const row = db.reads.getSession(id)
-    if (!row) throw notFound('session', id)
+    if (!row?.workspaceId) throw notFound('session', id)
     const session = sessions.list(row.workspaceId).find((s) => s.id === id)
-    if (!session) throw notFound('session', id)
-    return session
+    if (!session?.workspaceId) throw notFound('session', id)
+    return { ...session, workspaceId: session.workspaceId }
   }
 
   const repositoryItem = (repo: Repo): RepositoryItem => ({
     id: repo.id,
     name: repo.name,
-    // A project has no folder of its own.
-    path: repo.kind === 'project' ? '' : repo.rootPath,
+    path: repo.rootPath,
     defaultBranch: repo.defaultBranch,
     remoteUrl: repo.remoteUrl,
-    ...(repo.kind === 'project' && { repositoryIds: repo.memberRepoIds }),
   })
 
   async function repoOf(id: string): Promise<Repo> {
@@ -328,31 +315,11 @@ export function createControlTools({
     return repoOf((await getWorkspace(caller.workspaceId)).repoId)
   }
 
-  async function sectionItems(): Promise<SectionItem[]> {
-    const { sections } = await commands['sections.list']({})
-    return [
-      { id: 'pinned', name: 'Pinned', emoji: null, kind: 'pinned', sortOrder: -1 },
-      ...sections.map((section) => ({
-        id: section.id,
-        name: section.name,
-        emoji: section.icon ?? null,
-        kind: 'custom' as const,
-        sortOrder: section.sortOrder,
-      })),
-    ]
-  }
-
-  /** The workspace's repository the pull request is in, going by its address on GitHub. */
-  async function linkedItem(pr: PullRequest, workspace: Workspace): Promise<LinkedPullRequestItem> {
-    const { repos } = await commands['repos.list']({})
-    const own = workspace.checkouts.find((checkout) => {
-      const remote = repos.find((repo) => repo.id === checkout.repoId)?.remoteUrl
-      return githubRepo(remote ?? undefined)?.toLowerCase() === pr.githubRepo.toLowerCase()
-    })
+  function linkedItem(pr: PullRequest, workspace: Workspace): LinkedPullRequestItem {
     return {
       id: pr.id,
       workspaceId: pr.workspaceId,
-      repositoryId: own?.repoId ?? workspace.repoId,
+      repositoryId: workspace.repoId,
       pullRequestRepository: pr.githubRepo,
       number: pr.number,
       url: pr.url,
@@ -439,6 +406,7 @@ export function createControlTools({
       const session = await sessions.create(workspace.id, {
         id: firstSession.sessionId,
         title: firstSession.title,
+        ...(firstSession.agent && { agent: firstSession.agent }),
       })
       // Sent once the workspace is set up, like the New workspace dialog's first message.
       const opening = sessions.openingChoice(session.id)
@@ -449,9 +417,6 @@ export function createControlTools({
         id: firstSession.messageId,
         senderSessionId: caller.sessionId,
       })
-      if (input.sectionId) {
-        await commands['workspaces.place']({ id: workspace.id, sectionId: input.sectionId })
-      }
       void initialized.then(async (done) => {
         if (done.state === 'ready') await sessions.sendQueued(done.id)
       })
@@ -459,17 +424,6 @@ export function createControlTools({
         workspace: workspaceItem(await getWorkspace(workspace.id)),
         session: sessionItem(sessionOf(session.id)),
       }
-    },
-
-    async MoveWorkspacesToSection({ ids, sectionId }) {
-      return batch(ids, async (id) => {
-        await getWorkspace(id)
-        if (sectionId === 'pinned') {
-          await commands['workspaces.place']({ id, pinned: true })
-        } else {
-          await commands['workspaces.place']({ id, pinned: false, sectionId })
-        }
-      })
     },
 
     async ArchiveWorkspaces({ ids }, caller) {
@@ -489,8 +443,7 @@ export function createControlTools({
           (!filter.repositoryIds || filter.repositoryIds.includes(w.repoId)),
       )
       let items = workspaces
-        .flatMap((w) => sessions.list(w.id))
-        .map(sessionItem)
+        .flatMap((w) => sessions.list(w.id).map((s) => sessionItem({ ...s, workspaceId: w.id })))
         .filter((s) => s.archived === (filter.archived ?? false))
       if (filter.states) items = items.filter((s) => filter.states?.includes(s.state))
       const field = sort?.field ?? 'lastMessageAt'
@@ -518,7 +471,11 @@ export function createControlTools({
       const workspaceId = input.workspaceId ?? caller.workspaceId
       if (!db.reads.getSession(sessionId)) {
         await getWorkspace(workspaceId)
-        await sessions.create(workspaceId, { id: sessionId, title: input.title })
+        await sessions.create(workspaceId, {
+          id: sessionId,
+          title: input.title,
+          ...(input.agent && { agent: input.agent }),
+        })
       }
       let messageError: string | null = null
       try {
@@ -640,34 +597,10 @@ export function createControlTools({
       return { repository: repositoryItem(await repoOf(repo.id)) }
     },
 
-    async CreateProject({ projectId, name, repositoryIds }) {
-      // Asked again with the same id: what the first call made.
-      if (!db.reads.getRepo(projectId)) {
-        await createProject(db, name, repositoryIds, projectId)
-      }
-      return { project: repositoryItem(await repoOf(projectId)) }
-    },
-
-    async AddRepositoriesToProject({ projectId, repositoryIds }) {
-      const project = await repoOf(projectId)
-      const repoIds = [...new Set([...project.memberRepoIds, ...repositoryIds])]
-      if (repoIds.length > MAX_PROJECT_REPOS) {
-        throw new ToolCallError(
-          'invalid_input',
-          `A project holds at most ${MAX_PROJECT_REPOS} repositories.`,
-        )
-      }
-      await updateProject(db, projectId, { repoIds })
-      return { project: repositoryItem(await repoOf(projectId)) }
-    },
-
     async CloneRepository({ repositoryId, url, parentDirectory }, caller) {
       const known = db.reads.getRepo(repositoryId)
       if (known) return { repository: repositoryItem(await repoOf(known.id)) }
-      let beside = await callerRepo(caller)
-      // From a project's workspace: next to the first of its repositories.
-      const [member] = beside.memberRepoIds
-      if (member) beside = await repoOf(member)
+      const beside = await callerRepo(caller)
       const parent = resolve(parentDirectory ?? dirname(beside.rootPath))
       const name = basename(url.replace(/\/+$/, '')).replace(/\.git$/, '')
       if (!/^[\w.-]+$/.test(name) || name.startsWith('.')) {
@@ -730,44 +663,6 @@ export function createControlTools({
       return { repository: repositoryItem(updated) }
     },
 
-    async ListSections({ limit, cursor }) {
-      return page(await sectionItems(), { limit, cursor })
-    },
-
-    async GetSections({ ids }) {
-      const items = (await sectionItems()).filter((s) => ids.includes(s.id))
-      return { items, missingIds: ids.filter((id) => !items.some((s) => s.id === id)) }
-    },
-
-    async CreateSection({ sectionId, name, emoji }) {
-      if (!(await sectionItems()).some((s) => s.id === sectionId)) {
-        const last = db.reads.listSections().at(-1)
-        await db.write('createSection', {
-          id: sectionId,
-          name,
-          icon: emoji ?? null,
-          sortOrder: (last?.sortOrder ?? 0) + 1,
-        })
-      }
-      const section = (await sectionItems()).find((s) => s.id === sectionId)
-      return { section }
-    },
-
-    async RenameSections({ ids, name }) {
-      return batch(ids, async (id) => {
-        if (id === 'pinned') throw new ToolCallError('forbidden', 'Pinned can’t be renamed.')
-        await commands['sections.update']({ id, name })
-      })
-    },
-
-    async DeleteSections({ ids }) {
-      return batch(ids, async (id) => {
-        if (id === 'pinned') throw new ToolCallError('forbidden', 'Pinned can’t be deleted.')
-        if (!(await sectionItems()).some((s) => s.id === id)) throw notFound('section', id)
-        await commands['sections.delete']({ id })
-      })
-    },
-
     async LinkPullRequest({ id, url, workspaceId }, caller) {
       if (!pullRequests) throw new ToolCallError('unavailable', 'GitHub isn’t set up.')
       const target = workspaceId ?? caller.workspaceId
@@ -776,7 +671,7 @@ export function createControlTools({
       const pr = existing
         ? (pullRequests.list(existing.workspaceId).find((p) => p.id === id) as PullRequest)
         : await pullRequests.link(target, url, { id, linkedBy: 'agent' })
-      return { pullRequest: await linkedItem(pr, workspace) }
+      return { pullRequest: linkedItem(pr, workspace) }
     },
 
     async UnlinkPullRequests({ ids }) {
@@ -790,9 +685,7 @@ export function createControlTools({
       if (!pullRequests) return { items: [], nextCursor: null }
       const workspace = await getWorkspace(workspaceId ?? caller.workspaceId)
       return {
-        items: await Promise.all(
-          pullRequests.list(workspace.id).map((pr) => linkedItem(pr, workspace)),
-        ),
+        items: pullRequests.list(workspace.id).map((pr) => linkedItem(pr, workspace)),
         nextCursor: null,
       }
     },
@@ -808,8 +701,6 @@ const DESCRIPTIONS: Record<ControlToolName, string> = {
   GetWorkspaces: 'Get workspaces by id. Ids that don’t exist come back in missingIds.',
   CreateWorkspace:
     'Create a workspace (a new branch in its own worktree) with a first chat that starts on message once the workspace is set up. Generate workspaceId, firstSession.sessionId and firstSession.messageId as new UUIDs; calling again with the same ids does nothing new. Defaults to this repository and its default branch.',
-  MoveWorkspacesToSection:
-    'Move workspaces to a sidebar section, to Pinned (sectionId "pinned"), or out of any section (null).',
   ArchiveWorkspaces:
     'Archive workspaces: their worktrees are removed and their branches kept. Not this chat’s own workspace.',
   ListSessions:
@@ -828,12 +719,7 @@ const DESCRIPTIONS: Record<ControlToolName, string> = {
   ArchiveSessions:
     'Close chats, stopping any that are working. Their messages are kept, and sending one again reopens it. Not this chat.',
   ListModels: 'List the models and effort levels chats can use.',
-  ListRepositories:
-    'List the repositories added to the app, and its projects: those with repositoryIds group several repositories, and their workspaces hold a checkout of each.',
-  CreateProject:
-    'Group repositories into a project, so a workspace can work on them together. Generate projectId as a new UUID; the same id again does nothing new.',
-  AddRepositoriesToProject:
-    'Add repositories to a project. Workspaces made before keep the ones they have.',
+  ListRepositories: 'List the repositories added to the app.',
   AddRepository:
     'Add a git repository on this computer to the app. Generate repositoryId as a new UUID.',
   CloneRepository:
@@ -842,12 +728,6 @@ const DESCRIPTIONS: Record<ControlToolName, string> = {
     'Get this repository’s setup, archive and run scripts, run mode and actions.',
   UpdateRepositorySettings:
     'Change this repository’s setup, archive or run script, run mode or actions. The user is asked first. An empty script removes it; actions are added or changed by id.',
-  ListSections: 'List the sidebar’s sections, Pinned first.',
-  GetSections: 'Get sidebar sections by id.',
-  CreateSection:
-    'Create a sidebar section. Generate sectionId as a new UUID; the same id again does nothing new.',
-  RenameSections: 'Rename sidebar sections.',
-  DeleteSections: 'Delete sidebar sections; their workspaces stay, outside any section.',
   LinkPullRequest:
     'Link a GitHub pull request to a workspace (this one by default) so its status, checks and comments show there. Generate id as a new UUID.',
   UnlinkPullRequests: 'Unlink pull requests from their workspaces, by link id.',
@@ -865,8 +745,6 @@ const READ_ONLY = new Set<ControlToolName>([
   'ListModels',
   'ListRepositories',
   'GetRepositorySettings',
-  'ListSections',
-  'GetSections',
   'ListWorkspacePullRequests',
 ])
 

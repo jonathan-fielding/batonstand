@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 /**
- * A repository's (or project's) own instructions, added to the app's wording for one action.
+ * A repository's own instructions, added to the app's wording for one action.
  * What a repository leaves empty follows the app-wide setting, if there is one.
  */
 export const REPO_PROMPT_KEYS = [

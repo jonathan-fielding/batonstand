@@ -75,19 +75,22 @@ which makes a classic token with the scopes it needs ticked. A token is either:
   - **Kind:** issues, pull requests or drafts.
   - **Hide closed:** leave out issues and pull requests closed more than a day, 3 days, 1, 2 or
     4 weeks ago, or all closed ones.
-- **Assign to Claude** (a card's menu, for an issue or a draft): choose the repository (the
-  issue's own, if Batonstand has it) and base branch, and edit the first message. A workspace
-  starts on a branch `issue/123-title`, with the issue (description, sub-issues and latest
-  comments) as a file Claude reads. Claude is asked to write “Closes owner/name#123” in its pull
-  request, so GitHub links the two. Claude plans first, and waits for your approval (Settings →
-  Plugins → **Plan first for extensions**).
-- **The item follows.** Its status changes when work starts, when the workspace's pull request is
-  opened, and when it's merged, to statuses of the project's own. The first time you assign one
-  of a project's items, you choose which (or to leave it where it is) from that project's
-  statuses, guessed from their names: “In progress”, “In review” and “Done”, say. Each project
-  keeps its own choice; change it with **Statuses items move to…** in the **Project** menu, or
-  **GitHub Projects: Choose where items move**. The issue is told of the workspace and branch,
-  and given the pull request's link. Batonstand has to be running to hear of pull requests.
+- **Assign to Claude** (a card's menu, for an issue or a draft): the New change dialog opens
+  filled from the issue, with the issue's own repository ticked if Batonstand has it. Edit the
+  goal, tick more repositories and choose a new change or one that exists; an issue is offered
+  the change it was assigned to before. Every workspace's Claude gets the issue (description,
+  sub-issues and latest comments) as a file to read, and is asked to write “Closes owner/name#123”
+  in its pull request if its repository is the issue's, and “Part of owner/name#123” in any other,
+  so only the right pull request closes it. Claude plans first, and waits for your approval
+  (Settings → Plugins → **Plan first for extensions**). Needs Batonstand 1.6 or later.
+- **The item follows its change.** Its status changes when work starts, when every workspace of
+  the change has opened its pull request, and when all are merged, to statuses of the project's
+  own; a workspace joining later puts it back to the first. The first time you assign one of a
+  project's items, you choose which (or to leave it where it is) from that project's statuses,
+  guessed from their names: “In progress”, “In review” and “Done”, say. Each project keeps its
+  own choice; change it with **Statuses items move to…** in the **Project** menu, or
+  **GitHub Projects: Choose where items move**. The issue is told which change and workspaces
+  work on it. Batonstand has to be running to hear of pull requests.
 - **Mentions.** Type `#` to find an issue or pull request in the repositories of your projects'
   owners, or write one as `owner/name#123`: Claude gets it as a file.
 - **Tools for Claude.** In any chat, Claude can read an issue or pull request

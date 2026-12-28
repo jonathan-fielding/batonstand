@@ -49,11 +49,6 @@ export const sessionToolInputs = {
       .min(1)
       .max(255)
       .describe('A branch name without the remote, such as main.'),
-    repository: z
-      .string()
-      .max(255)
-      .optional()
-      .describe('In a project’s workspace, the folder of the repository it’s for.'),
   },
 } satisfies Record<string, z.ZodRawShape>
 

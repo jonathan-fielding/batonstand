@@ -6,8 +6,9 @@ import {
   artifactTemplates,
   artifactTemplateVersions,
   artifactVersions,
+  changeRefs,
+  changes,
   mcpServers,
-  projectRepos,
   pullRequests,
   repos,
   reviewComments,
@@ -15,12 +16,9 @@ import {
   sessionEvents,
   sessions,
   settings,
-  sidebarGroups,
-  sidebarSections,
   spotlights,
   terminals,
   viewedFiles,
-  workspaceCheckouts,
   workspaces,
 } from './schema.ts'
 
@@ -54,39 +52,8 @@ export function createReads(db: Db) {
         .all()
     },
 
-    /** Every repository, hidden ones too. */
-    listAllRepos() {
-      return db.select().from(repos).all()
-    },
-
     getRepo(id: string) {
       return db.select().from(repos).where(eq(repos.id, id)).get()
-    },
-
-    /** The repositories a project groups, in order. */
-    listProjectRepos(projectId: string) {
-      return db
-        .select({ repo: repos })
-        .from(projectRepos)
-        .innerJoin(repos, eq(repos.id, projectRepos.repoId))
-        .where(eq(projectRepos.projectId, projectId))
-        .orderBy(asc(projectRepos.position))
-        .all()
-        .map((row) => row.repo)
-    },
-
-    /** A project workspace's checkouts, in order; none for a repository's workspace. */
-    listCheckouts(workspaceId: string) {
-      return db
-        .select()
-        .from(workspaceCheckouts)
-        .where(eq(workspaceCheckouts.workspaceId, workspaceId))
-        .orderBy(asc(workspaceCheckouts.position))
-        .all()
-    },
-
-    listAllCheckouts() {
-      return db.select().from(workspaceCheckouts).orderBy(asc(workspaceCheckouts.position)).all()
     },
 
     /** The user's MCP servers, by name. */
@@ -126,22 +93,58 @@ export function createReads(db: Db) {
         .all()
     },
 
-    /** Sidebar sections in order. */
-    listSections() {
+    /** Changes that aren't archived, oldest first; or archived ones, the latest first. */
+    listChanges({ archived = false } = {}) {
       return db
         .select()
-        .from(sidebarSections)
-        .orderBy(asc(sidebarSections.sortOrder), asc(sidebarSections.createdAt))
+        .from(changes)
+        .where(archived ? isNotNull(changes.archivedAt) : isNull(changes.archivedAt))
+        .orderBy(archived ? desc(changes.archivedAt) : asc(changes.createdAt))
         .all()
     },
 
-    /** Sidebar groups (Groups layout) in order. */
-    listGroups() {
+    getChange(id: string) {
+      return db.select().from(changes).where(eq(changes.id, id)).get()
+    },
+
+    /** Every change's workspaces in order, archived ones included. */
+    changeMembers() {
+      return db
+        .select({
+          id: workspaces.id,
+          changeId: workspaces.changeId,
+          name: workspaces.name,
+          title: workspaces.title,
+          branch: workspaces.branch,
+        })
+        .from(workspaces)
+        .orderBy(asc(workspaces.changePosition), asc(workspaces.createdAt))
+        .all()
+    },
+
+    /** A change's workspaces in order, archived ones included. */
+    listChangeWorkspaces(changeId: string) {
       return db
         .select()
-        .from(sidebarGroups)
-        .orderBy(asc(sidebarGroups.sortOrder), asc(sidebarGroups.createdAt))
+        .from(workspaces)
+        .where(eq(workspaces.changeId, changeId))
+        .orderBy(asc(workspaces.changePosition), asc(workspaces.createdAt))
         .all()
+    },
+
+    /** A change's own chats (not its workspaces'), oldest first. */
+    listChangeSessions(changeId: string) {
+      return db
+        .select()
+        .from(sessions)
+        .where(eq(sessions.changeId, changeId))
+        .orderBy(asc(sessions.createdAt), sql`rowid`)
+        .all()
+    },
+
+    /** Every change's tickets, oldest first. */
+    listChangeRefs() {
+      return db.select().from(changeRefs).orderBy(asc(changeRefs.createdAt)).all()
     },
 
     /** Every session's workspace and status, for the sidebar's status icons. */

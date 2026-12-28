@@ -28,11 +28,13 @@ import type { Logger } from '@batonstand/logger'
 import {
   ANTHROPIC_API_KEY_SECRET,
   agentToolShape,
+  type ChangeChatRole,
   type CopilotModels,
   ProtocolError,
   SESSION_TOOLS_SERVER,
 } from '@batonstand/protocol'
 import { type ArtifactToolHandlers, artifactServerTools } from '../artifacts/tools.ts'
+import { type ChangeToolHandlers, changeServerTools } from '../changes/tools.ts'
 import type { Database } from '../db/index.ts'
 import type { OfferedTools } from '../extensions/manager.ts'
 import type { GitHubProcessEnv } from '../github/process-env.ts'
@@ -112,6 +114,8 @@ export interface RunnerFactoryOptions {
   userMcpServers?: (repoId: string) => Promise<Record<string, RemoteMcpServer>>
   /** The tools extensions give a repository's chats, read when a runner starts. */
   extensionTools?: (repoId: string) => Promise<OfferedTools[]>
+  /** The change tools, for the chats of a change and the agents of a change of several. */
+  changeTools?: () => ChangeToolHandlers | undefined
   /** The variables from Settings → Environment for a repository's chats, read when a runner starts. */
   environment?: (repoId: string) => Record<string, string>
   /** The control tools, given to chats while "Allow agents to edit workspaces" is on. */
@@ -211,8 +215,7 @@ export function claudeDefaultModel({
 
 /**
  * Asks Claude Code, started as a chat there would be, for its `/` commands. A repository
- * without a workspace is asked about in its own checkout; a project, which has none, in the
- * home folder.
+ * without a workspace is asked about in its own checkout.
  */
 export function claudeCommandLister({
   agentLog,
@@ -236,12 +239,7 @@ export function claudeCommandLister({
       throw new ProtocolError('agent_unavailable', CLAUDE_NOT_INSTALLED)
     }
     // A workspace still being set up has no folder to ask in yet.
-    const cwd =
-      workspace?.state === 'ready'
-        ? workspace.directoryPath
-        : repo.kind === 'project'
-          ? homedir()
-          : repo.rootPath
+    const cwd = workspace?.state === 'ready' ? workspace.directoryPath : repo.rootPath
     return slashCommands({
       cwd,
       env,
@@ -303,6 +301,33 @@ function extensionServers(
   return { servers, asking, names: offered.map((one) => one.extension) }
 }
 
+/** A workspace's agent asks the user before it messages another workspace's. */
+const ASK_BEFORE_MESSAGING = `mcp__${SESSION_TOOLS_SERVER}__MessageWorkspace`
+
+/**
+ * The app's tools with the change tools added, for a chat with a part in a change: none
+ * of them when there are none.
+ */
+function withChangeTools(
+  { changeTools }: RunnerFactoryOptions,
+  own: ServerTool[] | undefined,
+  sessionId: string,
+  workspaceId: string | undefined,
+  change: { id: string; role: ChangeChatRole } | undefined,
+  log: Logger | undefined,
+): ServerTool[] | undefined {
+  const handlers = change && changeTools?.()
+  if (!change || !handlers) return own
+  log?.info(`with the change tools, as its ${change.role}`)
+  const caller = {
+    sessionId,
+    changeId: change.id,
+    role: change.role,
+    ...(workspaceId && { workspaceId }),
+  }
+  return [...(own ?? []), ...changeServerTools(handlers, caller)]
+}
+
 /**
  * The tools every chat gets, whichever agent it has: the session tools, and the artifact,
  * browser and control tools while those are on. Undefined `tools` when the services behind
@@ -360,13 +385,13 @@ export function claudeRunnerFactory(options: RunnerFactoryOptions): RunnerFactor
       .turns,
     delayMs: testRecording.delayMs,
   }
-  return async ({ session, workspace, repo, resume, askBeforeWeb }, listeners) => {
+  return async ({ session, cwd, workspace, repo, change, resume, askBeforeWeb }, listeners) => {
     // After a rewind, the conversation carries on from an earlier point, or starts afresh.
     const harnessSession = resume ? resume.sessionId : (session.harnessSessionId ?? undefined)
     const base = {
       ...(await loginShellEnv()),
-      ...environment?.(repo.id),
-      ...workspaceEnv(repo, workspace),
+      ...(repo && environment?.(repo.id)),
+      ...(repo && workspace && workspaceEnv(repo, workspace)),
     }
     const env: Record<string, string> = githubEnv ? await githubEnv.forProcess(base) : base
     const log = agentLog?.child(`claude:${session.id.slice(0, 8)}`)
@@ -386,24 +411,34 @@ export function claudeRunnerFactory(options: RunnerFactoryOptions): RunnerFactor
       if (!executablePath) throw new ProtocolError('agent_unavailable', CLAUDE_NOT_INSTALLED)
     }
     log?.info(
-      `starting in ${workspace.directoryPath}` +
+      `starting in ${cwd}` +
         (harnessSession ? `, resuming ${harnessSession}` : '') +
         (resume?.at ? ` at ${resume.at}` : '') +
         `, signing in with ${apiKey ? 'the API key from Settings' : 'Claude Code’s own login'}` +
         (toolApprovals?.() ? ', asking before tool calls' : ''),
     )
-    const caller = { sessionId: session.id, workspaceId: workspace.id }
-    const { tools, control, browser } = appTools(options, rateLimit, caller, log)
-    const userServers = (await userMcpServers?.(repo.id)) ?? {}
+    // A chat about a whole change has none of a repository's servers and tools, nor the app's
+    // tools, which are all about one workspace.
+    const caller = workspace && { sessionId: session.id, workspaceId: workspace.id }
+    const { tools: own, control, browser } = caller ? appTools(options, rateLimit, caller, log) : {}
+    const tools = withChangeTools(options, own, session.id, workspace?.id, change, log)
+    const userServers = (repo && (await userMcpServers?.(repo.id))) ?? {}
     // Their names only: the addresses and headers stay out of the log.
     const names = Object.keys(userServers)
     if (names.length) log?.info(`with the MCP servers ${names.join(', ')}`)
-    const theirs = extensionServers((await extensionTools?.(repo.id)) ?? [], caller)
+    const theirs = extensionServers(
+      (caller && repo && (await extensionTools?.(repo.id))) || [],
+      caller ?? { sessionId: session.id, workspaceId: '' },
+    )
     if (theirs.names.length) log?.info(`with the tools of ${theirs.names.join(', ')}`)
-    const alwaysAsk = [...(control ? ASKING_TOOL_NAMES : []), ...Object.keys(theirs.asking)]
+    const alwaysAsk = [
+      ...(control ? ASKING_TOOL_NAMES : []),
+      ...(change?.role === 'workspace' ? [ASK_BEFORE_MESSAGING] : []),
+      ...Object.keys(theirs.asking),
+    ]
     return new ClaudeRunner(
       {
-        cwd: workspace.directoryPath,
+        cwd,
         resume: harnessSession,
         resumeAt: resume?.at,
         executablePath,
@@ -417,9 +452,10 @@ export function claudeRunnerFactory(options: RunnerFactoryOptions): RunnerFactor
           mcpServers: { [SESSION_TOOLS_SERVER]: toolServer(SESSION_TOOLS_SERVER, tools) },
         }),
         ...(alwaysAsk.length > 0 && { alwaysAsk, askNotes: theirs.asking }),
-        ...(browser && {
-          askBefore: (tool, input, planning) => browser.askBefore(caller, tool, input, planning),
-        }),
+        ...(browser &&
+          caller && {
+            askBefore: (tool, input, planning) => browser.askBefore(caller, tool, input, planning),
+          }),
       },
       listeners,
     )
@@ -456,30 +492,40 @@ export function copilotRunnerFactory(options: RunnerFactoryOptions): RunnerFacto
     copilotConnect,
   } = options
   const rateLimit = createRateLimiter()
-  return async ({ session, workspace, repo }, listeners) => {
+  return async ({ session, cwd, workspace, repo, change }, listeners) => {
     const base = {
       ...(await loginShellEnv()),
-      ...environment?.(repo.id),
-      ...workspaceEnv(repo, workspace),
+      ...(repo && environment?.(repo.id)),
+      ...(repo && workspace && workspaceEnv(repo, workspace)),
     }
     const env: Record<string, string> = githubEnv ? await githubEnv.forProcess(base) : base
     const log = agentLog?.child(`copilot:${session.id.slice(0, 8)}`)
     const executablePath = copilotConnect ? undefined : locateCopilot(env, copilotExecutable?.())
     log?.info(
-      `starting in ${workspace.directoryPath}` +
+      `starting in ${cwd}` +
         (session.harnessSessionId ? `, resuming ${session.harnessSessionId}` : '') +
         (toolApprovals?.() ? ', asking before tool calls' : ''),
     )
-    const caller = { sessionId: session.id, workspaceId: workspace.id }
-    const { tools, control, browser } = appTools(options, rateLimit, caller, log)
-    const userServers = (await userMcpServers?.(repo.id)) ?? {}
+    // A chat about a whole change has none of a repository's servers and tools, nor the app's
+    // tools, which are all about one workspace.
+    const caller = workspace && { sessionId: session.id, workspaceId: workspace.id }
+    const { tools: own, control, browser } = caller ? appTools(options, rateLimit, caller, log) : {}
+    const tools = withChangeTools(options, own, session.id, workspace?.id, change, log)
+    const userServers = (repo && (await userMcpServers?.(repo.id))) ?? {}
     const names = Object.keys(userServers)
     if (names.length) log?.info(`with the MCP servers ${names.join(', ')}`)
-    const theirs = extensionServers((await extensionTools?.(repo.id)) ?? [], caller)
+    const theirs = extensionServers(
+      (caller && repo && (await extensionTools?.(repo.id))) || [],
+      caller ?? { sessionId: session.id, workspaceId: '' },
+    )
     if (theirs.names.length) log?.info(`with the tools of ${theirs.names.join(', ')}`)
-    const alwaysAsk = [...(control ? ASKING_TOOL_NAMES : []), ...Object.keys(theirs.asking)]
+    const alwaysAsk = [
+      ...(control ? ASKING_TOOL_NAMES : []),
+      ...(change?.role === 'workspace' ? [ASK_BEFORE_MESSAGING] : []),
+      ...Object.keys(theirs.asking),
+    ]
     const runnerOptions: CopilotRunnerOptions = {
-      cwd: workspace.directoryPath,
+      cwd,
       resume: session.harnessSessionId ?? undefined,
       executablePath,
       env,
@@ -492,10 +538,11 @@ export function copilotRunnerFactory(options: RunnerFactoryOptions): RunnerFacto
       ),
       ...(tools && { ownTools: { [SESSION_TOOLS_SERVER]: tools } }),
       ...(alwaysAsk.length > 0 && { alwaysAsk, askNotes: theirs.asking }),
-      ...(browser && {
-        askBefore: (tool: string, input: unknown, planning: boolean) =>
-          browser.askBefore(caller, tool, input, planning),
-      }),
+      ...(browser &&
+        caller && {
+          askBefore: (tool: string, input: unknown, planning: boolean) =>
+            browser.askBefore(caller, tool, input, planning),
+        }),
     }
     return new CopilotRunner(runnerOptions, listeners)
   }

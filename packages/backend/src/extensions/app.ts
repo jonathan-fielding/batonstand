@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import {
+  type Change,
   EXTENSION_PLAN_SETTING,
+  type ExtensionChange,
   type ExtensionWorkspace,
   ProtocolError,
   type Workspace,
@@ -27,12 +29,26 @@ const SETUP_WAIT_MS = 60_000
 
 export interface NewWorkspace {
   repositoryId: string
+  changeId?: string
   name?: string
   branch?: string
   baseBranch?: string
   firstSession: { message: string; model?: string; title?: string }
   files: ContextFile[]
 }
+
+export interface NewChange {
+  title?: string
+  goal?: string
+  branch?: string
+  repositories: { repositoryId: string; baseBranch?: string }[]
+  refs?: { kind: string; key: string; url: string; title?: string | null }[]
+  firstMessage: { message: string; model?: string }
+  files: ContextFile[]
+}
+
+/** How long a workspace may take to be set up before its first message gives up waiting. */
+const READY_WAIT_MS = 10 * 60_000
 
 export interface ExtensionAppContext {
   db: Database
@@ -52,8 +68,21 @@ const extensionWorkspace = (workspace: Workspace): ExtensionWorkspace => ({
   state: workspace.state,
   status: workspace.status,
   sessionIds: workspace.sessionIds,
+  changeId: workspace.changeId,
   createdAt: workspace.createdAt,
   lastActivityAt: workspace.lastActivityAt,
+})
+
+const extensionChange = (change: Change, workspaceIds: string[]): ExtensionChange => ({
+  id: change.id,
+  title: change.title,
+  goal: change.goal,
+  branch: change.branch,
+  workspaceIds,
+  refs: change.refs.map(({ kind, key, url, title }) => ({ kind, key, url, title })),
+  status: change.status,
+  archived: change.archivedAt !== null,
+  createdAt: change.createdAt,
 })
 
 export function createExtensionApp({
@@ -95,31 +124,122 @@ export function createExtensionApp({
     return found
   }
 
-  /** The workspace's folder once its worktree is there. */
-  async function folderOf(id: string): Promise<string> {
-    const deadline = Date.now() + SETUP_WAIT_MS
+  /**
+   * Polls a workspace until `check` accepts it. `check` answers true to stop, false to go on
+   * waiting, or the reason to give up.
+   */
+  async function waitFor(
+    id: string,
+    ms: number,
+    check: (row: NonNullable<ReturnType<typeof db.reads.getWorkspace>>) => boolean | string,
+    late: string,
+  ) {
+    const deadline = Date.now() + ms
     for (;;) {
       const row = db.reads.getWorkspace(id)
       if (!row) throw new ProtocolError('not_found', `There is no workspace ${id}.`)
-      if (row.state === 'ready' || row.state === 'setting_up') return row.directoryPath
-      if (row.state !== 'initializing') {
-        throw new ProtocolError('invalid_input', `${shownName(row)} is ${row.state}.`)
-      }
-      if (Date.now() > deadline) {
-        throw new ProtocolError('invalid_input', `${shownName(row)} isn’t set up yet.`)
-      }
+      const done = check(row)
+      if (done === true) return row
+      if (typeof done === 'string') throw new ProtocolError('invalid_input', done)
+      if (Date.now() > deadline) throw new ProtocolError('invalid_input', late)
       await new Promise((resolve) => setTimeout(resolve, 200))
     }
   }
 
+  /** The workspace's folder once its worktree is there. */
+  async function folderOf(id: string): Promise<string> {
+    const row = await waitFor(
+      id,
+      SETUP_WAIT_MS,
+      (one) =>
+        one.state === 'ready' ||
+        one.state === 'setting_up' ||
+        (one.state !== 'initializing' && `${shownName(one)} is ${one.state}.`),
+      'It isn’t set up yet.',
+    )
+    return row.directoryPath
+  }
+
   async function checkBranch(repositoryId: string, branch: string): Promise<void> {
     const repo = db.reads.getRepo(repositoryId)
-    if (repo?.kind !== 'repository') return
+    if (!repo) return
     // `@{…}` would name another branch.
     const valid =
       !branch.includes('@{') &&
       (await git(repo.rootPath, ['check-ref-format', '--branch', branch])).ok
     if (!valid) throw new ProtocolError('invalid_input', `${branch} isn’t a branch name.`)
+  }
+
+  /** Every change it may see: its workspaces in repositories it is turned off in are left out. */
+  async function changes(sender: string, archived: boolean): Promise<ExtensionChange[]> {
+    const lists = await Promise.all([
+      commands['changes.list']({}),
+      ...(archived ? [commands['changes.list']({ archived: true })] : []),
+    ])
+    return lists
+      .flatMap((list) => list.changes)
+      .map((change) =>
+        extensionChange(
+          change,
+          change.workspaceIds.filter((id) => !offInWorkspace(db, sender, id)),
+        ),
+      )
+      .filter((change) => change.workspaceIds.length > 0)
+  }
+
+  async function change(sender: string, id: string): Promise<ExtensionChange> {
+    const found = (await changes(sender, true)).find((one) => one.id === id)
+    if (!found) throw new ProtocolError('not_found', `There is no change ${id}.`)
+    return found
+  }
+
+  /** Waits until the workspace is set up, so that a message queued for it can be sent. */
+  const untilReady = (id: string) =>
+    waitFor(
+      id,
+      READY_WAIT_MS,
+      (row) =>
+        row.state === 'ready' ||
+        (['archived', 'failed'].includes(row.state) && 'The workspace didn’t come up.'),
+      'It took too long.',
+    )
+
+  /**
+   * Starts the workspace's agent on a first message: sent once the workspace is set up, and
+   * has the files the extension gave it.
+   */
+  async function startAgent(
+    sender: string,
+    directory: string,
+    workspaceId: string,
+    first: { message: string; model?: string },
+    files: ContextFile[],
+  ): Promise<string> {
+    const session = await sessions.create(workspaceId, { id: randomUUID() })
+    void (async () => {
+      try {
+        // The files come first, so they're there when the agent starts and reads them.
+        if (files.length > 0) {
+          const folder = await folderOf(workspaceId)
+          for (const file of files) {
+            await writeContextFile(folder, directory, file.path, file.contents)
+          }
+        }
+        const opening = sessions.openingChoice(session.id)
+        await sessions.queue(session.id, {
+          message: first.message,
+          ...opening,
+          model: first.model ?? opening.model,
+          planMode: planning(),
+          senderExtension: sender,
+        })
+        await untilReady(workspaceId)
+        await sessions.sendQueued(workspaceId)
+      } catch (error) {
+        console.error('[extensions] starting a change’s agent:', error)
+      }
+    })()
+    return session.id
   }
 
   return {
@@ -129,7 +249,7 @@ export function createExtensionApp({
         .map((repo) => ({
           id: repo.id,
           name: repo.name,
-          kind: repo.kind,
+          kind: 'repository' as const,
           defaultBranch: repo.defaultBranch,
           remoteUrl: repo.remoteUrl,
         }))
@@ -138,8 +258,10 @@ export function createExtensionApp({
     workspace,
 
     async createWorkspace(sender: string, directory: string, input: NewWorkspace) {
-      const { repositoryId, name, branch, baseBranch, firstSession, files } = input
+      const { repositoryId, changeId, name, branch, baseBranch, firstSession, files } = input
       if (offIn(db, sender, repositoryId)) throw turnedOff(sender)
+      // A change it can't see isn't one it can join.
+      if (changeId) await change(sender, changeId)
       // Both end up in git's arguments.
       for (const named of [branch, baseBranch]) {
         if (named !== undefined) await checkBranch(repositoryId, named)
@@ -149,6 +271,7 @@ export function createExtensionApp({
         paths,
         {
           repoId: repositoryId,
+          ...(changeId && { changeId }),
           name,
           targetBranch: baseBranch,
           ...(branch !== undefined && { start: { branch } }),
@@ -181,6 +304,84 @@ export function createExtensionApp({
       return { workspace: await workspace(sender, made.id), sessionId: session.id }
     },
 
+    async changes(sender: string, includeArchived: boolean) {
+      return changes(sender, includeArchived)
+    },
+
+    async change(sender: string, id: string) {
+      return change(sender, id)
+    },
+
+    async createChange(sender: string, directory: string, input: NewChange) {
+      const { title, goal, branch, repositories, refs, firstMessage, files } = input
+      if (new Set(repositories.map((r) => r.repositoryId)).size < repositories.length) {
+        throw new ProtocolError('invalid_input', 'A change has one workspace in each repository.')
+      }
+      for (const { repositoryId, baseBranch } of repositories) {
+        if (offIn(db, sender, repositoryId)) throw turnedOff(sender)
+        for (const named of [branch, baseBranch]) {
+          if (named !== undefined) await checkBranch(repositoryId, named)
+        }
+      }
+      const made = await commands['changes.create']({
+        ...(title && { title }),
+        ...(goal && { goal }),
+        ...(branch && { branch }),
+        workspaces: repositories.map(({ repositoryId, baseBranch }) => ({
+          repoId: repositoryId,
+          ...(baseBranch && { targetBranch: baseBranch }),
+        })),
+        ...(refs && { refs }),
+      })
+      await Promise.all(
+        made.workspaces.map((w) => startAgent(sender, directory, w.id, firstMessage, files)),
+      )
+      return {
+        change: await change(sender, made.change.id),
+        workspaces: made.workspaces.map(extensionWorkspace),
+        failed: made.failed.map(({ repoId, message }) => ({ repositoryId: repoId, message })),
+      }
+    },
+
+    async addWorkspace(
+      sender: string,
+      directory: string,
+      input: {
+        changeId: string
+        repositoryId: string
+        baseBranch?: string
+        firstMessage: { message: string; model?: string }
+        files: ContextFile[]
+      },
+    ) {
+      const { changeId, repositoryId, baseBranch, firstMessage, files } = input
+      await change(sender, changeId)
+      if (offIn(db, sender, repositoryId)) throw turnedOff(sender)
+      if (baseBranch !== undefined) await checkBranch(repositoryId, baseBranch)
+      const { workspace: made } = await commands['workspaces.create']({
+        repoId: repositoryId,
+        changeId,
+        ...(baseBranch && { targetBranch: baseBranch }),
+      })
+      const sessionId = await startAgent(sender, directory, made.id, firstMessage, files)
+      return { workspace: await workspace(sender, made.id), sessionId }
+    },
+
+    async setNotes(sender: string, changeId: string, text: string) {
+      await change(sender, changeId)
+      await commands['changes.setNotes']({ id: changeId, text })
+    },
+
+    async link(
+      sender: string,
+      changeId: string,
+      refs: { kind: string; key: string; url: string; title?: string | null }[],
+    ) {
+      await change(sender, changeId)
+      await db.write('addChangeRefs', { changeId, refs })
+      return change(sender, changeId)
+    },
+
     async setStatus(sender: string, id: string, status: WorkspaceStatus) {
       mayTouch(sender, id)
       await commands['workspaces.setStatus']({ id, status })
@@ -210,6 +411,9 @@ export function createExtensionApp({
     async send(sender: string, sessionId: string, message: string, mode?: 'queue' | 'steer') {
       const session = db.reads.getSession(sessionId)
       if (!session) throw new ProtocolError('not_found', `There is no chat ${sessionId}.`)
+      // Extensions reach workspaces' chats; a change's own are the user's.
+      if (!session.workspaceId)
+        throw new ProtocolError('not_found', `There is no chat ${sessionId}.`)
       mayTouch(sender, session.workspaceId)
       const planMode = planning()
       await sessions.send(sessionId, {

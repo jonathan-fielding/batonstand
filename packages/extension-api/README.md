@@ -1,11 +1,12 @@
 # @batonstand/extension-api
 
-The types of Batonstand's extension API, version 1.5.0. Not published yet. An extension that
+The types of Batonstand's extension API, version 1.6.0. Not published yet. An extension that
 uses workspaces, sessions, events, boards, mentions, agent tools or dialogs sets
 `engines.batonstand` to `^1.1.0`; one that asks Claude, or puts buttons on a
 board's swimlanes, to `^1.2.0`; one that counts usage or declares tables, to `^1.3.0`; one that
 asks GitHub through the app's sign-in, to `^1.4.0`. A board provider's `getCardDetails` needs
-no more: an older app leaves it unasked, and clicking a card opens its link.
+no more: an older app leaves it unasked, and clicking a card opens its link. One that works with
+changes (below) sets it to `^1.6.0`.
 
 ## A package
 
@@ -105,3 +106,55 @@ no more: an older app leaves it unasked, and clicking a card opens its link.
   installing. `ctx.storage.createTable(name)` makes one, and the connection `ctx.storage.sqlite()`
   gives may only read and write the declared tables. Code that opens the file itself isn't
   stopped by this: it keeps a mistake from reaching further, not a determined extension.
+
+## Changes
+
+A change is one goal carried out in one or more workspaces, across repositories. Every workspace
+belongs to one: `ctx.workspaces.create` makes a change of one unless it is given a `changeId` to
+join, and `Workspace.changeId` says which. An extension gets this with the `changes` permission,
+`"changes": ["read", "create", "update"]` as it needs each, and engines `^1.6.0`.
+
+```ts
+const { change, workspaces, failed } = await ctx.changes.create({
+  title: 'Team billing',
+  goal: 'Teams pay and see invoices',
+  repositories: [{ repositoryId: api }, { repositoryId: web }],
+  refs: [{ kind: 'jira', key: 'PAY-1', url: 'https://example.com/PAY-1' }],
+  firstMessage: { message: 'Read .context/ext/mine/PAY-1.md and implement it.' },
+  files: [{ path: 'PAY-1.md', contents: '# PAY-1' }], // needs `workspaceContext`
+})
+```
+
+- `changes.list({ includeArchived })` and `changes.get(ids)` need `changes:read`.
+- `changes.create(change)` makes a workspace in each repository, on one branch name, and sends
+  the first message to each agent once it is set up. A repository that fails is in `failed`; the
+  others carry on. `changes.addWorkspace(changeId, workspace)` adds one in a repository the
+  change has none in. Both need `changes:create`.
+- `changes.setNotes(changeId, text)` replaces the change's shared notes, and
+  `changes.link(changeId, refs)` adds tickets (an `http` or `https` address each); both need
+  `changes:update`.
+- `changes.start(ticket)` needs `changes:create` and does not make anything itself: it opens the
+  app's own New change dialog filled from the ticket (`title`, `goal`, `refs`, `repositoryIds`
+  ticked, a `changeId` to offer adding to), so the user picks the repositories and whether it is
+  a new change or one that exists. It resolves with what was made, or `undefined` if they
+  cancelled. `firstMessage` and `files` are used as in `create`. An extension should keep to
+  `ctx.workspaces.create` where `ctx.changes` is missing, as in an older app.
+
+Events, each also needing `changes:read` for the `change.*` ones: `change.created`,
+`change.workspace.added`, `change.workspace.removed`, `change.status`, `change.archived`, and
+`change.pullRequests` with `state` `open`, `passing` or `merged`: fired once as every workspace of
+the change that isn't archived reaches it (each repository's own pull request still fires
+`pullRequest.opened` and `pullRequest.merged`). `workspace.status`, `session.state` and the pull
+request events carry `changeId`. An extension turned off in a repository doesn't hear of a change
+until it is on in at least one of its workspaces' repositories. Move a ticket on the change's
+events, not on one workspace's: the Jira and GitHub Projects plugins do.
+
+### What plugins need to update for changes
+
+Nothing breaks: every existing call and event works as before. A workspace an extension makes
+is a change of one, so `ctx.workspaces.create` is unchanged, and workspace, session and pull
+request events only gain a `changeId`. To work with changes, ask for the `changes` permission
+and `^1.6.0`. A plugin that moves a ticket should do it on `change.pullRequests`, not on one
+workspace's `pullRequest.*`, or a ticket in a change of several moves when the first repository
+is ready; Jira and GitHub Projects show how. An older app has no `ctx.changes`: check for it
+before using it if the plugin also has to run there.

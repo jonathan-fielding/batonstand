@@ -26,13 +26,8 @@ export const DiffTurn = TurnRef.extend({
 })
 export type DiffTurn = z.infer<typeof DiffTurn>
 
-/**
- * What a diff compares: a git object id, or for a project's workspace one for each checkout,
- * in their order, with commas between.
- */
-export const TreeRef = z
-  .string()
-  .regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})(?:,(?:[0-9a-f]{40}|[0-9a-f]{64})){0,9}$/)
+/** What a diff compares: a git object id. */
+export const TreeRef = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
 const filePath = z.string().min(1).max(4096)
 
 export const DiffFile = z.object({

@@ -14,6 +14,11 @@ export const TOUR_STOPS: TourStop[] = [
     text: 'Every repository you add is here with its workspaces under it. The + beside a repository makes another workspace, and ⌘N does too.',
   },
   {
+    target: '[data-tour="new-change"]',
+    title: 'Work across repositories',
+    text: 'A change is one goal carried out in several repositories at once: an agent in each, shared notes, and linked pull requests. Start one here.',
+  },
+  {
     target: '.ProseMirror',
     title: 'Ask your agent',
     text: 'Write what you want done here. It works in this workspace’s own copy of the repository, so other workspaces carry on undisturbed.',

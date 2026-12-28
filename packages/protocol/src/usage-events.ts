@@ -11,6 +11,8 @@ import { McpServerName } from './mcp.ts'
 
 /** Which chat, as a code that only means something on this Mac. */
 const ChatKey = z.string().regex(/^[0-9a-f]{32}$/)
+/** Which change, as a code made like a chat's: it means nothing off this Mac. */
+const ChangeCode = z.string().regex(/^[0-9a-f]{32}$/)
 const Count = z.int().min(0).max(1_000_000)
 
 export const MODEL_FAMILIES = ['default', 'opus', 'sonnet', 'haiku', 'fable', 'other'] as const
@@ -81,7 +83,12 @@ export const UsageEvents = {
     platform: z.enum(['darwin', 'linux', 'win32', 'other']),
     extensionsOn: Count,
   }),
-  'usage.chat.started': z.strictObject({ chatKey: ChatKey, model: z.enum(MODEL_FAMILIES) }),
+  'usage.chat.started': z.strictObject({
+    chatKey: ChatKey,
+    model: z.enum(MODEL_FAMILIES),
+    /** The change the chat belongs to, if it does. */
+    changeCode: ChangeCode.optional(),
+  }),
   'usage.message.sent': z.strictObject({
     chatKey: ChatKey,
     source: z.enum(['user', 'extension', 'agent']),
@@ -96,6 +103,7 @@ export const UsageEvents = {
     approvalsAsked: Count,
     approvalsDenied: Count,
     outcome: z.enum(['completed', 'stopped', 'error', 'usageLimit']),
+    changeCode: ChangeCode.optional(),
   }),
   'usage.tool.used': z.strictObject({ chatKey: ChatKey, ...tool }),
   'usage.approval.decided': z.strictObject({
@@ -105,8 +113,31 @@ export const UsageEvents = {
   }),
   'usage.workspace.changed': z.strictObject({
     action: z.enum(['created', 'archived', 'removed']),
-    kind: z.enum(['repository', 'project']),
+    /** Always a repository's, kept for extensions that read it. */
+    kind: z.enum(['repository']),
   }),
+  'usage.change.created': z.strictObject({
+    changeCode: ChangeCode,
+    workspaces: Count,
+    repositories: Count,
+    /** It is for a ticket. */
+    fromTicket: z.boolean(),
+  }),
+  'usage.change.workspace': z.strictObject({
+    changeCode: ChangeCode,
+    action: z.enum(['added', 'removed']),
+  }),
+  /** The coordinator's agent sent a message to a workspace's agent. */
+  'usage.change.message': z.strictObject({ changeCode: ChangeCode }),
+  /** All the change's pull requests are open, or all are merged, this long after it began. */
+  'usage.change.shipped': z.strictObject({
+    changeCode: ChangeCode,
+    stage: z.enum(['open', 'merged']),
+    durationMs: z.int().min(0).max(Number.MAX_SAFE_INTEGER),
+    /** Parts were flagged as unable to work alone. */
+    breaking: z.boolean(),
+  }),
+  'usage.change.archived': z.strictObject({ changeCode: ChangeCode }),
   'usage.pullRequest': z.strictObject({ state: z.enum(['opened', 'merged']) }),
   'usage.ui.used': z.strictObject({ surface: UsageSurface }),
   'usage.error': z.strictObject({ area: z.enum(USAGE_AREAS), code: ErrorCode }),

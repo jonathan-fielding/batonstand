@@ -2,6 +2,7 @@
 // `--workspaces-dir=`, then one message carrying a MessagePort; everything after that goes over
 // the port.
 // stdout and stderr go to backend.log (main captures them), so plain console output is logged.
+
 import { join } from 'node:path'
 import { createLogger, LOG_FILES, RotatingFile } from '@batonstand/logger'
 import {
@@ -17,7 +18,8 @@ import {
 import { createArtifactService } from './artifacts/service.ts'
 import { createArtifactTools } from './artifacts/tools.ts'
 import { createAttention } from './attention.ts'
-import { createChanges, touchesSidebar } from './changes.ts'
+import { createCoordinatorWaker } from './changes/coordinator.ts'
+import { type ChangeToolHandlers, createChangeTools } from './changes/tools.ts'
 import { pruneCheckpoints } from './checkpoints/prune.ts'
 import { turnCheckpointer } from './checkpoints/turns.ts'
 import { openDatabase } from './db/index.ts'
@@ -50,6 +52,7 @@ import {
 import { createSessionService } from './sessions/service.ts'
 import { createSessionTools, type SessionToolHandlers } from './sessions/session-tools.ts'
 import { logUnhandledRejections, shutDown } from './shutdown.ts'
+import { createSidebarUpdates, touchesSidebar } from './sidebar-updates.ts'
 import { createSpotlightService } from './spotlight/service.ts'
 import { createTerminalService } from './terminals/service.ts'
 import { type MessagePortLike, transportFromPort } from './transport.ts'
@@ -82,6 +85,8 @@ const argument = (name: string): string => {
 waitForTools(adoptLoginPath())
 
 const dataDir = argument('data-dir')
+/** Each change's own folder: its notes, and where its chats work. */
+const changeFolder = (changeId: string) => join(dataDir, 'changes', changeId)
 const logsDir = argument('logs-dir')
 const workspacesDir = argument('workspaces-dir')
 /** Debug builds' end-to-end tests: replay a recorded agent session instead of Claude Code. */
@@ -133,13 +138,13 @@ const port = new Promise<MessagePortLike>((resolve, reject) => {
 
 // Migrations run here; a failure crashes the backend and main's restart policy takes over.
 // The sidebar hears about every write that changes what it shows.
-const changes = createChanges()
+const sidebarUpdates = createSidebarUpdates()
 const db = await openDatabase({
   path: join(dataDir, 'batonstand.db'),
   migrationsFolder: join(import.meta.dirname, 'drizzle'),
   workerPath: join(import.meta.dirname, 'db-worker.js'),
   onWrite: (op, args) => {
-    if (touchesSidebar(op, args)) changes.notify()
+    if (touchesSidebar(op, args)) sidebarUpdates.notify()
   },
   onWriterExit: (error) => {
     console.error('[backend] database writer stopped:', error)
@@ -167,6 +172,7 @@ const agentOptions = {
     : undefined,
   githubEnv,
   sessionTools: () => sessionTools,
+  changeTools: () => changeTools,
   artifactTools: () => artifactTools,
   artifactsEnabled: () => artifacts.enabled(),
   diffCommentsTool: () => db.reads.getSetting(DIFF_COMMENTS_TOOL_SETTING),
@@ -224,6 +230,7 @@ const sessions = createSessionService({
   probeDefaultModel: claudeDefaultModel(agentOptions),
   probeCopilotModels: copilotModelLister(agentOptions),
   probeCommands: claudeCommandLister(agentOptions),
+  changeFolder,
   artifactTemplate: (id) => artifacts.mentioned(id),
   extensionMention: async (workspaceId, mention, typed) => {
     if (!extensions) throw new Error('Extensions aren’t available.')
@@ -234,7 +241,10 @@ const sessions = createSessionService({
   checkpoint: turnCheckpointer(agentLog.child('checkpoints')),
   onAttention: (event) => attention?.notify(event),
   // A pull request the agent opened, or one from the branch, gets linked.
-  onTurnEnd: ({ workspaceId, events }) => void pullRequests?.afterTurn(workspaceId, events),
+  onTurnEnd: (turn) => {
+    void pullRequests?.afterTurn(turn.workspaceId, turn.events)
+    void coordinators?.afterTurn(turn)
+  },
   // Names the branch and chat in the background; the turn doesn't wait for it.
   onFirstMessage: (context) =>
     void nameAfterFirstMessage({ db, ...context, generate, log: namingLog }),
@@ -247,6 +257,19 @@ sessions.watchUsageLimits()
 
 const terminals = createTerminalService({ db, dataDir, githubEnv })
 const spotlight = createSpotlightService({ db, logger: agentLog.child('spotlight') })
+/** Wakes a change's coordinator when an agent finishes what it asked. */
+const coordinators = createCoordinatorWaker({ db, sessions })
+/** The tools of a change's chats, and of the agents of a change of several. */
+const changeTools: ChangeToolHandlers = createChangeTools({
+  db,
+  sessions,
+  log: sessionLog,
+  changeFolder,
+  sidebarUpdates,
+  usage,
+  diff: (workspaceId, input) =>
+    sessionTools.GetWorkspaceDiff(input, { sessionId: '', workspaceId }),
+})
 /** The tools every chat gets. */
 const sessionTools: SessionToolHandlers = createSessionTools({
   db,
@@ -255,7 +278,7 @@ const sessionTools: SessionToolHandlers = createSessionTools({
   terminals,
   spotlight,
   notify: (event) => attention?.notify(event),
-  changes,
+  sidebarUpdates,
 })
 const paths = {
   workspacesDir,
@@ -283,8 +306,9 @@ const backend = startBackend(transportFromPort(connected), {
   db,
   agentLog,
   paths,
+  changeFolder,
   sessions,
-  changes,
+  sidebarUpdates,
   terminals,
   signInCommand: claudeSignInCommand(agentOptions),
   spotlight,
@@ -336,8 +360,8 @@ controlTools = createControlTools({
 connected.start()
 // Copilot's models are asked for now, so the pickers have them when first opened.
 sessions.warmCopilotModels()
-attention = createAttention({ db, host: backend.host, changes })
-createKeepAwake({ db, host: backend.host, changes })
+attention = createAttention({ db, host: backend.host, sidebarUpdates })
+createKeepAwake({ db, host: backend.host, sidebarUpdates })
 console.log('[backend] ready')
 // Archives the app was closed in the middle of, then any Spotlight it was closed during.
 void archiver

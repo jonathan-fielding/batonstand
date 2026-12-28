@@ -653,6 +653,18 @@ export function createTerminalService({
       return [...ports.filter(own), ...ports.filter((port) => !own(port))]
     },
 
+    /** Stops every action running in the workspace; returns once they have ended. */
+    async stopActions(workspaceId: string): Promise<number> {
+      const running = list(workspaceId).filter((tab) => tab.action?.state === 'running')
+      await Promise.all(
+        running.map(async (tab) => {
+          const terminal = live.get(tab.id)
+          if (terminal) await stopAction(terminal)
+        }),
+      )
+      return running.length
+    },
+
     /** Whether an action is running in the workspace. */
     actionsRunning(workspaceId: string): boolean {
       return list(workspaceId).some((tab) => tab.action && tab.action.state !== 'stopped')

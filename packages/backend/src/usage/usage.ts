@@ -44,7 +44,10 @@ export interface UsageOptions {
 
 export interface ChatRef {
   sessionId: string
-  workspaceId: string
+  /** None for a chat about a whole change. */
+  workspaceId?: string
+  /** The change the chat is part of, if any. */
+  changeId?: string
 }
 
 interface Turn {
@@ -81,6 +84,9 @@ export function createUsage({ secrets, mcpLogging }: UsageOptions) {
     )
   }
 
+  /** A change's code: made like a chat's, from the same key. */
+  const changeCodeFor = (changeId: string) => chatKeyFor(`change:${changeId}`)
+
   /** One at a time, so events are heard in the order they happened. */
   let queue: Promise<void> = Promise.resolve()
   function emit<N extends UsageEventName>(
@@ -99,6 +105,22 @@ export function createUsage({ secrets, mcpLogging }: UsageOptions) {
         for (const listener of listeners) listener(name, checked.data as UsageEvent<N>, scope)
       })
       .catch((error) => console.warn(`[usage] ${name}:`, error))
+  }
+
+  /** An event about a change: its code, and what else is said of it. */
+  function emitForChange<
+    N extends
+      | 'usage.change.created'
+      | 'usage.change.workspace'
+      | 'usage.change.message'
+      | 'usage.change.shipped'
+      | 'usage.change.archived',
+  >(name: N, changeId: string, scope: UsageScope, event?: Omit<UsageEvent<N>, 'changeCode'>): void {
+    emit(
+      name,
+      async () => ({ changeCode: await changeCodeFor(changeId), ...event }) as UsageEvent<N>,
+      scope,
+    )
   }
 
   /** What may be said of a tool; undefined for one the user doesn't want counted. */
@@ -125,10 +147,14 @@ export function createUsage({ secrets, mcpLogging }: UsageOptions) {
     launch(event: UsageEvent<'usage.launch'>) {
       emit('usage.launch', () => event)
     },
-    chatStarted({ sessionId, workspaceId }: ChatRef, model: string | null | undefined) {
+    chatStarted({ sessionId, workspaceId, changeId }: ChatRef, model: string | null | undefined) {
       emit(
         'usage.chat.started',
-        async () => ({ chatKey: await chatKeyFor(sessionId), model: modelFamily(model) }),
+        async () => ({
+          chatKey: await chatKeyFor(sessionId),
+          model: modelFamily(model),
+          ...(changeId && { changeCode: await changeCodeFor(changeId) }),
+        }),
         { workspaceId },
       )
     },
@@ -184,7 +210,7 @@ export function createUsage({ secrets, mcpLogging }: UsageOptions) {
       )
     },
     turnFinished(
-      { sessionId, workspaceId }: ChatRef,
+      { sessionId, workspaceId, changeId }: ChatRef,
       turnId: string,
       outcome: UsageEvent<'usage.turn.finished'>['outcome'],
     ) {
@@ -203,9 +229,33 @@ export function createUsage({ secrets, mcpLogging }: UsageOptions) {
           approvalsAsked: Math.min(turn.asked, MAX),
           approvalsDenied: Math.min(turn.denied, MAX),
           outcome,
+          ...(changeId && { changeCode: await changeCodeFor(changeId) }),
         }),
         { workspaceId },
       )
+    },
+    changeCreated(
+      changeId: string,
+      event: Omit<UsageEvent<'usage.change.created'>, 'changeCode'>,
+      scope: UsageScope,
+    ) {
+      emitForChange('usage.change.created', changeId, scope, event)
+    },
+    changeWorkspace(changeId: string, action: 'added' | 'removed', scope: UsageScope) {
+      emitForChange('usage.change.workspace', changeId, scope, { action })
+    },
+    changeMessage(changeId: string, scope: UsageScope) {
+      emitForChange('usage.change.message', changeId, scope)
+    },
+    changeShipped(
+      changeId: string,
+      event: Omit<UsageEvent<'usage.change.shipped'>, 'changeCode'>,
+      scope: UsageScope,
+    ) {
+      emitForChange('usage.change.shipped', changeId, scope, event)
+    },
+    changeArchived(changeId: string, scope: UsageScope) {
+      emitForChange('usage.change.archived', changeId, scope)
     },
     workspaceChanged(event: UsageEvent<'usage.workspace.changed'>, scope: UsageScope) {
       emit('usage.workspace.changed', () => event, scope)

@@ -44,27 +44,11 @@ export const settings = sqliteTable('settings', {
   updatedAt: updatedAt(),
 })
 
-/** User-made sidebar groups of repositories and projects (the Groups layout). */
-export const sidebarGroups = sqliteTable('sidebar_groups', {
-  id: id(),
-  name: text('name').notNull(),
-  /** An emoji shown before the name. */
-  icon: text('icon'),
-  sortOrder: real('sort_order').notNull().default(0),
-  collapsed: integer('collapsed', { mode: 'boolean' }).notNull().default(false),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-})
-
 export const repos = sqliteTable(
   'repos',
   {
     id: id(),
     name: text('name').notNull(),
-    /** A project groups repositories (`projectRepos`); its root path names nothing on disk. */
-    kind: text('kind', { enum: ['repository', 'project'] })
-      .notNull()
-      .default('repository'),
     rootPath: text('root_path').notNull(),
     remoteUrl: text('remote_url'),
     defaultBranch: text('default_branch').notNull().default('main'),
@@ -104,29 +88,10 @@ export const repos = sqliteTable(
     fileIncludeGlobs: text('file_include_globs', { mode: 'json' }).$type<string[]>(),
     displayOrder: integer('display_order').notNull().default(0),
     hidden: integer('hidden', { mode: 'boolean' }).notNull().default(false),
-    /** The sidebar group it's in (Groups layout); null when ungrouped. */
-    groupId: text('group_id').references(() => sidebarGroups.id, { onDelete: 'set null' }),
-    /** Position within its group, or among the ungrouped; lower comes first. */
-    groupSortOrder: real('group_sort_order').notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [uniqueIndex('repos_root_path_unique').on(t.rootPath)],
-)
-
-/** The repositories a project groups, in order. */
-export const projectRepos = sqliteTable(
-  'project_repos',
-  {
-    projectId: text('project_id')
-      .notNull()
-      .references(() => repos.id, { onDelete: 'cascade' }),
-    repoId: text('repo_id')
-      .notNull()
-      .references(() => repos.id, { onDelete: 'cascade' }),
-    position: integer('position').notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.projectId, t.repoId] })],
 )
 
 /** The user's own MCP servers. Their secrets are in the secret store. */
@@ -171,17 +136,64 @@ export const spotlights = sqliteTable('spotlights', {
   updatedAt: updatedAt(),
 })
 
-/** User-made sidebar sections. */
-export const sidebarSections = sqliteTable('sidebar_sections', {
+/**
+ * One goal carried out in one or more workspaces, each in its own repository. Every workspace
+ * belongs to one; a workspace made on its own is the only one in its change.
+ */
+export const changes = sqliteTable('changes', {
   id: id(),
-  name: text('name').notNull(),
-  /** An emoji shown before the name. */
-  icon: text('icon'),
-  sortOrder: real('sort_order').notNull().default(0),
-  collapsed: integer('collapsed', { mode: 'boolean' }).notNull().default(false),
+  /** What the user called it; null follows its first workspace's name. */
+  title: text('title'),
+  /** What it is for, as the user put it when starting it. */
+  goal: text('goal'),
+  /** The branch name each new workspace starts on; each may rename its own branch after. */
+  branch: text('branch'),
+  /** Where the user says it stands; null follows its workspaces. */
+  manualStatus: text('manual_status', { enum: WORKSPACE_STATUSES }),
+  /**
+   * Its coordinator: the chat that talks to its workspaces' agents. Any other chat of the change
+   * only reads. Not a foreign key, as a chat points at its change.
+   */
+  coordinatorSessionId: text('coordinator_session_id'),
+  /**
+   * Parts that can't work alone, as their agents reported them. Only the user clears one.
+   */
+  breaking: text('breaking', { mode: 'json' })
+    .$type<
+      {
+        id: string
+        /** The workspace that can't work alone. */
+        workspaceId: string
+        reason: string
+        /** The workspace that has to be released first, if one does. */
+        releaseFirstWorkspaceId: string | null
+        at: number
+      }[]
+    >()
+    .notNull()
+    .default([]),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
+  archivedAt: integer('archived_at'),
 })
+
+/** A ticket or issue a change is for, from Jira, GitHub or another plugin. */
+export const changeRefs = sqliteTable(
+  'change_refs',
+  {
+    changeId: text('change_id')
+      .notNull()
+      .references(() => changes.id, { onDelete: 'cascade' }),
+    /** Who it is from, such as `jira` or `github`. */
+    kind: text('kind').notNull(),
+    /** The ticket's key, such as `PAY-142` or `org/web#101`. */
+    key: text('key').notNull(),
+    url: text('url').notNull(),
+    title: text('title'),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.changeId, t.kind, t.key] })],
+)
 
 export const WORKSPACE_STATES = [
   'initializing',
@@ -208,6 +220,14 @@ export const workspaces = sqliteTable(
     repoId: text('repo_id')
       .notNull()
       .references(() => repos.id, { onDelete: 'cascade' }),
+    /** The change it is part of. */
+    changeId: text('change_id')
+      .notNull()
+      .references(() => changes.id),
+    /** Its place among its change's workspaces; lower comes first. */
+    changePosition: real('change_position').notNull().default(0),
+    /** The workspace in its change that is better released before this one, if any. */
+    dependsOn: text('depends_on'),
     /** Names its folder; `title`, or else the branch, is what it's called (`shownName`). */
     name: text('name').notNull(),
     /** The name the user gave it; null follows `name` and the branch. */
@@ -228,13 +248,8 @@ export const workspaces = sqliteTable(
     trackedFileCount: integer('tracked_file_count'),
     /** The first of the ten ports set aside for what runs here (`BATONSTAND_PORT`). */
     port: integer('port'),
-    // Sidebar: pinned, in a custom section, or in the main list.
-    pinnedAt: integer('pinned_at'),
-    sectionId: text('section_id').references(() => sidebarSections.id, { onDelete: 'set null' }),
     /** Where the user says its work stands; null follows its pull requests and chats. */
     manualStatus: text('manual_status', { enum: WORKSPACE_STATUSES }),
-    /** Position among the pinned workspaces or within its section; lower comes first. */
-    sortOrder: real('sort_order').notNull().default(0),
     /** When a turn last started or ended: "time since the last message" and unread marks. */
     lastActivityAt: integer('last_activity_at'),
     /** When the user last looked at its chat; a turn ending after this makes it unread. */
@@ -247,35 +262,12 @@ export const workspaces = sqliteTable(
   },
   (t) => [
     index('workspaces_repo_id_idx').on(t.repoId),
-    index('workspaces_section_id_idx').on(t.sectionId),
+    index('workspaces_change_id_idx').on(t.changeId),
     check(
       'workspaces_state_check',
       sql`${t.state} in ('initializing', 'setting_up', 'ready', 'failed', 'archived')`,
     ),
   ],
-)
-
-/**
- * The checkouts of a project's workspace, one in a folder of its own for each repository it
- * was made with. A repository's workspace has none: its folder is its checkout.
- */
-export const workspaceCheckouts = sqliteTable(
-  'workspace_checkouts',
-  {
-    workspaceId: text('workspace_id')
-      .notNull()
-      .references(() => workspaces.id, { onDelete: 'cascade' }),
-    folder: text('folder').notNull(),
-    repoId: text('repo_id')
-      .notNull()
-      .references(() => repos.id, { onDelete: 'cascade' }),
-    branch: text('branch').notNull(),
-    targetBranch: text('target_branch').notNull(),
-    position: integer('position').notNull(),
-    /** Set while the workspace is archived. */
-    archive: text('archive', { mode: 'json' }).$type<ArchiveRecord>(),
-  },
-  (t) => [primaryKey({ columns: [t.workspaceId, t.folder] })],
 )
 
 export const SESSION_STATUSES = ['idle', 'running', 'waiting_for_user', 'error'] as const
@@ -284,9 +276,10 @@ export const sessions = sqliteTable(
   'sessions',
   {
     id: id(),
-    workspaceId: text('workspace_id')
-      .notNull()
-      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    /** The workspace it works in; null for a chat about a whole change (`changeId`). */
+    workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
+    /** The change it is about, for a chat that isn't in one workspace. */
+    changeId: text('change_id').references(() => changes.id, { onDelete: 'cascade' }),
     agentType: text('agent_type').notNull(),
     model: text('model'),
     title: text('title'),
@@ -306,6 +299,8 @@ export const sessions = sqliteTable(
   },
   (t) => [
     index('sessions_workspace_id_idx').on(t.workspaceId),
+    index('sessions_change_id_idx').on(t.changeId),
+    check('sessions_owner_check', sql`(${t.workspaceId} is null) <> (${t.changeId} is null)`),
     check(
       'sessions_status_check',
       sql`${t.status} in ('idle', 'running', 'waiting_for_user', 'error')`,

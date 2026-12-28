@@ -72,11 +72,6 @@ import {
   UpdateChannel,
 } from './updates.ts'
 
-/** How the sidebar lists workspaces: by repository, or in the user's own groups. */
-export const SIDEBAR_LAYOUT_SETTING = 'sidebar.layout'
-export const SidebarLayout = z.enum(['workspaces', 'groups'])
-export type SidebarLayout = z.infer<typeof SidebarLayout>
-
 interface SettingDefinition<T> {
   /** What may be stored. */
   schema: z.ZodType<T>
@@ -167,7 +162,6 @@ export const SETTING_DEFINITIONS = {
   [REVIEW_MODEL_SETTING]: text,
   [REVIEW_PREFERENCES_SETTING]: text,
   [REWIND_RESETS_FILES_SETTING]: flag(true),
-  [SIDEBAR_LAYOUT_SETTING]: setting<SidebarLayout>(SidebarLayout, 'workspaces'),
   [SKIPPED_VERSION_SETTING]: setting<string | null>(z.string().max(100).nullable(), null),
   [SOUND_SETTING]: setting<CompletionSound>(CompletionSound, DEFAULT_SOUND),
   [TERMINAL_SCROLLBACK_SETTING]: { schema: z.number(), read: parseScrollback },

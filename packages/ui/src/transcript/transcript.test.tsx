@@ -461,8 +461,8 @@ describe('changed files', () => {
     expect(items.map((i) => i.kind)).toEqual(['user', 'changes', 'turnEnd', 'fileReverted'])
     expect(items[1]).toMatchObject({ turnId: 't1', undone: ['a.ts'] })
     const html = renderToStaticMarkup(<Transcript events={events} onUndoFile={() => {}} />)
-    expect(html).not.toContain('Undo changes to a.ts')
-    expect(html).toContain('Undo changes to b.ts')
+    expect(html).not.toContain('Undo edits to a.ts')
+    expect(html).toContain('Undo edits to b.ts')
   })
 
   it('offers rewind and undo only where they’re possible', () => {
@@ -473,7 +473,7 @@ describe('changed files', () => {
     const events = [sent('t1', 0), steered, ended('t1', 2), checkpoint('t1', 3, [file('a.ts')])]
     const read = renderToStaticMarkup(<Transcript events={events} />)
     expect(read).not.toContain('Rewind to this message')
-    expect(read).not.toContain('Undo changes')
+    expect(read).not.toContain('Undo edits')
     const html = renderToStaticMarkup(<Transcript events={events} onRewind={() => {}} />)
     expect(html.match(/aria-label="Rewind to this message"/g)).toHaveLength(1)
   })

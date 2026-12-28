@@ -80,7 +80,8 @@ const alive = (pid: number) => {
   }
 }
 
-const openRepository = () => page.locator('[data-repo="site"] > div > button').first().click()
+const openRepository = () =>
+  page.locator('[data-repo="site"] > div > button:not([aria-expanded])').first().click()
 async function open(name: string) {
   await page.locator(`[data-workspace="${name}"] button[data-row]`).click()
   await page.getByRole('region', { name: `Workspace ${name}` }).waitFor()

@@ -1,9 +1,9 @@
 import { z } from 'zod'
-import { MAX_PROJECT_REPOS, MIN_PROJECT_REPOS, ProjectName } from './projects.ts'
+import { AGENT_TYPES } from './models.ts'
 import { WORKSPACE_STATUSES } from './workspace-status.ts'
 
 /**
- * The control tools: agents managing workspaces, chats, repositories, sections
+ * The control tools: agents managing workspaces, chats, repositories
  * and pull requests, when "Allow agents to edit workspaces" is on. Inputs and the items they
  * return, shared by the server and its contract tests.
  */
@@ -59,20 +59,8 @@ export const WorkspaceItem = z.object({
   failureReason: z.string().nullable(),
   /** Set by the user, or else worked out from its chats and pull requests. */
   status: z.enum(WORKSPACE_STATUSES),
-  sectionId: z.string().nullable(),
   createdAt: z.number(),
   lastActivityAt: z.number().nullable(),
-  /** A project's workspace only: its repositories' checkouts, in folders of `path`. */
-  checkouts: z
-    .array(
-      z.object({
-        repositoryId: z.string(),
-        directory: z.string(),
-        branch: z.string(),
-        targetBranch: z.string(),
-      }),
-    )
-    .optional(),
 })
 export type WorkspaceItem = z.infer<typeof WorkspaceItem>
 
@@ -98,19 +86,8 @@ export const RepositoryItem = z.object({
   path: z.string(),
   defaultBranch: z.string(),
   remoteUrl: z.string().nullable(),
-  /** A project only (it has no path of its own): the repositories it groups. */
-  repositoryIds: z.array(z.string()).optional(),
 })
 export type RepositoryItem = z.infer<typeof RepositoryItem>
-
-export const SectionItem = z.object({
-  id: z.string(),
-  name: z.string(),
-  emoji: z.string().nullable(),
-  kind: z.enum(['custom', 'pinned']),
-  sortOrder: z.number(),
-})
-export type SectionItem = z.infer<typeof SectionItem>
 
 export const LinkedPullRequestItem = z.object({
   id: z.string(),
@@ -182,14 +159,13 @@ export const controlToolInputs = {
     workspaceId: uuid,
     repositoryId: id.optional(),
     baseBranch: z.string().min(1).max(255).optional(),
-    sectionId: id.optional(),
     firstSession: z.object({
       sessionId: uuid,
-      agent: z.literal('claude').optional(),
+      /** The agent to run; the user's default for new chats when left out. */
+      agent: z.enum(AGENT_TYPES).optional(),
       ...firstMessage,
     }),
   },
-  MoveWorkspacesToSection: { ids: ids(20), sectionId: id.nullable() },
   ArchiveWorkspaces: { ids: ids(20) },
 
   ListSessions: {
@@ -209,7 +185,8 @@ export const controlToolInputs = {
   CreateSession: {
     sessionId: uuid,
     workspaceId: id.optional(),
-    agent: z.literal('claude').optional(),
+    /** The agent to run; the user's default for new chats when left out. */
+    agent: z.enum(AGENT_TYPES).optional(),
     ...firstMessage,
   },
   SendSessionMessage: {
@@ -248,12 +225,6 @@ export const controlToolInputs = {
     url: z.string().min(1).max(2000),
     parentDirectory: z.string().min(1).max(4096).optional(),
   },
-  CreateProject: {
-    projectId: uuid,
-    name: ProjectName,
-    repositoryIds: ids(MAX_PROJECT_REPOS).min(MIN_PROJECT_REPOS),
-  },
-  AddRepositoriesToProject: { projectId: id, repositoryIds: ids(MAX_PROJECT_REPOS) },
   GetRepositorySettings: {},
   UpdateRepositorySettings: {
     setupScript: z.string().max(100_000).optional(),
@@ -272,16 +243,6 @@ export const controlToolInputs = {
       .optional(),
     removeActionIds: z.array(id).max(50).optional(),
   },
-
-  ListSections: { ...listing },
-  GetSections: { ids: ids(100) },
-  CreateSection: {
-    sectionId: uuid,
-    name: z.string().trim().min(1).max(100),
-    emoji: z.string().max(16).optional(),
-  },
-  RenameSections: { ids: ids(20), name: z.string().trim().min(1).max(100) },
-  DeleteSections: { ids: ids(20) },
 
   LinkPullRequest: { id: uuid, url: z.string().min(1).max(500), workspaceId: id.optional() },
   UnlinkPullRequests: { ids: ids(20) },

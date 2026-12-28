@@ -11,7 +11,6 @@ import {
 import type { Database } from '../db/index.ts'
 import { gitOperation } from '../git/busy.ts'
 import { git } from '../git/git.ts'
-import { type Checkout, checkoutsOf } from '../workspaces/checkouts.ts'
 import { existingBranches } from '../workspaces/create.ts'
 
 type WorkspaceRow = NonNullable<ReturnType<Database['reads']['getWorkspace']>>
@@ -214,10 +213,7 @@ export async function nameAfterFirstMessage({
   }
 }
 
-/**
- * Renames the placeholder branch to `<prefix><base>` (or a free variant of it), in every
- * checkout of the workspace or in none.
- */
+/** Renames the placeholder branch to `<prefix><base>`, or a free variant of it. */
 async function renameWorkspaceBranch(
   db: Database,
   workspace: WorkspaceRow,
@@ -226,56 +222,38 @@ async function renameWorkspaceBranch(
 ): Promise<void> {
   // The prefix the placeholder got, kept for the new name.
   const prefix = workspace.branch.slice(0, workspace.branch.length - workspace.name.length)
-  const checkouts = checkoutsOf(db, workspace)
+  const repo = db.reads.getRepo(workspace.repoId)
+  if (!repo) return
+  const cwd = workspace.directoryPath
   for (let attempt = 0; attempt < 3; attempt++) {
-    const taken = new Set<string>()
-    for (const checkout of checkouts) {
-      // Skip if the branch changed meanwhile (the user, or the agent, renamed or switched it).
-      const current = await git(checkout.path, ['branch', '--show-current'])
-      if (!current.ok || current.stdout !== workspace.branch) {
-        log?.info(`not renaming ${workspace.branch}: the workspace is on ${current.stdout || '?'}`)
-        return
-      }
-      // A rebase or merge refers to the branch by name.
-      const operation = await gitOperation(checkout.path)
-      if (operation) {
-        log?.info(`not renaming ${workspace.branch}: a ${operation} is in progress`)
-        return
-      }
-      for (const branch of await existingBranches(checkout.repo.rootPath)) taken.add(branch)
+    // Skip if the branch changed meanwhile (the user, or the agent, renamed or switched it).
+    const current = await git(cwd, ['branch', '--show-current'])
+    if (!current.ok || current.stdout !== workspace.branch) {
+      log?.info(`not renaming ${workspace.branch}: the workspace is on ${current.stdout || '?'}`)
+      return
     }
+    // A rebase or merge refers to the branch by name.
+    const operation = await gitOperation(cwd)
+    if (operation) {
+      log?.info(`not renaming ${workspace.branch}: a ${operation} is in progress`)
+      return
+    }
+    const taken = new Set(await existingBranches(repo.rootPath))
     taken.delete(workspace.branch)
     const name = freeBranchName(`${prefix}${base}`, taken)
-    const first = checkouts[0]
-    if (name === workspace.branch || !first) return
-    const check = await git(first.repo.rootPath, ['check-ref-format', '--branch', name])
+    if (name === workspace.branch) return
+    const check = await git(repo.rootPath, ['check-ref-format', '--branch', name])
     if (!check.ok) {
       log?.warn(`not renaming ${workspace.branch}: ${name} isn't a valid branch name`)
       return
     }
-    const done: Checkout[] = []
-    let failure = ''
-    for (const checkout of checkouts) {
-      const renamed = await git(checkout.path, ['branch', '-m', workspace.branch, name])
-      if (!renamed.ok) {
-        failure = renamed.stderr
-        break
-      }
-      done.push(checkout)
-    }
-    if (!failure) {
-      for (const { folder } of done) {
-        if (!folder) continue
-        await db.write('updateCheckout', { workspaceId: workspace.id, folder, branch: name })
-      }
+    const renamed = await git(cwd, ['branch', '-m', workspace.branch, name])
+    if (renamed.ok) {
       await db.write('updateWorkspace', { id: workspace.id, branch: name })
       log?.info(`renamed branch ${workspace.branch} to ${name}`)
       return
     }
-    for (const checkout of done) {
-      await git(checkout.path, ['branch', '-m', name, workspace.branch])
-    }
     // Most likely taken in the meantime: look again.
-    log?.warn(`couldn't rename ${workspace.branch} to ${name}: ${failure}`)
+    log?.warn(`couldn't rename ${workspace.branch} to ${name}: ${renamed.stderr}`)
   }
 }

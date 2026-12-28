@@ -17,8 +17,7 @@ import { diffFile, diffTrees } from '../git/diff.ts'
 import { git } from '../git/git.ts'
 import { findRemote } from '../git/repository.ts'
 import { createSessionLog } from '../sessions/log.ts'
-import { about, type Checkout, checkoutsOf, inWorkspace } from '../workspaces/checkouts.ts'
-import { comparedAt } from './compared.ts'
+import { type Checkout, checkoutOf } from '../workspaces/checkouts.ts'
 import { watchCheckout } from './watch.ts'
 
 /** What a workspace changed, and which files the user has looked at. */
@@ -101,7 +100,7 @@ export function createDiffService(db: Database): DiffService {
     }))
   }
 
-  /** The two trees of a turn in a checkout: how it found the files and how it left them. */
+  /** The two trees of a turn: how it found the files and how it left them. */
   async function turnTrees(workspaceId: string, cwd: string, { sessionId, turnId }: TurnRef) {
     const session = db.reads.listSessions(workspaceId).find((s) => s.id === sessionId)
     const turn = session && turnsIn(session).find((t) => t.turnId === turnId)
@@ -115,73 +114,52 @@ export function createDiffService(db: Database): DiffService {
     return { base, tree }
   }
 
-  const checkouts = (workspaceId: string) => {
+  const checkoutFor = (workspaceId: string) => {
     const workspace = db.reads.getWorkspace(workspaceId)
     if (!workspace) throw new ProtocolError('not_found', 'That workspace no longer exists.')
     if (workspace.state === 'initializing') {
       throw new ProtocolError('invalid_input', 'The workspace is still being set up.')
     }
-    const found = checkoutsOf(db, workspace)
-    const missing = found.find((checkout) => !existsSync(checkout.path))
-    if (workspace.state === 'archived' || found.length === 0 || missing) {
-      throw new ProtocolError(
-        'not_found',
-        missing && workspace.state !== 'archived'
-          ? about(missing, 'The workspace’s folder is missing.')
-          : 'The workspace’s folder is missing.',
-      )
+    const checkout = checkoutOf(db, workspace)
+    if (workspace.state === 'archived' || !checkout || !existsSync(checkout.path)) {
+      throw new ProtocolError('not_found', 'The workspace’s folder is missing.')
     }
-    return found
+    return checkout
   }
 
-  /** What one checkout changed, with its paths as the workspace's. */
-  async function listCheckout(
+  /** The trees compared: as a turn found and left the files, or the base and the files now. */
+  async function comparedTrees(
     workspaceId: string,
     checkout: Checkout,
     scope: DiffScope,
     turn?: TurnRef,
   ) {
     const cwd = checkout.path
-    const compared = async () => {
-      if (turn) return turnTrees(workspaceId, cwd, turn)
-      const base =
-        scope === 'all' ? await targetBase(cwd, checkout.targetBranch) : await commit(cwd, 'HEAD')
-      if (!base) throw new ProtocolError('not_found', 'There is no commit to compare with.')
-      return { base, tree: await snapshotWorktree(cwd) }
-    }
-    const { base, tree } = await compared().catch((error) => {
-      if (error instanceof ProtocolError) {
-        throw new ProtocolError(error.code, about(checkout, error.message))
-      }
-      if (!(error instanceof CheckpointError)) throw error
-      throw new ProtocolError('invalid_input', about(checkout, error.message))
-    })
-    const changes = await diffTrees(cwd, base, tree)
-    return {
-      base,
-      tree,
-      changes: changes.map((change) => ({
-        ...change,
-        path: inWorkspace(checkout, change.path),
-        ...(change.oldPath !== undefined && { oldPath: inWorkspace(checkout, change.oldPath) }),
-      })),
-    }
+    if (turn) return turnTrees(workspaceId, cwd, turn)
+    const base =
+      scope === 'all' ? await targetBase(cwd, checkout.targetBranch) : await commit(cwd, 'HEAD')
+    if (!base) throw new ProtocolError('not_found', 'There is no commit to compare with.')
+    return { base, tree: await snapshotWorktree(cwd) }
   }
 
   return {
     async list(workspaceId, scope, turn) {
-      const found = await Promise.all(
-        checkouts(workspaceId).map((c) => listCheckout(workspaceId, c, scope, turn)),
+      const checkout = checkoutFor(workspaceId)
+      const { base, tree } = await comparedTrees(workspaceId, checkout, scope, turn).catch(
+        (error) => {
+          if (!(error instanceof CheckpointError)) throw error
+          throw new ProtocolError('invalid_input', error.message)
+        },
       )
-      const changes = found.flatMap((checkout) => checkout.changes)
+      const changes = await diffTrees(checkout.path, base, tree)
       const viewed = new Map(
         db.reads.listViewedFiles(workspaceId).map((row) => [row.path, row.version]),
       )
       const sum = (key: 'linesAdded' | 'linesRemoved') =>
         changes.reduce((total, change) => total + change[key], 0)
       return {
-        base: found.map((checkout) => checkout.base).join(','),
-        tree: found.map((checkout) => checkout.tree).join(','),
+        base,
+        tree,
         files: changes.slice(0, MAX_LISTED_DIFF_FILES).map((change) => ({
           ...change,
           viewed: viewed.get(change.path) === change.version,
@@ -192,7 +170,7 @@ export function createDiffService(db: Database): DiffService {
       }
     },
     turns(workspaceId) {
-      checkouts(workspaceId)
+      checkoutFor(workspaceId)
       return db.reads
         .listSessions(workspaceId)
         .flatMap((session) =>
@@ -215,33 +193,22 @@ export function createDiffService(db: Database): DiffService {
         .sort((a, b) => b.at - a.at)
     },
     async file(workspaceId, { base, tree, path, oldPath }) {
-      const found = comparedAt(checkouts(workspaceId), { base, tree }, path)
-      const old = oldPath === undefined ? undefined : found.pathOf(oldPath)
-      return diffFile(found.checkout.path, found.base, found.tree, {
-        path: found.path,
-        ...(old !== undefined && { oldPath: old }),
+      return diffFile(checkoutFor(workspaceId).path, base, tree, {
+        path,
+        ...(oldPath !== undefined && { oldPath }),
       })
     },
     async setViewed(workspaceId, path, version) {
-      checkouts(workspaceId)
+      checkoutFor(workspaceId)
       await db.write('setViewedFile', { workspaceId, path, version })
     },
     async watch(workspaceId, onChange) {
-      const stops: (() => void)[] = []
-      const stop = () => {
-        for (const each of stops) each()
-      }
-      for (const { path } of checkouts(workspaceId)) {
-        stops.push(
-          await watchCheckout(path, onChange).catch((error) => {
-            stop()
-            console.error(`[diff] couldn’t watch ${path}:`, error)
-            // Not worth retrying: the folder is gone or isn’t a checkout.
-            throw new ProtocolError('not_found', 'The workspace’s changes can’t be watched.')
-          }),
-        )
-      }
-      return stop
+      const { path } = checkoutFor(workspaceId)
+      return watchCheckout(path, onChange).catch((error) => {
+        console.error(`[diff] couldn’t watch ${path}:`, error)
+        // Not worth retrying: the folder is gone or isn’t a checkout.
+        throw new ProtocolError('not_found', 'The workspace’s diff can’t be watched.')
+      })
     },
   }
 }

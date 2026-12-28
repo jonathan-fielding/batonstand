@@ -392,7 +392,7 @@ describe('the preview URLs setting', () => {
   it('is where Open preview goes first', async () => {
     await page.getByRole('button', { name: 'Close preview Dev home' }).click()
     await expect.poll(previewTabs).toEqual([])
-    await page.locator('[data-repo="kiosk"] > div > button').first().click()
+    await page.locator('[data-repo="kiosk"] > div > button:not([aria-expanded])').first().click()
     const field = page.getByRole('textbox', { name: 'Preview URLs' })
     await field.fill('not an address')
     await page.getByRole('alert').filter({ hasText: 'isn’t a web address' }).waitFor()

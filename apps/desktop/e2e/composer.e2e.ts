@@ -126,7 +126,10 @@ describe('the composer, end to end in the packaged app', () => {
     await page.keyboard.type('Make another file')
     await page.keyboard.press('Enter')
     await expect.poll(status).toBe('running')
-    // ↵ while a turn runs queues the message (the default follow-up behavior).
+    // ↵ while a turn runs queues the message (the default follow-up behavior). The box is
+    // emptied after sending; typing before then loses the first keys.
+    await expect.poll(() => editor().textContent()).toBe('')
+    await editor().click()
     await page.keyboard.type('not yet')
     await page.keyboard.press('Enter')
     const queued = page.getByRole('region', { name: 'Queued messages' })

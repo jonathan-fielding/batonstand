@@ -298,6 +298,18 @@ describe('the control tools', { timeout: 30_000 }, () => {
     expect(listed.items.map((s: { id: string }) => s.id)).toContain(sessionId)
   })
 
+  it('CreateSession: on the agent asked for, else the user’s default', async () => {
+    const copilot = randomUUID()
+    const made = await call('CreateSession', {
+      sessionId: copilot,
+      messageId: randomUUID(),
+      message: 'Hello',
+      agent: 'copilot',
+    })
+    expect(made.session.agent).toBe('copilot')
+    expect(db.reads.getSession(copilot)?.agentType).toBe('copilot')
+  })
+
   it('ArchiveSessions: closes other chats, which are listed only when asked for', async () => {
     const sessionId = randomUUID()
     await call('CreateSession', { sessionId, messageId: randomUUID(), message: 'Hello' })
@@ -335,27 +347,6 @@ describe('the control tools', { timeout: 30_000 }, () => {
     expect(got.missingIds).toEqual(['nope'])
   })
 
-  it('sections: create once, move workspaces, pin, rename, delete', async () => {
-    const sectionId = randomUUID()
-    const made = await call('CreateSection', { sectionId, name: 'Later', emoji: '🌙' })
-    expect(made.section).toMatchObject({ id: sectionId, name: 'Later', kind: 'custom' })
-    await call('CreateSection', { sectionId, name: 'Later' })
-    const listed = await call('ListSections', {})
-    expect(listed.items.filter((s: { id: string }) => s.id === sectionId)).toHaveLength(1)
-    expect(listed.items[0]).toMatchObject({ id: 'pinned', kind: 'pinned' })
-
-    await call('MoveWorkspacesToSection', { ids: [caller.workspaceId], sectionId })
-    expect(db.reads.getWorkspace(caller.workspaceId)?.sectionId).toBe(sectionId)
-    await call('MoveWorkspacesToSection', { ids: [caller.workspaceId], sectionId: 'pinned' })
-    expect(db.reads.getWorkspace(caller.workspaceId)?.pinnedAt).not.toBeNull()
-
-    expect((await call('RenameSections', { ids: ['pinned'], name: 'x' })).results[0].ok).toBe(false)
-    await call('RenameSections', { ids: [sectionId], name: 'Someday' })
-    expect((await call('GetSections', { ids: [sectionId] })).items[0].name).toBe('Someday')
-    const deleted = await call('DeleteSections', { ids: [sectionId, randomUUID()] })
-    expect(deleted.results.map((r: { ok: boolean }) => r.ok)).toEqual([true, false])
-  })
-
   it('repositories: add and clone with the agent’s id, once', async () => {
     const other = initRepo(dir.path('projects/gadgets'))
     const repositoryId = randomUUID()
@@ -390,43 +381,6 @@ describe('the control tools', { timeout: 30_000 }, () => {
     ).toBe('conflict')
     const names = (await call('ListRepositories', { filter: { name: 'gad' } })).items
     expect(names).toHaveLength(2)
-  })
-
-  it('projects: makes one, adds to it, and says what a workspace of it holds', async () => {
-    const { items } = await call('ListRepositories', { filter: { name: 'gad' } })
-    const [one, two] = items.map((item: { id: string }) => item.id)
-    const projectId = randomUUID()
-    const made = await call('CreateProject', {
-      projectId,
-      name: 'both gadgets',
-      repositoryIds: [one, two],
-    })
-    expect(made.project).toMatchObject({ id: projectId, repositoryIds: [one, two] })
-    // The same id again makes nothing new.
-    await call('CreateProject', { projectId, name: 'other', repositoryIds: [one, two] })
-    const added = await call('AddRepositoriesToProject', {
-      projectId,
-      repositoryIds: [repoId],
-    })
-    expect(added.project).toMatchObject({
-      name: 'both gadgets',
-      repositoryIds: [one, two, repoId],
-    })
-
-    const ids = {
-      workspaceId: randomUUID(),
-      sessionId: randomUUID(),
-      messageId: randomUUID(),
-    }
-    const created = await call('CreateWorkspace', {
-      workspaceId: ids.workspaceId,
-      repositoryId: projectId,
-      firstSession: { sessionId: ids.sessionId, messageId: ids.messageId, message: 'go' },
-    })
-    expect(
-      created.workspace.checkouts.map((c: { repositoryId: string }) => c.repositoryId),
-    ).toEqual([one, two, repoId])
-    await ready(ids.workspaceId)
   })
 
   it('repository settings: read, then change scripts and actions', async () => {
@@ -508,7 +462,7 @@ describe('rate limits', () => {
     expect(() => limit('a', 'CreateWorkspace')).toThrow('Too many workspaceCreate calls')
     // Another chat, or another bucket, is unaffected.
     limit('b', 'CreateWorkspace')
-    limit('a', 'ListSections')
+    limit('a', 'ListSessions')
     now = 30_000
     try {
       limit('a', 'CreateWorkspace')

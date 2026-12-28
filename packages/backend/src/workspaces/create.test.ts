@@ -84,7 +84,10 @@ const shellEnv = async () => ({ PATH: process.env.PATH ?? '/usr/bin:/bin', HOME:
 /** Always takes the first candidate in the shuffled order. */
 const firstCandidate = () => 0.999
 
-async function create(repoId: string, options: { targetBranch?: string; start?: StartFrom } = {}) {
+async function create(
+  repoId: string,
+  options: { targetBranch?: string; start?: StartFrom; changeId?: string } = {},
+) {
   const { workspace, initialized } = await createWorkspace(
     db,
     paths,
@@ -164,6 +167,23 @@ describe('creating a workspace', { timeout: 20_000 }, () => {
     runGit(repoPath, 'branch', `alex/${probe.name}-blocked`)
     const second = await create(repo.id)
     expect(new Set([first.created.name, probe.name, second.created.name]).size).toBe(3)
+  })
+
+  it('joins a change on its branch, or the next free name where the repository has it', async () => {
+    const api = await project()
+    const web = await project()
+    const first = await create(api.repo.id)
+    await db.write('updateChange', { id: first.done.changeId, branch: 'feat/billing' })
+    runGit(web.repoPath, 'branch', 'feat/billing')
+    const joined = await create(web.repo.id, { changeId: first.done.changeId })
+    expect(joined.done).toMatchObject({ changeId: first.done.changeId, state: 'ready' })
+    expect(joined.done.branch).toBe('feat/billing-2')
+    expect(runGit(joined.done.directoryPath, 'branch', '--show-current')).toBe('feat/billing-2')
+    const again = await create(api.repo.id, { changeId: first.done.changeId })
+    expect(again.done.branch).toBe('feat/billing')
+    await expect(create(api.repo.id, { changeId: 'missing' })).rejects.toThrow(
+      'That change no longer exists.',
+    )
   })
 
   it('copies what .worktreeinclude lists instead of .env*', async () => {

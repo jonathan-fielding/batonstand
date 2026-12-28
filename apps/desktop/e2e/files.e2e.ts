@@ -168,7 +168,7 @@ describe('edits made outside the app', () => {
       ),
     ).toBeLessThan(SOON_MS)
     // The workspace's first change: the panel goes to Changes.
-    await expect.poll(() => selected(/Changes/)).toBe('true')
+    await expect.poll(() => selected(/Diff/)).toBe('true')
     await tab('All files').click()
 
     expect(
@@ -229,10 +229,10 @@ describe('the viewer and the panel', () => {
     await preview.waitFor()
   })
 
-  it('goes to Changes for ⇧⌘D, and back to All files from the palette', async () => {
+  it('goes to the Diff for ⇧⌘D, and back to All files from the palette', async () => {
     await app.clickMenuItem('toggle-diff')
-    await expect.poll(() => selected(/Changes/)).toBe('true')
-    await page.getByRole('region', { name: /^Changes to / }).waitFor()
+    await expect.poll(() => selected(/Diff/)).toBe('true')
+    await page.getByRole('region', { name: /^Edits to / }).waitFor()
     await app.clickMenuItem('command-palette')
     await page.locator('dialog [cmdk-input]').fill('show all files')
     await expect

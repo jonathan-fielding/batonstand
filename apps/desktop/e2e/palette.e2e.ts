@@ -142,31 +142,6 @@ describe('the command palette, end to end in the packaged app', () => {
     await row().click()
   })
 
-  it('moves the workspace to a section from a page of its own', async () => {
-    await run('create section', 'Create section')
-    await page.getByLabel('Section name').fill('Later')
-    await page.keyboard.press('Enter')
-    await page.locator('[data-section="Later"]').waitFor()
-
-    await run('move to section', 'Move to section')
-    await expect.poll(items).toEqual(['Later'])
-    // Esc goes back to the commands.
-    await page.keyboard.press('Escape')
-    await expect.poll(headings).toContain('Workspace actions')
-    await input().fill('move to section')
-    await expect.poll(() => selectedItem().textContent()).toContain('Move to section')
-    await page.keyboard.press('Enter')
-    await expect.poll(items).toEqual(['Later'])
-    await page.keyboard.press('Enter')
-    await expect.poll(openDialogs).toBe(0)
-    await page.locator('[data-section="Later"] button[data-row]').waitFor()
-    await run('move to section', 'Move to section')
-    await input().fill('remove')
-    await expect.poll(() => selectedItem().textContent()).toBe('Remove from section')
-    await page.keyboard.press('Enter')
-    await row().waitFor()
-  })
-
   it('finds workspaces by the words in them, highlighting them', async () => {
     const name = (await page.locator('header h1, section h1').first().textContent())?.trim() ?? ''
     await palette()
@@ -265,5 +240,28 @@ describe('quick open and the file tab', () => {
     await page.keyboard.press('Enter')
     await expect.poll(openDialogs).toBe(0)
     await page.getByTestId('workspace-status').waitFor()
+  })
+
+  it('starts a change, opens Repositories, and goes to a change', async () => {
+    await run('new change', 'New change')
+    await page.getByRole('dialog', { name: 'New change' }).waitFor()
+    await page.keyboard.press('Escape')
+    await expect.poll(openDialogs).toBe(0)
+
+    await run('open repositories', 'Open Repositories')
+    await page.getByRole('region', { name: 'Repositories' }).waitFor()
+
+    // A change of its own, made from outside, can be found by name.
+    await page.evaluate(() =>
+      window.api.invoke('changes.list', {}).then(async (listed) => {
+        const [first] = listed.ok ? listed.value.changes : []
+        if (first)
+          await window.api.invoke('changes.update', { id: first.id, title: 'Weave billing' })
+      }),
+    )
+    await palette('weave billing')
+    await expect.poll(() => selectedItem().textContent()).toContain('Go to change: Weave billing')
+    await page.keyboard.press('Enter')
+    await expect.poll(openDialogs).toBe(0)
   })
 })

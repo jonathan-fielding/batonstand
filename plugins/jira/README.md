@@ -67,14 +67,18 @@ it. Take that back under **Settings → Installed plugins**. It must be https (o
 - **Filters.** Narrow the board with the menus above it; each board remembers its own.
   - **Assignee:** anyone, me, unassigned, or one of the people on the board.
   - **Type:** one type of ticket, such as bugs.
-- **Assign to Claude** (a card's menu): choose the repository and base branch, and edit the
-  first message. A workspace named after the ticket starts on a branch `jira/KEY-summary`, with
-  the ticket (description, acceptance criteria, subtasks and latest comments) as a file Claude
-  reads. Claude plans first, and waits for your approval (Settings → Plugin options → **Plan first
-  for extensions**).
-- **The ticket follows.** It's moved to the board's “In Progress” column and told of the workspace
-  and branch; when the workspace's pull request is opened it's moved to “In Review” and given the
-  link, and when it's merged, to the last column (“Done”). Batonstand has to be running to hear of
+- **Assign to Claude** (a card's menu): the New change dialog opens filled from the ticket. Edit
+  the goal, tick the repositories (a workspace in each, on one branch name) and choose a new change
+  or one that exists. A ticket is offered the change it was assigned to before; under **Changes
+  for tickets** in the options, `epic` offers its epic's change instead, and `ask` offers none to
+  begin with. Every workspace's Claude gets the ticket (description, acceptance criteria, subtasks
+  and latest comments) as a file to read, and the ticket is linked to the change. Claude plans
+  first, and waits for your approval (Settings → Plugin options → **Plan first for extensions**).
+  Needs Batonstand 1.6 or later.
+- **The ticket follows its change.** It's moved to the board's “In Progress” column and told which
+  change and workspaces work on it. When every workspace of the change has opened its pull request
+  it's moved to “In Review”, and when all are merged, to the last column (“Done”). If a workspace
+  joins the change later, it goes back to “In Progress”. Batonstand has to be running to hear of
   pull requests. A ticket moves by the settings of the board it was assigned from.
 - **Board settings.** The **Board settings** button beside Refresh sets, for each board, the column
   a ticket moves to when work starts, when its pull request is opened and when it's merged (or

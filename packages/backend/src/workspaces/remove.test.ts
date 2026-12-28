@@ -7,7 +7,6 @@ import { inspectRepository } from '../git/repository.ts'
 import { fixtureDir, initRepo, runGit } from '../git/test-repos.ts'
 import { archiveHeadRef, createArchiver, type WorkspaceUsers } from './archive.ts'
 import { createWorkspace, type WorkspacePaths } from './create.ts'
-import { createProject } from './projects.ts'
 import { createRepoRemover } from './remove.ts'
 
 /** Against real repositories. */
@@ -118,22 +117,29 @@ describe('removing a repository', () => {
     expect(existsSync(join(workspace.directoryPath, 'file.txt'))).toBe(true)
   })
 
-  it('refuses while a project has it; removing the project keeps its repositories', async () => {
+  it('keeps a change of several going without the repository, and drops one left empty', async () => {
     const a = await repository()
     const b = await repository()
-    const project = await createProject(db, 'both', [a.repo.id, b.repo.id])
-    const workspace = await workspaceIn(project.id)
+    const change = await db.write('createChange', { title: 'Both' })
+    const inChange = async (repoId: string) =>
+      (await createWorkspace(db, paths, { repoId, changeId: change.id }, { shellEnv })).initialized
+    await inChange(a.repo.id)
+    const joined = await inChange(b.repo.id)
+    const told: string[] = []
+    const withNote = () =>
+      createRepoRemover({
+        db,
+        archiver: createArchiver({ db, paths, users, shellEnv }),
+        changeLost: (id, name) => told.push(`${id}:${name}`),
+      })
+    await withNote().remove(a.repo.id)
+    expect(db.reads.getChange(change.id)).toBeDefined()
+    expect(db.reads.listChangeWorkspaces(change.id).map((w) => w.id)).toEqual([joined.id])
+    expect(told).toHaveLength(1)
+    expect(told[0]).toContain(':')
 
-    await expect(remover().remove(a.repo.id)).rejects.toThrow('part of the project “both”')
-    expect(db.reads.getRepo(a.repo.id)).toBeDefined()
-
-    await remover().remove(project.id)
-    expect(db.reads.getRepo(project.id)).toBeUndefined()
-    expect(existsSync(workspace.directoryPath)).toBe(false)
-    expect(branches(a.root)).toContain(workspace.branch)
-    expect(branches(b.root)).toContain(workspace.branch)
-    await remover().remove(a.repo.id)
-    expect(db.reads.getRepo(b.repo.id)).toBeDefined()
+    await withNote().remove(b.repo.id)
+    expect(db.reads.getChange(change.id)).toBeUndefined()
   })
 
   it('says when it’s already gone', async () => {

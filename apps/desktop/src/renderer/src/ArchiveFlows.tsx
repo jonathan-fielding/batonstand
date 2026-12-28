@@ -148,9 +148,8 @@ function RestoreFlow({ id }: { id: string }) {
     >
       {conflict && (
         <p>
-          {conflict.repository ? `In ${conflict.repository}, this` : 'This'} workspace was last on{' '}
-          <span className="font-mono">{conflict.branch}</span>, {CONFLICTS[conflict.reason]} Restore
-          to a new branch to preserve your work.
+          This workspace was last on <span className="font-mono">{conflict.branch}</span>,{' '}
+          {CONFLICTS[conflict.reason]} Restore to a new branch to preserve your work.
         </p>
       )}
     </ConfirmDialog>

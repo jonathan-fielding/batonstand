@@ -57,9 +57,9 @@ export function RewindDialog({
         {!filesSaved
           ? 'The files weren’t saved before this message, so they stay as they are.'
           : resetFiles
-            ? 'Changes made since, including commits on this branch, are undone. The current files are saved in git first. Ignored files stay as they are.'
+            ? 'Edits made since, including commits on this branch, are undone. The current files are saved in git first. Ignored files stay as they are.'
             : 'The files stay as they are.'}
-        {resetFiles && otherChats && ' That includes changes other chats made since.'}
+        {resetFiles && otherChats && ' That includes edits other chats made since.'}
       </p>
     </ConfirmDialog>
   )
@@ -80,8 +80,8 @@ export function UndoFileDialog({
   const undo = useUndoFileChanges()
   return (
     <ConfirmDialog
-      title="Undo changes to this file?"
-      confirmLabel="Undo changes"
+      title="Undo edits to this file?"
+      confirmLabel="Undo edits"
       busy={undo.isPending}
       error={undo.error?.message}
       onCancel={onClose}

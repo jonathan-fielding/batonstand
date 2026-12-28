@@ -57,7 +57,7 @@ describe('the introduction', () => {
 
   it('offers the themes and the official plugins', async () => {
     await next()
-    await intro().getByRole('radio').last().check({ force: true })
+    await intro().getByRole('radio').last().click({ force: true })
     await expect.poll(() => page.locator('html').getAttribute('data-appearance')).toBe('dark')
     await next()
     expect(await intro().textContent()).toContain('Notify me when an agent needs me')

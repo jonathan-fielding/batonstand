@@ -1,14 +1,14 @@
 import { join } from 'node:path'
 import { KEEP_AWAKE_SETTING } from '@batonstand/protocol'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createChanges } from './changes.ts'
 import { type Database, openDatabase } from './db/index.ts'
 import { fixtureDir } from './git/test-repos.ts'
 import { createKeepAwake } from './power.ts'
+import { createSidebarUpdates } from './sidebar-updates.ts'
 
 const dir = fixtureDir()
 let db: Database
-const changes = createChanges(0)
+const sidebarUpdates = createSidebarUpdates(0)
 
 beforeAll(async () => {
   db = await openDatabase({
@@ -40,7 +40,7 @@ describe('keeping the Mac awake', () => {
     const calls: unknown[] = []
     createKeepAwake({
       db,
-      changes,
+      sidebarUpdates,
       host: {
         call: (async (_method: string, input: unknown) => {
           calls.push(input)
@@ -50,7 +50,7 @@ describe('keeping the Mac awake', () => {
     })
     const after = async (write: Promise<unknown>) => {
       await write
-      changes.notify()
+      sidebarUpdates.notify()
       await tick()
       return calls.splice(0)
     }

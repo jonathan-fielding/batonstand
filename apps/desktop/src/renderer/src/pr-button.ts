@@ -142,11 +142,11 @@ export function prButton({
     // Nothing on GitHub to compare with (rule 15), or nothing changed.
     return { kind: 'none', label: '', tone: 'muted' }
   }
-  // 6. Uncommitted changes, or commits not pushed.
+  // 6. Uncommitted edits, or commits not pushed.
   if ((branch?.uncommitted ?? 0) > 0) {
     return {
       kind: 'uncommitted',
-      label: 'Uncommitted changes',
+      label: 'Uncommitted edits',
       button: { text: 'Commit and push', action: 'commitAndPush' },
       tone: 'action',
     }

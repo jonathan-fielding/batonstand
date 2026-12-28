@@ -99,10 +99,13 @@ export const StoredSessionEvent = z.intersection(
 )
 export type StoredSessionEvent = z.infer<typeof StoredSessionEvent>
 
-/** A chat session in a workspace. */
+/** A chat session: in a workspace, or about a whole change. */
 export const Session = z.object({
   id: z.string(),
-  workspaceId: z.string(),
+  /** The workspace it works in; null for a chat about a whole change. */
+  workspaceId: z.string().nullable(),
+  /** The change it is about, when it isn't in one workspace. */
+  changeId: z.string().nullable(),
   agentType: z.string(),
   model: z.string().nullable(),
   title: z.string().nullable(),

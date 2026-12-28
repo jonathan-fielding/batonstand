@@ -202,7 +202,7 @@ export function useDiffTurns(workspace: Workspace) {
  * Asks again for everything under a key, one round at a time and never cut short: while files
  * keep changing, a request cancelled and restarted might not finish for as long as they do.
  */
-function refresher(queryClient: QueryClient, queryKey: QueryKey): () => Promise<void> {
+export function refresher(queryClient: QueryClient, queryKey: QueryKey): () => Promise<void> {
   let busy = false
   let again = false
   return async () => {

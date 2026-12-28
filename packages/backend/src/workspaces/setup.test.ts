@@ -6,7 +6,14 @@ import { type Database, openDatabase } from '../db/index.ts'
 import { inspectRepository } from '../git/repository.ts'
 import { fixtureDir, initRepo } from '../git/test-repos.ts'
 import { createWorkspace, type WorkspacePaths } from './create.ts'
-import { cancelSetupScript, closeSetupScripts, isSetupRunning, runSetupScript } from './setup.ts'
+import {
+  cancelSetupScript,
+  closeSetupScripts,
+  isSetupRunning,
+  isSetupWaiting,
+  runSetupScript,
+  setMaxConcurrentSetups,
+} from './setup.ts'
 import { parseEnvOutput } from './shell-env.ts'
 
 const dir = fixtureDir()
@@ -130,6 +137,38 @@ describe('setup script', () => {
   it('goes straight to ready without a script', async () => {
     const { initialized } = await workspaceWithScript(null)
     expect(await initialized).toMatchObject({ state: 'ready', setupLogPath: null })
+  })
+
+  it('runs only so many at once, the rest waiting their turn and able to be cancelled', async () => {
+    setMaxConcurrentSetups(1)
+    try {
+      const first = await workspaceWithScript('sleep 30 & wait')
+      while (!isSetupRunning(first.workspace.id)) await new Promise((r) => setTimeout(r, 20))
+      const second = await workspaceWithScript('echo second')
+      const third = await workspaceWithScript('echo third')
+      while (!isSetupWaiting(second.workspace.id) || !isSetupWaiting(third.workspace.id)) {
+        await new Promise((r) => setTimeout(r, 20))
+      }
+      // Waiting, it hasn't started: nothing is logged yet.
+      expect(db.reads.getWorkspace(second.workspace.id)?.setupLogPath).toBeNull()
+
+      // Cancelled while it waits, it ends without ever running.
+      expect(cancelSetupScript(third.workspace.id)).toBe(true)
+      expect(await third.initialized).toMatchObject({
+        state: 'failed',
+        error: 'Setup was cancelled.',
+      })
+      expect(isSetupWaiting(third.workspace.id)).toBe(false)
+
+      // The place goes to the one that waited, once the first ends.
+      cancelSetupScript(first.workspace.id)
+      await first.initialized
+      const done = await second.initialized
+      expect(done.state).toBe('ready')
+      expect(logOf(done)).toContain('second')
+    } finally {
+      setMaxConcurrentSetups(3)
+    }
   })
 
   // Last: once closed, no setup script starts again.

@@ -5,6 +5,7 @@ import { Thumbnail } from './ArtifactViews.tsx'
 import { useAllArtifacts, useArtifactsEnabled } from './artifacts.ts'
 import { DeleteArtifactDialog } from './DeleteArtifactDialog.tsx'
 import { useCenterTabs } from './diffs.ts'
+import { AddFirstRepository } from './RepositoriesView.tsx'
 import { useSelection } from './selection.ts'
 import { timeAgo } from './sidebar-model.ts'
 import { PAGE_TITLE } from './ui.tsx'
@@ -57,7 +58,12 @@ export function ArtifactsPage({
           />
         )}
       </header>
-      {!enabled ? (
+      {repos.length === 0 ? (
+        <AddFirstRepository>
+          The pages agents make for you, such as diagrams, reports and charts, show here. Add a
+          repository, then ask Claude in a workspace to make one.
+        </AddFirstRepository>
+      ) : !enabled ? (
         <p className="m-auto text-sm text-fg-muted">
           Artifacts are turned off.{' '}
           <button

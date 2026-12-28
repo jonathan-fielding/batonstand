@@ -139,8 +139,8 @@ describe('rewind and undo, end to end in the packaged app', () => {
     await expect.poll(() => message().textContent()).toBe('third')
 
     // The first turn's change can be undone; it added the file, so the file goes.
-    await transcript().getByRole('button', { name: 'Undo changes to notes.txt' }).click()
-    await dialog().getByRole('button', { name: 'Undo changes' }).click()
+    await transcript().getByRole('button', { name: 'Undo edits to notes.txt' }).click()
+    await dialog().getByRole('button', { name: 'Undo edits' }).click()
     await expect.poll(() => dialog().count(), { timeout: 20_000 }).toBe(0)
     await expect
       .poll(() => transcript().getByTestId('file-reverted').textContent())

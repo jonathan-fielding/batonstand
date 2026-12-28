@@ -1,6 +1,6 @@
 import type { Workspace } from '@batonstand/protocol'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { sortOrderFor, useMarkViewed, useSidebarChanges } from './sidebar-data.ts'
+import { useMarkViewed, useSidebarChanges } from './sidebar-data.ts'
 
 // There's no renderer here: the effect runs at once, and the test keeps its cleanup.
 const fake = vi.hoisted(() => ({
@@ -66,9 +66,8 @@ describe('sidebar changes', () => {
     streams[0]?.onItem()
     expect(invalidated()).toEqual([
       'workspaces',
+      'changes',
       'repos',
-      'sections',
-      'groups',
       'sessions',
       'reviews',
       'artifacts-all',
@@ -130,26 +129,5 @@ describe('marking a workspace viewed', () => {
     useMarkViewed(workspace(false))
     useMarkViewed(undefined)
     expect(invoke).not.toHaveBeenCalled()
-  })
-})
-
-describe('dropping into a list', () => {
-  const list = [
-    { id: 'a', sortOrder: 1 },
-    { id: 'b', sortOrder: 2 },
-    { id: 'c', sortOrder: 4 },
-  ]
-
-  it('orders before the first, between two, or last', () => {
-    expect(sortOrderFor(list, 'x', 'a')).toBe(0)
-    expect(sortOrderFor(list, 'x', 'c')).toBe(3)
-    expect(sortOrderFor(list, 'x', undefined)).toBe(5)
-    expect(sortOrderFor([], 'x', undefined)).toBe(1)
-  })
-
-  it('ignores the item being moved, and goes last if the target is gone', () => {
-    expect(sortOrderFor(list, 'b', 'c')).toBe(2.5)
-    expect(sortOrderFor(list, 'c', undefined)).toBe(3)
-    expect(sortOrderFor(list, 'x', 'gone')).toBe(5)
   })
 })

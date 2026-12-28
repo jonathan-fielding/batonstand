@@ -211,6 +211,48 @@
       "when": 1797458170769,
       "tag": "0029_repo_prompts",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1797809737221,
+      "tag": "0030_changes",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1797840939602,
+      "tag": "0031_change_chats",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1797849555241,
+      "tag": "0032_change_coordinator",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1797863784257,
+      "tag": "0033_change_breaking",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1797865865850,
+      "tag": "0034_drop_sidebar_layout",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1798040672152,
+      "tag": "0035_projects_to_changes",
+      "breakpoints": true
     }
   ]
 }

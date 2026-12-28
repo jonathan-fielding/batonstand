@@ -1,12 +1,12 @@
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createChanges, SIDEBAR_WRITES } from './changes.ts'
 import { type Database, openDatabase } from './db/index.ts'
 import { fixtureDir } from './git/test-repos.ts'
 import { createCommandHandlers, createStreamHandlers } from './handlers.ts'
+import { createSidebarUpdates, SIDEBAR_WRITES } from './sidebar-updates.ts'
 
 const dir = fixtureDir()
-const changes = createChanges(10)
+const sidebarUpdates = createSidebarUpdates(10)
 let db: Database
 let commands: ReturnType<typeof createCommandHandlers>
 let repoId: string
@@ -16,7 +16,7 @@ beforeAll(async () => {
     path: dir.path('test.db'),
     migrationsFolder: join(import.meta.dirname, '../drizzle'),
     workerPath: new URL('./db/worker.ts', import.meta.url),
-    onWrite: (op) => SIDEBAR_WRITES.has(op) && changes.notify(),
+    onWrite: (op) => SIDEBAR_WRITES.has(op) && sidebarUpdates.notify(),
   })
   const secrets = {
     get: async () => undefined,
@@ -24,7 +24,7 @@ beforeAll(async () => {
     delete: async () => {},
     status: async () => 'unset' as const,
   }
-  commands = createCommandHandlers({ db, secrets, changes })
+  commands = createCommandHandlers({ db, secrets, sidebarUpdates })
   repoId = (await db.write('createRepo', { name: 'demo', rootPath: dir.path('demo') })).id
 })
 afterAll(async () => {
@@ -82,60 +82,6 @@ describe('sidebar data', () => {
     expect((await find(id))?.unread).toBe(false)
   })
 
-  it('pins, moves into sections and orders workspaces; deleting a section frees them', async () => {
-    const id = await workspace('placed')
-    await commands['workspaces.place']({ id, pinned: true, sortOrder: 2 })
-    expect(await find(id)).toMatchObject({ pinned: true, sortOrder: 2, sectionId: null })
-
-    const { section } = await commands['sections.create']({ name: 'Bugs', icon: '🐛' })
-    const { section: second } = await commands['sections.create']({ name: 'Later' })
-    expect(second.sortOrder).toBeGreaterThan(section.sortOrder)
-    await commands['workspaces.place']({ id, pinned: false, sectionId: section.id, sortOrder: 1 })
-    expect(await find(id)).toMatchObject({ pinned: false, sectionId: section.id, sortOrder: 1 })
-    await expect(
-      Promise.resolve(commands['workspaces.place']({ id, sectionId: 'missing' })),
-    ).rejects.toThrow('section no longer exists')
-
-    await commands['sections.update']({ id: section.id, name: 'Bug fixes', collapsed: true })
-    expect((await commands['sections.list']({})).sections[0]).toMatchObject({
-      name: 'Bug fixes',
-      icon: '🐛',
-      collapsed: true,
-    })
-    await commands['sections.delete']({ id: section.id })
-    expect((await commands['sections.list']({})).sections.map((s) => s.name)).toEqual(['Later'])
-    expect((await find(id))?.sectionId).toBeNull()
-  })
-
-  it('groups and orders repositories; deleting a group ungroups them', async () => {
-    const repo = async () => (await commands['repos.list']({})).repos.find((r) => r.id === repoId)
-    expect(await repo()).toMatchObject({ groupId: null, groupSortOrder: 0 })
-
-    const { group } = await commands['groups.create']({ name: 'Work', icon: '💼' })
-    const { group: second } = await commands['groups.create']({ name: 'Side' })
-    expect(second.sortOrder).toBeGreaterThan(group.sortOrder)
-    await commands['repos.place']({ id: repoId, groupId: group.id, sortOrder: 3 })
-    expect(await repo()).toMatchObject({ groupId: group.id, groupSortOrder: 3 })
-    await commands['repos.place']({ id: repoId, sortOrder: 1.5 })
-    expect(await repo()).toMatchObject({ groupId: group.id, groupSortOrder: 1.5 })
-    await expect(
-      Promise.resolve(commands['repos.place']({ id: repoId, groupId: 'missing' })),
-    ).rejects.toThrow('group no longer exists')
-    await expect(
-      Promise.resolve(commands['repos.place']({ id: 'gone', groupId: null })),
-    ).rejects.toThrow('repository no longer exists')
-
-    await commands['groups.update']({ id: group.id, name: 'Client work', collapsed: true })
-    expect((await commands['groups.list']({})).groups[0]).toMatchObject({
-      name: 'Client work',
-      icon: '💼',
-      collapsed: true,
-    })
-    await commands['groups.delete']({ id: group.id })
-    expect((await commands['groups.list']({})).groups.map((g) => g.name)).toEqual(['Side'])
-    expect((await repo())?.groupId).toBeNull()
-  })
-
   it('keeps where the work stands: the user’s choice, or else worked out', async () => {
     const id = await workspace('standing')
     const status = async () => (await find(id))?.status
@@ -166,20 +112,21 @@ describe('sidebar data', () => {
     ).rejects.toThrow('no longer exists')
   })
 
-  it('signals changes on the workspaces.changes stream after writes', async () => {
-    const stream = createStreamHandlers({ db, changes })['workspaces.changes']
+  it('signals changes on the sidebar.updated stream after writes', async () => {
+    const stream = createStreamHandlers({ db, sidebarUpdates })['sidebar.updated']
     const items: number[] = []
     const controller = new AbortController()
     const done = stream({}, { next: (item) => items.push(item.at) > 0, signal: controller.signal })
     expect(items).toHaveLength(1) // straight away
-    await commands['sections.create']({ name: 'Signal' })
+    const id = await workspace('signal')
+    await commands['workspaces.rename']({ id, name: 'Signal' })
     await expect.poll(() => items.length).toBe(2)
     controller.abort()
     await done
   })
 
   it('coalesces a burst of changes into one signal', async () => {
-    const burst = createChanges(10)
+    const burst = createSidebarUpdates(10)
     let heard = 0
     burst.subscribe(() => heard++)
     burst.notify()

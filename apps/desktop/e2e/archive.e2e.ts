@@ -67,7 +67,7 @@ beforeAll(async () => {
   )
   await app.setPickedFolder(repo)
   await app.clickMenuItem('add-repository')
-  await page.locator('[data-repo="barn"] > div > button').first().click()
+  await page.locator('[data-repo="barn"] > div > button:not([aria-expanded])').first().click()
   await page.getByLabel('Run script').fill(`echo $$ > ${pidFile}; echo serving; sleep 300`)
   await page
     .getByLabel('Archive script')

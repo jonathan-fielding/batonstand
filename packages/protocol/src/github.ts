@@ -284,8 +284,6 @@ export const agentActionCommand = {
   input: z.object({
     workspaceId: z.string(),
     action: AgentAction,
-    /** In a project's workspace, the checkout it's about; all of them when left out. */
-    folder: z.string().optional(),
     /** The chat to ask: the one on screen. The workspace's first open chat otherwise. */
     sessionId: z.string().optional(),
     /** Create PR: open it as a draft. */

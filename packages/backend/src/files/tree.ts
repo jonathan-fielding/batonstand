@@ -8,44 +8,12 @@ import {
 } from '@batonstand/protocol'
 import type { Database } from '../db/index.ts'
 import { git } from '../git/git.ts'
-import {
-  type Checkout,
-  checkoutHolding,
-  checkoutsOf,
-  inWorkspace,
-} from '../workspaces/checkouts.ts'
 import { insideWorkspace } from './inside.ts'
 
 /** Git's own, a folder in a clone and a file in a worktree: not part of the work. */
 const HIDDEN = new Set(['.git'])
 
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
-
-/**
- * The paths of a workspace that git ignores among these, asking in the checkout each is in;
- * folders end with `/`. What's beside a project workspace's checkouts is in no repository,
- * and of that only `.context` is marked.
- */
-async function ignoredIn(
-  checkouts: Pick<Checkout, 'folder' | 'path'>[],
-  paths: string[],
-): Promise<Set<string>> {
-  const asked = new Map<Pick<Checkout, 'folder' | 'path'>, string[]>()
-  const ignored = new Set<string>()
-  for (const path of paths) {
-    const found = checkoutHolding(checkouts, path)
-    // A checkout's own folder, listed in the workspace's, has nothing to ask.
-    if (found?.path) {
-      asked.set(found.checkout, [...(asked.get(found.checkout) ?? []), found.path])
-    } else if (path === '.context/' || path.startsWith('.context/')) ignored.add(path)
-  }
-  for (const [checkout, own] of asked) {
-    for (const path of await ignoredAmong(checkout.path, own)) {
-      ignored.add(inWorkspace(checkout, path))
-    }
-  }
-  return ignored
-}
 
 /** The paths git ignores among these; folders end with `/`. */
 async function ignoredAmong(root: string, paths: string[]): Promise<Set<string>> {
@@ -95,7 +63,7 @@ export function createFileLister(db: Database) {
     // To git a link is a file; asking about one as a folder makes it refuse the whole question.
     const asGit = (entry: (typeof shown)[number]) =>
       entry.folder && !entry.link ? `${entry.path}/` : entry.path
-    const ignored = await ignoredIn(checkoutsOf(db, workspace), shown.map(asGit))
+    const ignored = await ignoredAmong(workspace.directoryPath, shown.map(asGit))
     return {
       entries: shown.map(
         (entry): FileEntry => ({

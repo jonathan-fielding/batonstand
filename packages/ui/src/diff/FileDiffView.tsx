@@ -375,11 +375,7 @@ export function FileDiffView({
   }, [file, language, theme])
 
   const picking = usePicking(selection, onSelect)
-  const byLine = new Map<string, DiffNote[]>()
-  for (const note of notes ?? []) {
-    const key = lineKey(note.side, note.line)
-    byLine.set(key, [...(byLine.get(key) ?? []), note])
-  }
+  const byLine = Map.groupBy(notes ?? [], (note) => lineKey(note.side, note.line))
   /** What a chunk needs of the notes and the selection: nothing, usually, so it stays as is. */
   const extras = (content: Rows) => {
     if (byLine.size === 0 && !picking.selected) return {}

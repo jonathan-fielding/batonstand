@@ -67,6 +67,8 @@ beforeAll(async () => {
   git('add', '.')
   git('commit', '--quiet', '-m', 'x')
   await launch()
+  // A small screen, as CI's: what's below the fold has to be scrolled to.
+  await page.setViewportSize({ width: 1024, height: 640 })
   await app.setPickedFolder(repo)
   await app.clickMenuItem('add-repository')
   await page.locator('[data-repo="forge"] > div').hover()
@@ -83,7 +85,7 @@ afterAll(async () => {
   rmSync(fixtures, { recursive: true, force: true })
 })
 
-const changes = () => page.getByRole('region', { name: 'Changes', exact: true })
+const changes = () => page.getByRole('region', { name: 'Diff', exact: true })
 const comments = () => page.getByRole('region', { name: 'Review comments' })
 const diff = () => page.getByTestId('file-diff')
 const thread = (label: string) => page.getByRole('article', { name: `Comment on app.ts, ${label}` })
@@ -104,6 +106,9 @@ describe('review comments, end to end in the packaged app', () => {
     expect(card?.y ?? 0).toBeGreaterThan(line?.y ?? 0)
 
     // Dragged from 30 down to 31.
+    // Both in view: on a small screen they may be below the fold.
+    await gutter('Comment on line 30').scrollIntoViewIfNeeded()
+    await gutter('Comment on line 31').scrollIntoViewIfNeeded()
     const from = await gutter('Comment on line 30').boundingBox()
     const to = await gutter('Comment on line 31').boundingBox()
     if (!from || !to) throw new Error('no line numbers')

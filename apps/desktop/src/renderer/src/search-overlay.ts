@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 
-/** The command palette's tabs. Projects arrive with multi-repo projects. */
+/** The command palette’s tabs. */
 export const PALETTE_TABS = ['all', 'workspaces', 'actions', 'settings'] as const
 export type PaletteTab = (typeof PALETTE_TABS)[number]
 

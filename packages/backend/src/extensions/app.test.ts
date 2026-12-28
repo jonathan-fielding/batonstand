@@ -16,7 +16,6 @@ import {
   toolPermission,
 } from '@batonstand/protocol'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { createChanges, SIDEBAR_WRITES } from '../changes.ts'
 import { type Database, openDatabase } from '../db/index.ts'
 import { inspectRepository } from '../git/repository.ts'
 import { fixtureDir, initRepo, runGit } from '../git/test-repos.ts'
@@ -24,6 +23,7 @@ import { createCommandHandlers } from '../handlers.ts'
 import type { Secrets } from '../secrets.ts'
 import { createSessionLog, type SessionLog } from '../sessions/log.ts'
 import { createSessionService, type SessionService } from '../sessions/service.ts'
+import { createSidebarUpdates, SIDEBAR_WRITES } from '../sidebar-updates.ts'
 import type { MessagePortLike } from '../transport.ts'
 import { createExtensionApp, type ExtensionApp } from './app.ts'
 import { offIn, offInWorkspace } from './enabled.ts'
@@ -166,6 +166,16 @@ export function activate(ctx) {
     for (const name of ['workspace.status', 'session.state']) {
       ctx.events.on(name, (event) => heard.push({ name, ...event }))
     }
+    for (const name of [
+      'change.created',
+      'change.workspace.added',
+      'change.workspace.removed',
+      'change.status',
+      'change.pullRequests',
+      'change.archived',
+    ]) {
+      ctx.events.on(name, (event) => heard.push({ name, ...event }))
+    }
   } catch (error) {
     refused = error.message
   }
@@ -188,6 +198,13 @@ export function activate(ctx) {
       ask: (request) => ctx.claude.ask(request),
       graphql: (query, variables) => ctx.github.graphql(query, variables),
       githubUser: () => ctx.github.user(),
+      changes: (filter) => ctx.changes.list(filter),
+      changeGet: (ids) => ctx.changes.get(ids),
+      changeCreate: (input) => ctx.changes.create(input),
+      changeAdd: (id, workspace) => ctx.changes.addWorkspace(id, workspace),
+      changeStart: (ticket) => ctx.changes.start(ticket),
+      changeNotes: (id, text) => ctx.changes.setNotes(id, text),
+      changeLink: (id, refs) => ctx.changes.link(id, refs),
     }
     try {
       return { value: (await ops[op](...args)) ?? null }
@@ -199,7 +216,7 @@ export function activate(ctx) {
 `
 
 const dir = fixtureDir()
-const changes = createChanges(5)
+const sidebarUpdates = createSidebarUpdates(5)
 let db: Database
 let log: SessionLog
 let sessions: SessionService
@@ -222,6 +239,15 @@ const TOOLS = [
 ]
 
 const ALL = [
+  'changes:read',
+  'changes:create',
+  'changes:update',
+  'events:change.created',
+  'events:change.workspace.added',
+  'events:change.workspace.removed',
+  'events:change.status',
+  'events:change.pullRequests',
+  'events:change.archived',
   'workspaces:read',
   'workspaces:create',
   'workspaces:update',
@@ -275,7 +301,7 @@ beforeAll(async () => {
     path: dir.path('test.db'),
     migrationsFolder: join(import.meta.dirname, '../../drizzle'),
     workerPath: new URL('../db/worker.ts', import.meta.url),
-    onWrite: (op) => SIDEBAR_WRITES.has(op) && changes.notify(),
+    onWrite: (op) => SIDEBAR_WRITES.has(op) && sidebarUpdates.notify(),
   })
   const paths = {
     workspacesDir: dir.path('workspaces'),
@@ -301,7 +327,15 @@ beforeAll(async () => {
     delete: async () => {},
     status: async () => 'unset',
   }
-  commands = createCommandHandlers({ db, secrets, paths, sessions, changes, shellEnv })
+  commands = createCommandHandlers({
+    db,
+    secrets,
+    paths,
+    sessions,
+    sidebarUpdates,
+    shellEnv,
+    changeFolder: (id) => dir.path('changes', id),
+  })
   let app: ExtensionApp | undefined
 
   const folder = dir.path('package')
@@ -339,6 +373,8 @@ beforeAll(async () => {
         folder,
         permissionsGranted: ['workspaces:create', 'sessions:create'],
       },
+      // What an extension that only starts changes has.
+      { name: 'changer', version: '1.0.0', folder, permissionsGranted: ['changes:create'] },
     ],
     spawn: async () => {
       const { port1, port2 } = new MessageChannel()
@@ -378,10 +414,11 @@ beforeAll(async () => {
   app = createExtensionApp({ db, commands, sessions, paths, shellEnv })
   events = createAppEvents({
     db,
-    changes,
+    sidebarUpdates,
     workspaces: async () => (await commands['workspaces.list']({})).workspaces,
+    changes: async () => (await commands['changes.list']({})).changes,
     wanted: () => manager.wantsEvents(),
-    emit: (name, event) => manager.deliver(name, event),
+    emit: (name, event, members) => manager.deliver(name, event, undefined, members),
   })
   manager.watch((event) => emitted.push(event))
   await manager.reconcile()
@@ -581,6 +618,179 @@ describe('an extension’s board', () => {
   })
 })
 
+describe('what an extension may do to changes', () => {
+  const run = (op: string, ...args: unknown[]) => probe('tracker')(op, ...args)
+  const first = { message: 'Start on it.' }
+
+  it('refuses each request it didn’t ask permission for', async () => {
+    const nobody = probe('nobody')
+    for (const [permission, op, ...args] of [
+      ['changes:read', 'changes'],
+      ['changes:read', 'changeGet', ['x']],
+      [
+        'changes:create',
+        'changeCreate',
+        { repositories: [{ repositoryId: repoId }], firstMessage: first },
+      ],
+      ['changes:create', 'changeAdd', 'x', { repositoryId: repoId, firstMessage: first }],
+      ['changes:update', 'changeNotes', 'x', 'notes'],
+      [
+        'changes:update',
+        'changeLink',
+        'x',
+        [{ kind: 'jira', key: 'A-1', url: 'https://example.com/A-1' }],
+      ],
+    ] as const) {
+      expect((await nobody(op, ...args)).error, op).toContain(`the ${permission} permission`)
+    }
+    // Starting workspaces isn't starting changes.
+    const starter = probe('starter')
+    expect(
+      (
+        await starter('changeCreate', {
+          repositories: [{ repositoryId: repoId }],
+          firstMessage: first,
+        })
+      ).error,
+    ).toContain('changes:create permission')
+  })
+
+  it('makes a change, adds to it, writes its notes and tickets, and hears of each', async () => {
+    const made = (
+      await run('changeCreate', {
+        title: 'Add billing',
+        goal: 'Teams pay',
+        repositories: [{ repositoryId: repoId }],
+        refs: [{ kind: 'jira', key: 'PAY-1', url: 'https://example.com/PAY-1', title: 'Pay' }],
+        firstMessage: first,
+        files: [{ path: 'ticket.md', contents: '# PAY-1' }],
+      })
+    ).value
+    expect(made.change).toMatchObject({
+      title: 'Add billing',
+      goal: 'Teams pay',
+      archived: false,
+      refs: [{ kind: 'jira', key: 'PAY-1' }],
+    })
+    expect(made.workspaces).toHaveLength(1)
+    expect(made.workspaces[0].changeId).toBe(made.change.id)
+    // Its agent gets the message once the workspace is set up, and the files are there.
+    await expect
+      .poll(() => prompts.some((p) => p.includes('Start on it.')), { timeout: 15_000 })
+      .toBe(true)
+    expect(
+      existsSync(join(made.workspaces[0].path, (await run('directory')).value, 'ticket.md')),
+    ).toBe(true)
+
+    expect((await run('changes')).value.map((c: { id: string }) => c.id)).toContain(made.change.id)
+    expect((await run('changeGet', [made.change.id, 'nothing'])).value).toHaveLength(1)
+
+    const added = (
+      await run('changeAdd', made.change.id, {
+        repositoryId: repoId,
+        firstMessage: { message: 'And the second part.' },
+      })
+    ).value
+    expect(added.workspace.changeId).toBe(made.change.id)
+    await expect
+      .poll(() => prompts.some((p) => p.includes('And the second part.')), { timeout: 15_000 })
+      .toBe(true)
+
+    await run('changeNotes', made.change.id, 'The invoice API is v2.')
+    expect((await commands['changes.notes']({ id: made.change.id })).text).toBe(
+      'The invoice API is v2.',
+    )
+    const linked = (
+      await run('changeLink', made.change.id, [
+        { kind: 'jira', key: 'PAY-1', url: 'https://example.com/PAY-1' },
+        { kind: 'jira', key: 'PAY-2', url: 'https://example.com/PAY-2' },
+      ])
+    ).value
+    expect(linked.refs.map((r: { key: string }) => r.key).sort()).toEqual(['PAY-1', 'PAY-2'])
+    expect(linked.workspaceIds).toHaveLength(2)
+
+    await expect
+      .poll(async () =>
+        ((await run('heard')).value as { name: string; changeId?: string }[])
+          .filter((e) => e.name.startsWith('change.') && e.changeId === made.change.id)
+          .map((e) => e.name),
+      )
+      .toEqual(expect.arrayContaining(['change.created', 'change.workspace.added']))
+  })
+
+  it('makes a workspace as before, in a change of its own, or joins one', async () => {
+    const [change] = (await run('changes')).value
+    const alone = (await run('create', { repositoryId: repoId, firstSession: first })).value
+    expect(alone.workspace.changeId).not.toBe(change.id)
+    const joined = (
+      await run('create', { repositoryId: repoId, changeId: change.id, firstSession: first })
+    ).value
+    expect(joined.workspace.changeId).toBe(change.id)
+    expect(
+      (await run('create', { repositoryId: repoId, changeId: 'nothing', firstSession: first }))
+        .error,
+    ).toMatch(/no change/)
+  })
+
+  it('starts a change from a ticket through the app’s dialog, or nothing if cancelled', async () => {
+    const startAsked = async () => {
+      await expect
+        .poll(() => emitted.filter((e) => e.type === 'startChange').length)
+        .toBeGreaterThan(0)
+      return emitted.filter((e) => e.type === 'startChange').at(-1) as Extract<
+        ExtensionEvent,
+        { type: 'startChange' }
+      >
+    }
+    const before = emitted.filter((e) => e.type === 'startChange').length
+    const cancelled = run('changeStart', {
+      title: 'PAY-9',
+      goal: 'Teams pay',
+      repositoryIds: [repoId],
+    })
+    await expect.poll(() => emitted.filter((e) => e.type === 'startChange').length).toBe(before + 1)
+    const first1 = await startAsked()
+    expect(first1.request).toMatchObject({
+      title: 'PAY-9',
+      goal: 'Teams pay',
+      repositoryIds: [repoId],
+    })
+    manager.answerStart(first1.id, null)
+    expect((await cancelled).value).toBeNull()
+    expect(emitted).toContainEqual({ type: 'startChangeClosed', id: first1.id })
+
+    const started = run('changeStart', {
+      title: 'PAY-9',
+      goal: 'Teams pay',
+      refs: [{ kind: 'jira', key: 'PAY-9', url: 'https://example.com/PAY-9' }],
+      files: [{ path: 'ticket.md', contents: '# PAY-9' }],
+    })
+    await expect.poll(() => emitted.filter((e) => e.type === 'startChange').length).toBe(before + 2)
+    const second = await startAsked()
+    manager.answerStart(second.id, {
+      goal: 'Teams pay, edited',
+      repositories: [{ repositoryId: repoId }],
+    })
+    const made = (await started).value
+    expect(made.change).toMatchObject({ title: 'PAY-9', goal: 'Teams pay, edited' })
+    expect(made.change.refs.map((r: { key: string }) => r.key)).toEqual(['PAY-9'])
+    await expect
+      .poll(() => prompts.some((p) => p.includes('Teams pay, edited')), { timeout: 15_000 })
+      .toBe(true)
+    expect(
+      existsSync(join(made.workspaces[0].path, (await run('directory')).value, 'ticket.md')),
+    ).toBe(true)
+  })
+
+  it('refuses a change that isn’t there, and a ticket that isn’t a web address', async () => {
+    expect((await run('changeNotes', 'nothing', 'x')).error).toMatch(/no change/)
+    expect(
+      (await run('changeLink', 'x', [{ kind: 'jira', key: 'A', url: 'javascript:alert(1)' }]))
+        .error,
+    ).toMatch(/http or https/)
+  })
+})
+
 describe('what an extension may do to the app', () => {
   const run = (op: string, ...args: unknown[]) => probe('tracker')(op, ...args)
   const workspaceId = () => db.reads.listWorkspaces()[0]?.id ?? ''
@@ -619,6 +829,12 @@ describe('what an extension may do to the app', () => {
     // Creating needs the repositories' names.
     expect((await starter('repositories')).value).toHaveLength(1)
     expect((await starter('list')).error).toMatch(/workspaces:read permission/)
+  })
+
+  it('lists repositories for an extension that only starts changes', async () => {
+    const changer = probe('changer')
+    expect((await changer('repositories')).value).toHaveLength(1)
+    expect((await changer('list')).error).toMatch(/workspaces:read permission/)
   })
 
   it('reads repositories and workspaces', async () => {
@@ -876,7 +1092,7 @@ describe('an extension turned off in a repository', () => {
 
     // The others run the same code, and are still on.
     const found = (await manager.searchMentions('AB', repoId)).results.map((one) => one.name)
-    expect(new Set(found)).toEqual(new Set(['nobody', 'starter']))
+    expect(new Set(found)).toEqual(new Set(['nobody', 'starter', 'changer']))
     expect(await manager.typedMentions(workspace, 'AB-1')).toEqual([])
     await expect(manager.resolveMention(workspace, mention)).rejects.toThrow(/turned off/)
     expect(await manager.agentTools(repoId)).toEqual([])
@@ -898,21 +1114,4 @@ describe('an extension turned off in a repository', () => {
   })
 
   const caller = () => ({ workspaceId: db.reads.listWorkspaces()[0]?.id ?? '', sessionId: 's' })
-
-  it('is off in a project holding it', async () => {
-    const other = (
-      await db.write('addRepo', await inspectRepository(initRepo(dir.path('gadgets'))))
-    ).repo.id
-    const { repo: project } = await commands['projects.create']({
-      name: 'Both',
-      repoIds: [repoId, other],
-    })
-    expect(offIn(db, 'tracker', project.id)).toBe(false)
-    await turn(['tracker'])
-    expect(offIn(db, 'tracker', project.id)).toBe(true)
-    expect(offIn(db, 'tracker', other)).toBe(false)
-    expect(offIn(db, 'starter', project.id)).toBe(false)
-    expect((await run('repositories')).value).toMatchObject([{ id: other }])
-    await turn([])
-  })
 })

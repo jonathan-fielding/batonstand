@@ -7,9 +7,9 @@ import { createWork } from './work.ts'
 
 /**
  * Jira for Batonstand: a board of its tickets, tickets handed to Claude in a
- * workspace of their own and moved along as the work goes, tickets mentioned in messages, and
+ * change of their own and moved along as the work goes, tickets mentioned in messages, and
  * tools for agents to read and comment on them. Nothing is asked of Jira until you or an agent
- * use it, or a pull request of such a workspace changes.
+ * use it, or a pull request of such a change changes.
  */
 
 let close: (() => void) | undefined
@@ -25,8 +25,10 @@ export const activate: Extension['activate'] = (ctx: ExtensionContext) => {
   ctx.boards.registerProvider('jira.board', board.provider)
   ctx.mentions.registerProvider('jira.issue', createMentions(connection))
   registerTools(ctx.agentTools, connection)
-  ctx.events.on('pullRequest.opened', (event) => work.pullRequest('opened', event))
-  ctx.events.on('pullRequest.merged', (event) => work.pullRequest('merged', event))
+  // A ticket moves with its change, not one workspace.
+  ctx.events.on('change.pullRequests', (event) => work.changePullRequests(event))
+  ctx.events.on('change.workspace.added', (event) => work.workspaceAdded(event))
+  work.moveOldAssignments().catch(() => {})
 
   ctx.commands.register('jira.connect', () => connection.connect())
   ctx.commands.register('jira.chooseBoard', () => connection.chooseBoard())

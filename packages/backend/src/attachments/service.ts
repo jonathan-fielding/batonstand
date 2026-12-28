@@ -47,7 +47,14 @@ export interface AttachmentService {
   /** The saved files at these paths, to send with a message. */
   find(workspaceId: Where, paths: readonly string[]): Promise<FileAttachment[]>
   /** Moves draft files into a new workspace's folder, under the same paths. */
-  deliver(files: readonly FileAttachment[], folder: string): Promise<void>
+  /** Copies saved files into a new workspace; `keep` leaves them for others, `discard` after. */
+  deliver(
+    files: readonly FileAttachment[],
+    folder: string,
+    options?: { keep?: boolean },
+  ): Promise<void>
+  /** Deletes saved files that were kept for several workspaces once all have them. */
+  dropKept(files: readonly FileAttachment[]): Promise<void>
   preview(workspaceId: Where, path: string): Promise<{ type: PreviewType; data: string } | null>
   /**
    * Deletes old saved files that no message holds and that aren't in `keep`. `held` lists the
@@ -149,14 +156,21 @@ export function createAttachmentService(db: Database, draftsDir?: string): Attac
       await rm(join(root, ASSETS_DIR, id), { recursive: true, force: true })
     },
 
-    async deliver(files, folder) {
+    async deliver(files, folder, { keep = false } = {}) {
       for (const { path } of files) {
         const id = SAVED.exec(path)?.[1]
         if (!id) continue
         const from = join(drafts(), ASSETS_DIR, id)
         // Copied, not renamed: the workspaces folder may be on another disk.
         await cp(from, join(folder, ASSETS_DIR, id), { recursive: true })
-        await rm(from, { recursive: true, force: true })
+        if (!keep) await rm(from, { recursive: true, force: true })
+      }
+    },
+
+    async dropKept(files) {
+      for (const { path } of files) {
+        const id = SAVED.exec(path)?.[1]
+        if (id) await rm(join(drafts(), ASSETS_DIR, id), { recursive: true, force: true })
       }
     },
 
