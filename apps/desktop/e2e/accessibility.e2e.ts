@@ -133,6 +133,16 @@ async function changeScreens(at: (screen: string) => Promise<void>) {
       return made.ok
     })
     expect(made).toBe(true)
+    // Rows of workspaces still being set up are dimmed, which axe would judge as they are.
+    await expect
+      .poll(() =>
+        page
+          .locator(
+            'li[data-workspace][data-state="initializing"], li[data-workspace][data-state="setting_up"]',
+          )
+          .count(),
+      )
+      .toBe(0)
   }
   const view = page.getByTestId('sidebar').getByRole('button', { name: 'View options' })
   await view.click()
