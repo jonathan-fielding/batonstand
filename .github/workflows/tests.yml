@@ -1,7 +1,7 @@
 name: Tests
 
 # Pull requests only: a merge to main isn't tested again, to save the runners. The release
-# workflow runs the checks before it builds.
+# workflow runs the checks beside its build.
 on:
   pull_request:
 
