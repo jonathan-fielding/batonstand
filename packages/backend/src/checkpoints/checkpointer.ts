@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type { Stats } from 'node:fs'
 import { existsSync } from 'node:fs'
 import {
   copyFile,
@@ -371,29 +372,56 @@ async function read(repo: Repo, id: string): Promise<Checkpoint> {
 
 const isIgnoreFile = (path: string) => path === '.gitignore' || path.endsWith('/.gitignore')
 
+const STAT_CONCURRENCY = 16
+
+/** Maps with at most `STAT_CONCURRENCY` calls in flight, keeping the results in order. */
+async function mapLimited<T, R>(items: readonly T[], fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let next = 0
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++
+      results[i] = await fn(items[i] as T)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(STAT_CONCURRENCY, items.length) }, worker))
+  return results
+}
+
+/** An `lstat` of paths in the repository that asks the disk once per path. Use for one check. */
+function cachedLstat(repo: Repo) {
+  const cache = new Map<string, Promise<Stats | undefined>>()
+  return (path: string) => {
+    let found = cache.get(path)
+    if (!found) {
+      found = lstat(join(repo.root, path)).catch(() => undefined)
+      cache.set(path, found)
+    }
+    return found
+  }
+}
+
 /** Throws if writing `paths` would replace a folder or file that no checkpoint holds. */
 async function checkNothingInTheWay(repo: Repo, paths: string[], index: string) {
   const wanted = new Set(split(await run(repo, ['ls-files', '-z'], { index })))
-  for (const path of paths) {
-    const info = await lstat(join(repo.root, path)).catch(() => undefined)
+  const lstatOf = cachedLstat(repo)
+  const problems = await mapLimited(paths, async (path) => {
+    const info = await lstatOf(path)
     if (info?.isDirectory() && (await readdir(join(repo.root, path))).length > 0) {
-      throw new CheckpointError(
-        'blocked',
-        `Can’t restore the file “${path}”: it’s now a folder with ignored files in it.`,
-      )
+      return `Can’t restore the file “${path}”: it’s now a folder with ignored files in it.`
     }
     const parts = path.split('/')
     for (let end = 1; end < parts.length; end++) {
       const parent = parts.slice(0, end).join('/')
-      const found = await lstat(join(repo.root, parent)).catch(() => undefined)
+      const found = await lstatOf(parent)
       if (found && !found.isDirectory() && !wanted.has(parent)) {
-        throw new CheckpointError(
-          'blocked',
-          `Can’t restore “${path}”: “${parent}” is now an ignored file.`,
-        )
+        return `Can’t restore “${path}”: “${parent}” is now an ignored file.`
       }
     }
-  }
+    return undefined
+  })
+  const problem = problems.find((message) => message !== undefined)
+  if (problem) throw new CheckpointError('blocked', problem)
 }
 
 /**
@@ -442,12 +470,12 @@ async function filesIn(repo: Repo, tree: string): Promise<Set<string>> {
 
 /** Leaves out the files on disk that `saved` (a checkpoint of now) lacks: ignored ones. */
 async function onlyReplaceable(repo: Repo, paths: string[], saved: Set<string>) {
-  const safe: string[] = []
-  for (const path of paths) {
-    const info = await lstat(join(repo.root, path)).catch(() => undefined)
-    if (!info || info.isDirectory() || saved.has(path)) safe.push(path)
-  }
-  return safe
+  const lstatOf = cachedLstat(repo)
+  const keep = await mapLimited(paths, async (path) => {
+    const info = await lstatOf(path)
+    return !info || info.isDirectory() || saved.has(path)
+  })
+  return paths.filter((_, i) => keep[i])
 }
 
 /** Writes files from the tree read into `index`. */
@@ -493,37 +521,38 @@ async function checkFilesFit(repo: Repo, target: Checkpoint, keep: ReadonlySet<s
     const { differing, extra, saved } = await planFiles(repo, target, now, index, keep)
     const removed = new Set(extra)
     const wanted = new Set(split(await run(repo, ['ls-files', '-z'], { index })))
-    for (const path of await onlyReplaceable(repo, differing, saved)) {
-      const info = await lstat(join(repo.root, path)).catch(() => undefined)
-      if (info?.isDirectory()) {
-        const inside = await readdir(join(repo.root, path), {
-          recursive: true,
-          withFileTypes: true,
-        })
-        const kept = inside.some((entry) => {
-          if (entry.isDirectory()) return false
-          const relative = join(entry.parentPath, entry.name).slice(repo.root.length + 1)
-          return !removed.has(relative)
-        })
-        if (kept) {
-          throw new CheckpointError(
-            'blocked',
-            `Can’t restore the file “${path}”: it’s now a folder with ignored files in it.`,
-          )
+    const lstatOf = cachedLstat(repo)
+    const problems = await mapLimited(
+      await onlyReplaceable(repo, differing, saved),
+      async (path) => {
+        const info = await lstatOf(path)
+        if (info?.isDirectory()) {
+          const inside = await readdir(join(repo.root, path), {
+            recursive: true,
+            withFileTypes: true,
+          })
+          const kept = inside.some((entry) => {
+            if (entry.isDirectory()) return false
+            const relative = join(entry.parentPath, entry.name).slice(repo.root.length + 1)
+            return !removed.has(relative)
+          })
+          if (kept) {
+            return `Can’t restore the file “${path}”: it’s now a folder with ignored files in it.`
+          }
         }
-      }
-      const parts = path.split('/')
-      for (let end = 1; end < parts.length; end++) {
-        const parent = parts.slice(0, end).join('/')
-        const found = await lstat(join(repo.root, parent)).catch(() => undefined)
-        if (found && !found.isDirectory() && !wanted.has(parent) && !removed.has(parent)) {
-          throw new CheckpointError(
-            'blocked',
-            `Can’t restore “${path}”: “${parent}” is now an ignored file.`,
-          )
+        const parts = path.split('/')
+        for (let end = 1; end < parts.length; end++) {
+          const parent = parts.slice(0, end).join('/')
+          const found = await lstatOf(parent)
+          if (found && !found.isDirectory() && !wanted.has(parent) && !removed.has(parent)) {
+            return `Can’t restore “${path}”: “${parent}” is now an ignored file.`
+          }
         }
-      }
-    }
+        return undefined
+      },
+    )
+    const problem = problems.find((message) => message !== undefined)
+    if (problem) throw new CheckpointError('blocked', problem)
   })
 }
 
@@ -686,11 +715,12 @@ export async function restorePaths(cwd: string, id: string, paths: string[]): Pr
     filesIn(repo, now),
     filesIn(repo, target.worktreeTree),
   ])
-  const blocked = []
-  for (const path of paths) {
-    const info = await lstat(join(repo.root, path)).catch(() => undefined)
-    if (info && !info.isDirectory() && !saved.has(path)) blocked.push(path)
-  }
+  const lstatOf = cachedLstat(repo)
+  const isBlocked = await mapLimited(paths, async (path) => {
+    const info = await lstatOf(path)
+    return Boolean(info && !info.isDirectory() && !saved.has(path))
+  })
+  const blocked = paths.filter((_, i) => isBlocked[i])
   if (blocked.length > 0) {
     throw new CheckpointError('blocked', `“${blocked[0]}” is ignored by git, so it’s left alone.`)
   }
