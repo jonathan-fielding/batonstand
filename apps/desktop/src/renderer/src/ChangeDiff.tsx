@@ -1,9 +1,11 @@
 import { unwrap, type Workspace } from '@batonstand/protocol'
-import { useQueries, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
 import { BOX, BOX_TITLE } from './change-bits.tsx'
+import { refresher } from './diffs.ts'
 import { useRepoName } from './repositories.ts'
 import { useSelection } from './selection.ts'
+import { keepSubscribed } from './subscribe.ts'
 
 /** What each workspace of a change edits, a tab to a repository. */
 /** What one workspace has edited against its target branch. */
@@ -20,6 +22,41 @@ export function useDiffTotals(workspace: Workspace | undefined) {
       ),
     staleTime: 10_000,
   })
+}
+
+/**
+ * Lists each workspace's diff again whenever the backend says its files or commits changed, and
+ * once on opening: what a change's page shows keeps up with its agents' edits.
+ */
+export function useChangeDiffsFollow(members: readonly Workspace[]) {
+  const queryClient = useQueryClient()
+  const ids = members
+    .filter((w) => w.state === 'ready')
+    .map((w) => w.id)
+    .join(' ')
+  useEffect(() => {
+    const stops = ids
+      .split(' ')
+      .filter(Boolean)
+      .map((workspaceId) => {
+        const refresh = refresher(queryClient, ['change-diff', workspaceId])
+        return keepSubscribed((retry) =>
+          window.api.subscribe(
+            'diff.changes',
+            { workspaceId },
+            {
+              onItem: () => void refresh(),
+              onEnd: (error) => {
+                if (error?.code !== 'not_found') retry()
+              },
+            },
+          ),
+        )
+      })
+    return () => {
+      for (const stop of stops) stop()
+    }
+  }, [ids, queryClient])
 }
 
 /** The lines the workspaces of a change have added and removed, together. */

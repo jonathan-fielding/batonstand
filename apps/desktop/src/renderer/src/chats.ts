@@ -119,8 +119,10 @@ export function useChatActions(workspaceId: string) {
         const create = async (agent?: AgentType) =>
           unwrap(await window.api.invoke('sessions.create', { workspaceId, agent })).session
         // With no chat yet, the "Chat" tab already shows as one: it becomes a chat, keeping
-        // what's in its message box, and the new chat opens beside it.
-        if (open.length === 0) {
+        // what's in its message box, and the new chat opens beside it. Asked of the backend, not
+        // the list here: while that is still loading it is empty, though a chat may exist.
+        const listed = unwrap(await window.api.invoke('sessions.list', { workspaceId })).sessions
+        if (!listed.some((chat) => chat.closedAt === null)) {
           const first = await create()
           const from = composerKey(workspaceId, undefined)
           const { drafts, setDraft, promote } = useComposerState.getState()

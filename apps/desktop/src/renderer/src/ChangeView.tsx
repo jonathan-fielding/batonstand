@@ -6,7 +6,7 @@ import { useAddWorkspace } from './AddWorkspaceDialog.tsx'
 import { useArchiveChange } from './ArchiveChangeDialog.tsx'
 import { useArchiveRequests } from './archive-requests.ts'
 import { ChangeChats } from './ChangeChat.tsx'
-import { ChangeActivity, ChangeDiff, useDiffTotals } from './ChangeDiff.tsx'
+import { ChangeActivity, ChangeDiff, useChangeDiffsFollow, useDiffTotals } from './ChangeDiff.tsx'
 import { ChangeMerge } from './ChangeMerge.tsx'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { BOX, BOX_TITLE, ChangeRefs, Pill, StateIcon } from './change-bits.tsx'
@@ -317,6 +317,7 @@ export function ChangeView({
     .map((id) => workspaces.find((w) => w.id === id))
     .filter((w): w is Workspace => w !== undefined)
   const gone = archived.filter((w) => w.changeId === change.id)
+  useChangeDiffsFollow(members)
   const requests = useArchiveRequests.getState()
   const repoName = useRepoName()
   const run = useChangeCommand('changes.run')
