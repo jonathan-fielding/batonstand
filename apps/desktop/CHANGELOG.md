@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.22.0
+
+### Minor Changes
+
+- [#168](https://github.com/jonathan-fielding/batonstand/pull/168) [`9013859`](https://github.com/jonathan-fielding/batonstand/commit/9013859e38932c9530ba94c87c55a2ccaed94cef) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Changes: start one goal in several repositories at once. Each repository gets its own workspace and agent, on one branch name, and a coordinator chat sees them all. A change has its own page (workspaces, release order, shared notes, run together, pull the latest in all) and shows as one card on the Dashboard, with what needs you at the top. The sidebar can group by change. Pinned workspaces, sections, the Groups layout, Home and multi-repository projects are removed: each workspace of a project becomes a change, with a workspace for each of its repositories, on the same folders and branches.
+
+- [#168](https://github.com/jonathan-fielding/batonstand/pull/168) [`9013859`](https://github.com/jonathan-fielding/batonstand/commit/9013859e38932c9530ba94c87c55a2ccaed94cef) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Extension API 1.6: extensions with the `changes` permission can list, create and read changes, add workspaces to them, set their shared notes and link references. Workspace, session and pull request events carry `changeId`, and new `change.*` events say when a change is created, gains or loses a workspace, moves on, reaches pull requests that are open, passing or merged, or is archived.
+
+- [#168](https://github.com/jonathan-fielding/batonstand/pull/168) [`9013859`](https://github.com/jonathan-fielding/batonstand/commit/9013859e38932c9530ba94c87c55a2ccaed94cef) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - The Repositories page shows each repository as a card, with a search box once there are more than six. A card says what the repository is and links to its website: the description and website on GitHub when its remote is there and you are signed in, otherwise the `description` and `homepage` in its package.json.
+
+### Patch Changes
+
+- [#168](https://github.com/jonathan-fielding/batonstand/pull/168) [`9013859`](https://github.com/jonathan-fielding/batonstand/commit/9013859e38932c9530ba94c87c55a2ccaed94cef) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - The right panel's **Changes** tab is now **Diff**, and edits to files are called edits ("No edits compared with main", "Undo edits", "Uncommitted edits"), so "change" can name a piece of work that spans several workspaces.
+
+- [#168](https://github.com/jonathan-fielding/batonstand/pull/168) [`9013859`](https://github.com/jonathan-fielding/batonstand/commit/9013859e38932c9530ba94c87c55a2ccaed94cef) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - With no repository yet, the Dashboard, Repositories and Artifacts pages each say what they will show, with a way to add a repository, across the whole window instead of beside an empty right panel.
+
 ## 0.21.2
 
 ### Patch Changes
