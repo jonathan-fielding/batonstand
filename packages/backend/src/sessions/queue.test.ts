@@ -169,6 +169,8 @@ describe('the queue', () => {
     runner.finish()
     await until(() => runner.turns.length === 3)
     expect(prompts().at(-1)).toBe('three')
+    // Again, the turn is only over once the service has recorded it as started.
+    await until(() => queue().length === 0 && db.reads.getSession(sessionId)?.status === 'running')
     runner.finish()
     await until(() => db.reads.getSession(sessionId)?.status === 'idle')
     expect(runner.turns).toHaveLength(3)
