@@ -134,6 +134,26 @@ jobs:
             echo "$tag has no release yet: building it."
           fi
 
+  # The same checks the pull requests run, beside the build rather than before it, on a cheaper
+  # runner. The release is only published when both pass. The desktop build in `build` bundles the
+  # app itself, so nothing is built twice.
+  check:
+    name: check
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.outputs.release == 'true' || github.ref_type == 'tag') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha || github.sha }}
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+
   build:
     name: build
     needs: plan
@@ -163,7 +183,6 @@ jobs:
             echo "::error::Release $TAG doesn't match apps/desktop/package.json version $version"
             exit 1
           fi
-      - run: pnpm check
       - name: Build, sign and notarise
         env:
           CSC_LINK: ${{ secrets.MAC_CERTIFICATE_P12_BASE64 }}
@@ -195,8 +214,8 @@ jobs:
 
   publish:
     name: publish
-    needs: [plan, build]
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    needs: [plan, check, build]
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
