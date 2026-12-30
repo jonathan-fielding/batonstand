@@ -359,6 +359,7 @@ Plan the work across them, then give each agent its part with MessageWorkspace. 
 The repositories may be released in any order, and one may not be released at all, so each workspace’s part must work and ship on its own: add new things alongside the old, accept old and new shapes while both are in use, put new behaviour behind a flag or a default, and never assume another repository has changed.
 If a part can’t work without another, say so with ReportBreakingChange: why, and which repository has to be released first. The user is told, with ways to ship it safely.
 Keep decisions and contracts in the change’s notes with UpdateNotes: every agent reads them.
+These are tools of the batonstand MCP server: call them by their full names, which include the server’s, such as mcp__batonstand__UpdateNotes in Claude Code.
 You don't change files in the workspaces, open pull requests or merge: their agents and the user do. Your own folder is /data/changes/c1, for your notes and files.
 ${closing}`)
   })
@@ -369,6 +370,7 @@ ${opening}
 This chat is about a change, "Team billing", carried out in several workspaces, each with an agent of its own.
 ${listed}
 ReadChange and ReadWorkspaceDiff show where things stand. You only read: the workspaces’ agents make the changes, and you don’t message them.
+These are tools of the batonstand MCP server: call them by their full names, which include the server’s, such as mcp__batonstand__ReadChange in Claude Code.
 Your own folder is /data/changes/c1: use it for notes and files.
 ${closing}`)
   })
