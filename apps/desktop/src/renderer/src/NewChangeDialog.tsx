@@ -1,10 +1,13 @@
-import { type ProtocolError, type Repo, unwrap } from '@batonstand/protocol'
+import { type FileAttachment, type ProtocolError, type Repo, unwrap } from '@batonstand/protocol'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { create } from 'zustand'
+import { FileChip } from './AttachmentChips.tsx'
+import { useAttach } from './attachments.ts'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { GoalField, toggled } from './change-bits.tsx'
 import { changesKey } from './changes.ts'
+import { useComposerState } from './composer-state.ts'
 import { RepositoryPicker } from './RepositoryPicker.tsx'
 import { useAddRepository } from './repositories.ts'
 import { type Selection, useSelection } from './selection.ts'
@@ -23,6 +26,10 @@ export const useNewChangeDialog = create<{
   show: (repoIds = []) => set({ open: true, repoIds }),
   hide: () => set({ open: false, repoIds: [] }),
 }))
+
+/** Where the files pasted into the goal wait, until the workspaces are made. */
+const FILES_KEY = 'new-change'
+const NO_FILES: FileAttachment[] = []
 
 /** One repository's base branch: what its workspace starts from. */
 function BaseBranch({
@@ -61,8 +68,23 @@ function BaseBranch({
 }
 
 /** A workspace in each repository picked, on one branch name, and an agent started in each. */
-function Form({ repos, close }: { repos: Repo[]; close: () => void }) {
+function Form({ repos, close: hide }: { repos: Repo[]; close: () => void }) {
   const addRepository = useAddRepository()
+  const files = useComposerState((state) => state.files[FILES_KEY]) ?? NO_FILES
+  const attach = useAttach(null, FILES_KEY)
+  /** Closed without making the change: the files pasted in go. */
+  const cancel = () => {
+    for (const file of useComposerState.getState().files[FILES_KEY] ?? []) attach.remove(file)
+    hide()
+  }
+  /** The change is made: its workspaces have the files now. */
+  const close = () => {
+    useComposerState.getState().removeFiles(
+      FILES_KEY,
+      files.map((file) => file.path),
+    )
+    hide()
+  }
   const agent = useNewChatAgent()
   const queryClient = useQueryClient()
   const select = useSelection((state) => state.select)
@@ -90,7 +112,10 @@ function Form({ repos, close }: { repos: Repo[]; close: () => void }) {
           })),
           ...(read.length > 0 && { references: read.map((repoId) => ({ repoId })) }),
           agent,
-          initialMessage: { message: text },
+          initialMessage: {
+            message: text,
+            ...(files.length > 0 && { files: files.map((file) => file.path) }),
+          },
         }),
       )
       const first = result.workspaces[0]
@@ -130,20 +155,34 @@ function Form({ repos, close }: { repos: Repo[]; close: () => void }) {
               read.length > 0 ? ` · read ${read.length}` : ''
             }`
       }
-      disabled={!warning && (goal.trim() === '' || working.length < 1)}
+      disabled={!warning && (goal.trim() === '' || working.length < 1 || attach.pending > 0)}
       busy={create.isPending}
-      error={warning ?? create.error?.message}
+      error={warning ?? create.error?.message ?? attach.error}
       fields
       wide
       onConfirm={() => (warning ? close() : create.mutate())}
-      onCancel={close}
+      onCancel={warning ? close : cancel}
     >
       <GoalField
         label="What should change?"
         value={goal}
         onChange={setGoal}
         placeholder="Add team billing: subscribe and see invoices"
+        onFiles={(pasted) => void attach.addFiles(pasted)}
       />
+      {(files.length > 0 || attach.pending > 0) && (
+        <ul aria-label="Attached files" className="flex flex-wrap gap-1.5">
+          {files.map((file) => (
+            <FileChip
+              key={file.path}
+              workspaceId={null}
+              file={file}
+              onRemove={() => attach.remove(file)}
+            />
+          ))}
+          {attach.pending > 0 && <li className="py-0.5 text-xs text-fg-muted">Attaching…</li>}
+        </ul>
+      )}
       <RepositoryPicker
         repos={repos}
         picked={picked}

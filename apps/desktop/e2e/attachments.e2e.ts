@@ -290,4 +290,55 @@ describe('attachments, end to end in the packaged app', () => {
     expect(await chips().count()).toBe(0)
     await page.keyboard.press('Escape')
   }, 90_000)
+
+  it('takes pasted pictures in the New change dialog and gives them to its workspace', async () => {
+    const before = await page.evaluate(() => window.api.invoke('workspaces.list', {}))
+    if (!before.ok) throw new Error(before.error.message)
+    const count = before.value.workspaces.length
+    await page.getByRole('button', { name: 'More ways to start' }).click()
+    await page.getByRole('menuitem', { name: 'Change…' }).click()
+    const dialog = page.getByRole('dialog', { name: 'New change' })
+    const goal = dialog.getByRole('textbox', { name: 'What should change?' })
+    await goal.fill('Match this colour')
+    const pasteInto = () =>
+      goal.evaluate(
+        (field, bytes) => {
+          const data = new DataTransfer()
+          data.items.add(new File([new Uint8Array(bytes)], 'dot.png', { type: 'image/png' }))
+          field.dispatchEvent(
+            new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+          )
+        },
+        [...PNG],
+      )
+    // Cancelled, the picture goes with the dialog.
+    await pasteInto()
+    await expect.poll(() => dialog.getByTestId('composer-attachment').count()).toBe(1)
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await dialog.waitFor({ state: 'detached' })
+    await page.getByRole('button', { name: 'More ways to start' }).click()
+    await page.getByRole('menuitem', { name: 'Change…' }).click()
+    await goal.fill('Match this colour')
+    expect(await dialog.getByTestId('composer-attachment').count()).toBe(0)
+
+    await pasteInto()
+    await expect.poll(() => width(dialog.locator('img'))).toBe(4)
+    // The text typed stays: the picture isn't pasted into it.
+    expect(await goal.inputValue()).toBe('Match this colour')
+    await page.screenshot({
+      path: join(process.env.BATON_SCREENSHOTS ?? fixtures, 'attachments-new-change.png'),
+    })
+    await dialog.getByRole('button', { name: 'Create 1 workspace' }).click()
+    await dialog.waitFor({ state: 'detached', timeout: 20_000 })
+    await expect
+      .poll(() => page.getByTestId('transcript').getByTestId('attachment').allTextContents(), {
+        timeout: 30_000,
+      })
+      .toEqual(['dot.png'])
+    const listed = await page.evaluate(() => window.api.invoke('workspaces.list', {}))
+    if (!listed.ok) throw new Error(listed.error.message)
+    expect(listed.value.workspaces).toHaveLength(count + 1)
+    const made = listed.value.workspaces.at(-1)?.directoryPath as string
+    expect([...(saved('dot.png', made) ?? [])]).toEqual([...PNG])
+  }, 90_000)
 })

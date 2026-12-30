@@ -82,11 +82,14 @@ export function GoalField({
   value,
   onChange,
   placeholder,
+  onFiles,
 }: {
   label: string
   value: string
   onChange: (text: string) => void
   placeholder?: string
+  /** Pictures or other files pasted or dropped in; without this they're ignored. */
+  onFiles?: (files: File[]) => void
 }) {
   return (
     <label className="flex flex-col gap-1">
@@ -96,6 +99,21 @@ export function GoalField({
         autoFocus
         value={value}
         onChange={(event) => onChange(event.target.value)}
+        onPaste={(event) => {
+          const files = [...event.clipboardData.files]
+          if (files.length === 0 || !onFiles) return
+          event.preventDefault()
+          onFiles(files)
+        }}
+        onDragOver={(event) => {
+          if (onFiles && event.dataTransfer.types.includes('Files')) event.preventDefault()
+        }}
+        onDrop={(event) => {
+          const files = [...event.dataTransfer.files]
+          if (files.length === 0 || !onFiles) return
+          event.preventDefault()
+          onFiles(files)
+        }}
         placeholder={placeholder}
         rows={6}
         className="min-h-40 resize-y rounded-lg border border-border bg-bg-elevated px-3 py-2.5 text-sm outline-none focus:border-accent/60"
