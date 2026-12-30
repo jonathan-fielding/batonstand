@@ -22,10 +22,9 @@ export function NewButton({
 }) {
   const select = useSelection((state) => state.select)
   return (
-    <div className="mb-0.5 flex rounded-lg border border-accent/60 text-sm">
+    <div data-tour="new-change" className="mb-0.5 flex rounded-lg border border-accent/60 text-sm">
       <button
         type="button"
-        data-tour="new-change"
         onClick={() => dispatchCommand('new-workspace')}
         className="flex min-w-0 flex-1 items-center gap-3 rounded-l-lg px-3 py-1 text-left hover:bg-accent/10"
       >

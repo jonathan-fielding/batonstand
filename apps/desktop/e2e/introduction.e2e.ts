@@ -35,6 +35,15 @@ describe('the introduction', () => {
   it('opens on a fresh install and says what a workspace is', async () => {
     await intro().waitFor()
     expect(await intro().textContent()).toContain('git worktree')
+    expect(await intro().textContent()).toContain('CSV export button')
+  })
+
+  it('teaches what a change is', async () => {
+    await next()
+    expect(await intro().textContent()).toContain('Each repository gets its own pull request')
+    expect(await intro().textContent()).toContain('New → Change…')
+    expect(await intro().textContent()).toContain('Export invoices as CSV')
+    expect(await intro().textContent()).toContain('1/2 ready')
   })
 
   it('says when Claude Code can’t be found, and finds it once it can', async () => {

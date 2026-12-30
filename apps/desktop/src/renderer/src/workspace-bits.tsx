@@ -42,7 +42,7 @@ export function StatusIcon({ status }: { status: RowStatus }) {
 }
 
 /** A repository's first letter, standing in for its icon. */
-export function RepoIcon({ repo }: { repo: Repo }) {
+export function RepoIcon({ repo }: { repo: Pick<Repo, 'name'> }) {
   return (
     <span
       title={repo.name}
