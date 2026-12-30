@@ -134,14 +134,15 @@ jobs:
             echo "$tag has no release yet: building it."
           fi
 
-  # The same checks the pull requests run, beside the build rather than before it, on a cheaper
-  # runner. The release is only published when both pass. The desktop build in `build` bundles the
-  # app itself, so nothing is built twice.
+  # The same checks the pull requests run, beside the build rather than before it. The release is
+  # only published when both pass. The desktop build in `build` bundles the app itself, so nothing
+  # is built twice. macOS, like tests.yml: the tests need zsh, node-pty's Mac prebuilds and the
+  # runner's git setup, so they don't pass on Linux.
   check:
     name: check
     needs: plan
     if: ${{ !cancelled() && (needs.plan.outputs.release == 'true' || github.ref_type == 'tag') }}
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
         with:
