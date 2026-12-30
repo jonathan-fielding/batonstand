@@ -126,10 +126,13 @@ const { change, workspaces, failed } = await ctx.changes.create({
 ```
 
 - `changes.list({ includeArchived })` and `changes.get(ids)` need `changes:read`.
-- `changes.create(change)` makes a workspace in each repository, on one branch name, and sends
-  the first message to each agent once it is set up. A repository that fails is in `failed`; the
-  others carry on. `changes.addWorkspace(changeId, workspace)` adds one in a repository the
-  change has none in. Both need `changes:create`.
+- `changes.create(change)` makes a workspace in each repository, on one branch name, with the
+  files in each. In a change of one, the first message goes to its agent once it is set up. In a
+  change of several, it goes to the change's coordinator, which plans the work and gives each
+  agent its part. A repository that fails is in `failed`; the others carry on.
+  `changes.addWorkspace(changeId, workspace)` adds one in a repository the change has none in;
+  if the change has other workspaces, the coordinator gets the first message and gives the new
+  agent its part. Both need `changes:create`.
 - `changes.setNotes(changeId, text)` replaces the change's shared notes, and
   `changes.link(changeId, refs)` adds tickets (an `http` or `https` address each); both need
   `changes:update`.
