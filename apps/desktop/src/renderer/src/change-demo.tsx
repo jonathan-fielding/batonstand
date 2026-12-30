@@ -57,6 +57,7 @@ const CHANGE: Change = {
   branch: 'invoice-export',
   workspaceIds: [API.id, WEB.id],
   refs: [],
+  references: [],
   breaking: [],
   coordinatorSessionId: null,
   status: 'in-progress',
