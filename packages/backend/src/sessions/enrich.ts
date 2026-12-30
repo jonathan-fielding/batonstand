@@ -7,6 +7,7 @@ import {
   MENTION,
   parseExtensionMention,
   parseRepositoryMention,
+  SESSION_TOOLS_SERVER,
   TEMPLATE_MENTION,
 } from '@batonstand/protocol'
 
@@ -320,6 +321,7 @@ function changeBlock({ directory, role, change, references }: ChangeChatContext)
       ...workspaces,
       ...referenceLines(references),
       'ReadChange and ReadWorkspaceDiff show where things stand. You only read: the workspaces’ agents make the changes, and you don’t message them.',
+      toolsLine('ReadChange'),
       `Your own folder is ${directory}: use it for notes and files.`,
       ...CLOSING,
     ])
@@ -332,10 +334,18 @@ function changeBlock({ directory, role, change, references }: ChangeChatContext)
     'Plan the work across them, then give each agent its part with MessageWorkspace. You are told when one finishes; ReadChange, ReadWorkspaceDiff and WaitForWorkspaces show where things stand.',
     ...INDEPENDENT,
     'Keep decisions and contracts in the change’s notes with UpdateNotes: every agent reads them.',
+    toolsLine('UpdateNotes'),
     `You don't change files in the workspaces, open pull requests or merge: their agents and the user do. Your own folder is ${directory}, for your notes and files.`,
     ...CLOSING,
   ])
 }
+
+/**
+ * The change tools are named bare above, and agents have called them so, which fails: they
+ * go by their full names.
+ */
+const toolsLine = (example: string) =>
+  `These are tools of the ${SESSION_TOOLS_SERVER} MCP server: call them by their full names, which include the server’s, such as mcp__${SESSION_TOOLS_SERVER}__${example} in Claude Code.`
 
 /**
  * The rule every part of a change of several keeps: it works and ships on its own, whatever
