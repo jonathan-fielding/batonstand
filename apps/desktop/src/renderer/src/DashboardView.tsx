@@ -35,6 +35,40 @@ type Card =
   | { kind: 'change'; change: Change; members: Workspace[]; archived?: boolean }
   | { kind: 'workspace'; w: Workspace }
 
+/** What a workspace card says: its status and name, its branch, and its repository. */
+export function WorkspaceCardBody({
+  workspace,
+  repo,
+}: {
+  workspace: Workspace
+  repo: Pick<Repo, 'name'> | undefined
+}) {
+  return (
+    <>
+      <span className="flex w-full items-center gap-2">
+        <StatusIcon status={rowStatus(workspace)} />
+        <span className={`min-w-0 flex-1 truncate ${workspace.unread ? 'font-semibold' : ''}`}>
+          {workspace.name}
+        </span>
+        {workspace.pullRequestNumbers.length > 0 && (
+          <span className="shrink-0 text-xs text-fg-muted">
+            {workspace.pullRequestNumbers.map((n) => `#${n}`).join(' ')}
+          </span>
+        )}
+      </span>
+      {workspace.branch !== workspace.name && (
+        <span className="truncate text-xs text-fg-muted">{workspace.branch}</span>
+      )}
+      {repo && (
+        <span className="flex items-center gap-1.5 text-xs text-fg-muted">
+          <RepoIcon repo={repo} />
+          <span className="truncate">{repo.name}</span>
+        </span>
+      )}
+    </>
+  )
+}
+
 function Card({ workspace, repo }: { workspace: Workspace; repo: Repo | undefined }) {
   const select = useSelection((state) => state.select)
   const archived = workspace.state === 'archived'
@@ -48,28 +82,7 @@ function Card({ workspace, repo }: { workspace: Workspace; repo: Repo | undefine
             onClick={() => select({ kind: 'workspace', id: workspace.id })}
             className={`flex w-full flex-col gap-1 rounded-md border border-border bg-bg-elevated p-2 text-left text-sm hover:border-fg/30 ${archived ? 'opacity-60' : ''}`}
           >
-            <span className="flex w-full items-center gap-2">
-              <StatusIcon status={rowStatus(workspace)} />
-              <span
-                className={`min-w-0 flex-1 truncate ${workspace.unread ? 'font-semibold' : ''}`}
-              >
-                {workspace.name}
-              </span>
-              {workspace.pullRequestNumbers.length > 0 && (
-                <span className="shrink-0 text-xs text-fg-muted">
-                  {workspace.pullRequestNumbers.map((n) => `#${n}`).join(' ')}
-                </span>
-              )}
-            </span>
-            {workspace.branch !== workspace.name && (
-              <span className="truncate text-xs text-fg-muted">{workspace.branch}</span>
-            )}
-            {repo && (
-              <span className="flex items-center gap-1.5 text-xs text-fg-muted">
-                <RepoIcon repo={repo} />
-                <span className="truncate">{repo.name}</span>
-              </span>
-            )}
+            <WorkspaceCardBody workspace={workspace} repo={repo} />
           </button>
         </ContextMenu.Trigger>
         <ContextMenu.Portal>
@@ -114,9 +127,6 @@ function ChangeCard({
   const repoName = useRepoName()
   const select = useSelection((state) => state.select)
   const attention = useChangeAttention()
-  const ready = readyCount(members)
-  const total = members.length
-  const prs = members.reduce((n, w) => n + w.pullRequestNumbers.length, 0)
   const { added, removed } = useDiffSums(members)
   const failing = attention.some((a) => a.changeId === change.id && a.reason === 'checksFailing')
   return (
@@ -125,78 +135,118 @@ function ChangeCard({
       data-id={`change:${change.id}`}
       {...draggableCard(`change:${change.id}`)}
     >
-      <button
-        type="button"
-        onClick={() => select({ kind: 'change', id: change.id })}
-        className={`flex w-full flex-col gap-2 rounded-md border border-accent/50 bg-accent/5 p-2 text-left text-sm hover:border-accent ${archived ? 'opacity-60' : ''}`}
-      >
-        <span className="flex w-full items-center gap-2">
-          <span className="shrink-0 text-accent">◆</span>
-          <span className="min-w-0 flex-1 truncate font-medium">{change.title}</span>
-          {archived && <Pill>Archived</Pill>}
-        </span>
-        <ChangeRefs refs={change.refs} />
-        <span className="flex items-center gap-2 text-xs text-fg-muted">
-          <span
-            role="progressbar"
-            aria-label="Workspaces ready"
-            aria-valuemin={0}
-            aria-valuemax={total}
-            aria-valuenow={ready}
-            className="h-1 flex-1 rounded-full bg-fg/10"
-          >
-            <span
-              className="block h-1 rounded-full bg-accent"
-              style={{ width: `${(ready / Math.max(total, 1)) * 100}%` }}
-            />
-          </span>
-          {ready}/{total} ready
-        </span>
-        <span className="flex flex-col gap-0.5">
-          {members.map((w) => {
-            const state = memberState(w, members)
-            const waitsFor = members.find((m) => m.id === w.dependsOn)
-            return (
-              <span key={w.id} className="flex items-center gap-2 py-0.5">
-                <StateIcon state={state} />
-                <span className="min-w-0 flex-1 truncate">
-                  <span className="text-fg-muted">{repoName(w)}: </span>
-                  {w.name}
-                </span>
-                {state === 'blocked' && waitsFor && (
-                  <span className="shrink-0 text-xs text-danger">
-                    waits for {repoName(waitsFor)}
-                  </span>
-                )}
-                {w.pullRequestNumbers.length > 0 && (
-                  <span className="shrink-0 text-xs text-fg-muted">
-                    {w.pullRequestNumbers.map((n) => `#${n}`).join(' ')}
-                  </span>
-                )}
-              </span>
-            )
-          })}
-        </span>
-        {(setupLabel(members) ||
-          change.breaking.length > 0 ||
-          added + removed > 0 ||
-          prs > 0 ||
-          failing) && (
-          <span className="flex flex-wrap items-center gap-2 border-t border-border pt-1.5 text-xs">
-            {setupLabel(members) && <span className="text-fg-muted">{setupLabel(members)}</span>}
-            {added + removed > 0 && (
-              <span>
-                <span className="text-success">+{added}</span>{' '}
-                <span className="text-danger">−{removed}</span>
-              </span>
-            )}
-            {prs > 0 && <span className="text-fg-muted">{prs} PRs</span>}
-            {failing && <Pill tone="bad">CI failing</Pill>}
-            {change.breaking.length > 0 && <Pill tone="warn">Can’t be released in any order</Pill>}
-          </span>
-        )}
-      </button>
+      <ChangeCardView
+        change={change}
+        members={members}
+        archived={archived}
+        repoName={repoName}
+        added={added}
+        removed={removed}
+        failing={failing}
+        onSelect={() => select({ kind: 'change', id: change.id })}
+      />
     </li>
+  )
+}
+
+/**
+ * A change as a card: its workspaces, how many are ready, and what is waiting on what. It takes
+ * all it shows as props, so the introduction can show one with made-up data (without `onSelect`
+ * it only looks like a card).
+ */
+export function ChangeCardView({
+  change,
+  members,
+  repoName,
+  added,
+  removed,
+  failing,
+  archived = false,
+  onSelect,
+}: {
+  change: Change
+  members: Workspace[]
+  repoName: (workspace: { repoId: string }) => string
+  added: number
+  removed: number
+  failing: boolean
+  archived?: boolean
+  onSelect?: () => void
+}) {
+  const ready = readyCount(members)
+  const total = members.length
+  const prs = members.reduce((n, w) => n + w.pullRequestNumbers.length, 0)
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      tabIndex={onSelect ? undefined : -1}
+      className={`flex w-full flex-col gap-2 rounded-md border border-accent/50 bg-accent/5 p-2 text-left text-sm ${onSelect ? 'hover:border-accent' : 'cursor-default'} ${archived ? 'opacity-60' : ''}`}
+    >
+      <span className="flex w-full items-center gap-2">
+        <span className="shrink-0 text-accent">◆</span>
+        <span className="min-w-0 flex-1 truncate font-medium">{change.title}</span>
+        {archived && <Pill>Archived</Pill>}
+      </span>
+      <ChangeRefs refs={change.refs} />
+      <span className="flex items-center gap-2 text-xs text-fg-muted">
+        <span
+          role="progressbar"
+          aria-label="Workspaces ready"
+          aria-valuemin={0}
+          aria-valuemax={total}
+          aria-valuenow={ready}
+          className="h-1 flex-1 rounded-full bg-fg/10"
+        >
+          <span
+            className="block h-1 rounded-full bg-accent"
+            style={{ width: `${(ready / Math.max(total, 1)) * 100}%` }}
+          />
+        </span>
+        {ready}/{total} ready
+      </span>
+      <span className="flex flex-col gap-0.5">
+        {members.map((w) => {
+          const state = memberState(w, members)
+          const waitsFor = members.find((m) => m.id === w.dependsOn)
+          return (
+            <span key={w.id} className="flex items-center gap-2 py-0.5">
+              <StateIcon state={state} />
+              <span className="min-w-0 flex-1 truncate">
+                <span className="text-fg-muted">{repoName(w)}: </span>
+                {w.name}
+              </span>
+              {state === 'blocked' && waitsFor && (
+                <span className="shrink-0 text-xs text-danger">waits for {repoName(waitsFor)}</span>
+              )}
+              {w.pullRequestNumbers.length > 0 && (
+                <span className="shrink-0 text-xs text-fg-muted">
+                  {w.pullRequestNumbers.map((n) => `#${n}`).join(' ')}
+                </span>
+              )}
+            </span>
+          )
+        })}
+      </span>
+      {(setupLabel(members) ||
+        change.breaking.length > 0 ||
+        added + removed > 0 ||
+        prs > 0 ||
+        failing) && (
+        <span className="flex flex-wrap items-center gap-2 border-t border-border pt-1.5 text-xs">
+          {setupLabel(members) && <span className="text-fg-muted">{setupLabel(members)}</span>}
+          {added + removed > 0 && (
+            <span>
+              <span className="text-success">+{added}</span>{' '}
+              <span className="text-danger">−{removed}</span>
+            </span>
+          )}
+          {prs > 0 && <span className="text-fg-muted">{prs} PRs</span>}
+          {failing && <Pill tone="bad">CI failing</Pill>}
+          {change.breaking.length > 0 && <Pill tone="warn">Can’t be released in any order</Pill>}
+        </span>
+      )}
+    </button>
   )
 }
 
