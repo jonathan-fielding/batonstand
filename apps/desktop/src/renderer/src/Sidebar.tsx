@@ -380,12 +380,15 @@ function ChangeList({
   row: (workspace: Workspace) => ReactNode
 }) {
   const selectedId = useSelection((state) => state.selection?.id)
+  // `workspaces` comes in the chosen sort: a change sits where its first workspace does.
+  const first = (changeId: string) => workspaces.findIndex((w) => w.changeId === changeId)
   const groups = changes
     .map((change) => ({
       change,
       members: workspaces.filter((w) => w.changeId === change.id),
     }))
     .filter((g) => g.members.length > 0)
+    .sort((a, b) => first(a.change.id) - first(b.change.id))
   const grouped = new Set(groups.map((g) => g.change.id))
   const loose = workspaces.filter((w) => !grouped.has(w.changeId))
   if (groups.length === 0 && loose.length === 0) {
