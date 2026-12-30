@@ -136,13 +136,12 @@ jobs:
 
   # The same checks the pull requests run, beside the build rather than before it. The release is
   # only published when both pass. The desktop build in `build` bundles the app itself, so nothing
-  # is built twice. macOS, like tests.yml: the tests need zsh, node-pty's Mac prebuilds and the
-  # runner's git setup, so they don't pass on Linux.
+  # is built twice. Ubuntu, like tests.yml, leaving the macOS runner for the build.
   check:
     name: check
     needs: plan
     if: ${{ !cancelled() && (needs.plan.outputs.release == 'true' || github.ref_type == 'tag') }}
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
@@ -153,6 +152,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Give Linux what the tests expect from a Mac
+        run: .github/scripts/linux-check-setup.sh
       - run: pnpm check
 
   build:
