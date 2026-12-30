@@ -108,7 +108,8 @@ jobs:
             echo "Already reported on $sha."
             exit 0
           fi
-          for name in "check" "end-to-end (1 of 4)" "end-to-end (2 of 4)" "end-to-end (3 of 4)" "end-to-end (4 of 4)"; do
+          for name in "check" "end-to-end (1 of 5)" "end-to-end (2 of 5)" "end-to-end (3 of 5)" \
+            "end-to-end (4 of 5)" "end-to-end (5 of 5)"; do
             gh api --method POST "repos/$GITHUB_REPOSITORY/check-runs" \
               -f name="$name" -f head_sha="$sha" -f status=completed -f conclusion=success \
               -f 'output[title]=Not run: only versions and changelogs changed' \
@@ -136,13 +137,12 @@ jobs:
 
   # The same checks the pull requests run, beside the build rather than before it. The release is
   # only published when both pass. The desktop build in `build` bundles the app itself, so nothing
-  # is built twice. macOS, like tests.yml: the tests need zsh, node-pty's Mac prebuilds and the
-  # runner's git setup, so they don't pass on Linux.
+  # is built twice. Ubuntu, like tests.yml, leaving the macOS runner for the build.
   check:
     name: check
     needs: plan
     if: ${{ !cancelled() && (needs.plan.outputs.release == 'true' || github.ref_type == 'tag') }}
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
@@ -153,6 +153,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Give Linux what the tests expect from a Mac
+        run: .github/scripts/linux-check-setup.sh
       - run: pnpm check
 
   build:

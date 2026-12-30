@@ -13,14 +13,15 @@ concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
 
-# Apple Silicon only. The jobs run side by side to finish sooner: the end-to-end tests run one
-# file at a time (two at once makes timing-sensitive tests flaky on a 3-core runner), so they're
-# split four ways. With check that's five Mac jobs, GitHub's limit at once on a free account.
+# The jobs run side by side to finish sooner. Only the end-to-end tests, which drive the packaged
+# Mac app, need macOS: they run one file at a time (two at once makes timing-sensitive tests flaky
+# on a 3-core runner), split five ways by how long each file takes. That is GitHub's limit of macOS
+# jobs at once for the account. Everything else runs on Ubuntu, whose runners are plentiful.
 # release.yml reports these job names passed on the version pull request: keep them in step.
 jobs:
   check:
     name: check
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -29,14 +30,16 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Give Linux what the tests expect from a Mac
+        run: .github/scripts/linux-check-setup.sh
       - run: pnpm check
 
   e2e:
-    name: end-to-end (${{ matrix.shard }} of 4)
+    name: end-to-end (${{ matrix.shard }} of 5)
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -47,4 +50,15 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: End-to-end tests (packaged debug build)
-        run: pnpm test:e2e --shard=${{ matrix.shard }}/4
+        env:
+          BATON_E2E_TIMINGS: ${{ runner.temp }}/e2e-timings.json
+        run: pnpm test:e2e --shard=${{ matrix.shard }}/5
+      # How long each file took: `node apps/desktop/scripts/e2e-timings.mjs <run id>` puts them in
+      # e2e/timings.json, which the shards are cut by.
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-timings-${{ matrix.shard }}
+          path: ${{ runner.temp }}/e2e-timings.json
+          if-no-files-found: ignore
+          retention-days: 30
