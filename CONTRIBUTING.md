@@ -22,9 +22,10 @@ See [Development](README.md#development) in the README: Node from `.nvmrc`, pnpm
 ### Commit messages and pull request titles
 
 Use [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): subject`, in
-lower case and the imperative, such as `fix(git): say why git couldn't be run`. The types in use
-are `feat`, `fix`, `docs`, `test`, `ci`, `build`, `refactor`, `perf` and `chore`. A pull request
-title is at most 100 characters; a check on every pull request enforces both rules.
+lower case (names keep their capitals) and the imperative, such as
+`fix(git): say why git couldn't be run`. The types in use are `feat`, `fix`, `docs`, `test`, `ci`,
+`build`, `refactor`, `perf` and `chore`. A pull request title is at most 100 characters; a check on
+every pull request enforces the form and the length.
 
 ### Changesets
 
@@ -63,6 +64,13 @@ interface and in comments: say what it does for the person using it.
 Themes and extensions live in `themes/` and `plugins/`. How to write one is in
 [`docs/writing-plugins.md`](docs/writing-plugins.md), and publishing, which only CI does, is in
 [`plugins/README.md`](plugins/README.md).
+
+## The website
+
+The site at [batonstand.dev](https://www.batonstand.dev) is in its own repository,
+[batonstand-website](https://github.com/jonathan-fielding/batonstand-website), and follows the
+same rules: one change per pull request, Conventional Commit titles, squash merges. Its own
+CONTRIBUTING.md has the commands.
 
 ## Reporting a problem
 
