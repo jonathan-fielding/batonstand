@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.22.1
+
+### Patch Changes
+
+- [#173](https://github.com/jonathan-fielding/batonstand/pull/173) [`a5096cc`](https://github.com/jonathan-fielding/batonstand/commit/a5096cc999a7503ec10cbaf05ed34b2f1e84048f) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Restoring a large checkpoint is faster: the checks for files in the way now run several at a time, and each parent folder is checked once.
+
+- [#176](https://github.com/jonathan-fielding/batonstand/pull/176) [`f9d74ad`](https://github.com/jonathan-fielding/batonstand/commit/f9d74adae6877f7755ea1457cf09c0b179933d2b) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Settings → Appearance no longer has a "Group workspaces by" option. The sidebar's view menu already offers the same choice.
+
+- [#177](https://github.com/jonathan-fielding/batonstand/pull/177) [`cf138e6`](https://github.com/jonathan-fielding/batonstand/commit/cf138e6ca8112df0c3e6d6b51831bf05814dd289) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - The sidebar grouped by change now follows the chosen sort, so "Updated" lists the most recently updated changes first.
+
 ## 0.22.0
 
 ### Minor Changes
