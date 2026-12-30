@@ -62,6 +62,11 @@ export interface ArchiverOptions {
   paths: WorkspacePaths
   users: WorkspaceUsers
   shellEnv?: SetupOptions['shellEnv']
+  /** The repositories a change reads: their copies go with it, and come back with it. */
+  references?: {
+    release(changeId: string): Promise<void>
+    restore(changeId: string): Promise<void>
+  }
 }
 
 /** The state of a checkout's folder: its worktree, gone, or something else. */
@@ -110,7 +115,13 @@ const commitOf = async (root: string, revision: string) => {
  * not) and `.context/`, then removes the worktree; the branch and the chats stay. Nothing is
  * removed that isn't saved first, except files git ignores and what the user agrees to lose.
  */
-export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: ArchiverOptions) {
+export function createArchiver({
+  db,
+  paths,
+  users,
+  shellEnv = loginShellEnv,
+  references,
+}: ArchiverOptions) {
   /** Workspaces being archived or restored. */
   const busy = new Set<string>()
   /** The tidying up that follows an archive. */
@@ -150,12 +161,18 @@ export function createArchiver({ db, paths, users, shellEnv = loginShellEnv }: A
     if (!change) return
     if (values.state === 'archived' && change.archivedAt === null) {
       const live = db.reads.listChangeWorkspaces(change.id).some((w) => w.state !== 'archived')
-      if (!live) await db.write('updateChange', { id: change.id, archivedAt: Date.now() })
+      if (!live) {
+        await db.write('updateChange', { id: change.id, archivedAt: Date.now() })
+        await references?.release(change.id).catch((error) => {
+          console.error(`[changes] couldn’t remove the copies of ${change.id}:`, error)
+        })
+      }
     } else if (
       (values.archivedAt === null || (values.state && values.state !== 'archived')) &&
       change.archivedAt !== null
     ) {
       await db.write('updateChange', { id: change.id, archivedAt: null })
+      await references?.restore(change.id)
     }
   }
 

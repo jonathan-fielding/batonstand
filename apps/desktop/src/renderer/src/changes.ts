@@ -69,6 +69,9 @@ type ChangeCommand =
   | 'changes.group'
   | 'changes.join'
   | 'changes.setStatus'
+  | 'changes.addReference'
+  | 'changes.updateReference'
+  | 'changes.removeReference'
 
 /** Runs one of a change's commands, then refreshes what shows changes and workspaces. */
 export function useChangeCommand<K extends ChangeCommand>(command: K) {

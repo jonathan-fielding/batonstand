@@ -58,6 +58,7 @@ export function createCommandHandlers({
   sessions,
   sidebarUpdates,
   changeFolder,
+  references,
   terminals,
   signInCommand,
   spotlight,
@@ -89,6 +90,7 @@ export function createCommandHandlers({
     archiver,
     spotlight,
     artifacts,
+    references,
     changeLost: (changeId, repo) =>
       tellCoordinator(
         changeId,
@@ -260,7 +262,13 @@ export function createCommandHandlers({
 
   /** Makes a workspace, in a change of its own or joining `changeId`, with its first chat. */
   const newWorkspace = async (
-    { initialMessage, from, agent, ...input }: CommandInput<'workspaces.create'>,
+    {
+      initialMessage,
+      from,
+      agent,
+      references: toRead,
+      ...input
+    }: CommandInput<'workspaces.create'>,
     /** The first message's files go to other workspaces too: they're dropped after. */
     { keepFiles = false }: { keepFiles?: boolean } = {},
   ) => {
@@ -317,6 +325,12 @@ export function createCommandHandlers({
         }),
       },
     )
+    // What the change reads for context is copied while the workspace is set up.
+    for (const reference of toRead ?? []) {
+      await references?.add(workspace.changeId, reference).catch((error: Error) => {
+        console.error(`[workspaces] couldn’t read ${reference.repoId} for context:`, error)
+      })
+    }
     // The first message waits in a new chat until setup has finished.
     let sessionId: string | undefined
     if (service && initialMessage) {
@@ -341,6 +355,8 @@ export function createCommandHandlers({
           .link(done.id, started.pullRequestUrl)
           .catch((error) => console.error(`[workspaces] linking ${done.name}:`, error))
       }
+      // The agent starts knowing what it may read.
+      await references?.settled(done.changeId)
       if (done.state === 'ready') await sendQueued(done.id)
     })
     // The others' agents now share a change: they get its tools when they next start a turn.
@@ -359,6 +375,7 @@ export function createCommandHandlers({
     terminals: () => requireTerminals(terminals),
     sessions: () => requireSessions(sessions),
     changeFolder,
+    references,
     attachments,
     newWorkspace,
     runAgentAction,

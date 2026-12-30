@@ -209,6 +209,35 @@ export const ChangeRef = z.object({
 export type ChangeRef = z.infer<typeof ChangeRef>
 
 /**
+ * A repository a change reads for context. Its copy is at one commit, away from the user's own
+ * checkout; every chat of the change can read it and none can change it.
+ */
+export const ChangeReference = z.object({
+  id: z.string(),
+  repoId: z.string(),
+  repoName: z.string(),
+  /** The branch or tag asked for; null follows the repository's default branch. */
+  ref: z.string().nullable(),
+  /** The commit the copy is at; null until it has been made. */
+  commit: z.string().nullable(),
+  /** Where the copy is, for agents. */
+  path: z.string(),
+  /** Why the copy couldn't be made or updated; null when it's fine. */
+  error: z.string().nullable(),
+  /** When it last moved to the latest commit; null until it has been made. */
+  fetchedAt: z.number().nullable(),
+})
+export type ChangeReference = z.infer<typeof ChangeReference>
+
+/** A repository to read for context, as asked for when making a change or workspace. */
+export const ReferenceRequest = z.object({
+  repoId: z.string(),
+  /** A branch or tag; the repository's default branch when left out. */
+  ref: z.string().min(1).max(255).optional(),
+})
+export type ReferenceRequest = z.infer<typeof ReferenceRequest>
+
+/**
  * The first message of a new workspace's chat (the New workspace dialog): queued in a new chat
  * and sent once the workspace is set up.
  */
@@ -252,6 +281,8 @@ export const Change = z.object({
   /** Its workspaces in order, archived ones included. */
   workspaceIds: z.array(z.string()),
   refs: z.array(ChangeRef),
+  /** Repositories it reads for context, oldest first. */
+  references: z.array(ChangeReference),
   /** Parts that can't work alone: shown until the user clears them. */
   breaking: z.array(BreakingNotice),
   /** Its coordinator chat, once it has one. */
@@ -443,6 +474,8 @@ export const commands = {
         )
         .min(1)
         .max(20),
+      /** Repositories every chat of the change reads, and none changes. */
+      references: z.array(ReferenceRequest).max(20).optional(),
       refs: z
         .array(ChangeRef.extend({ title: z.string().nullable().optional() }))
         .max(50)
@@ -455,6 +488,29 @@ export const commands = {
       workspaces: z.array(Workspace),
       failed: z.array(z.object({ repoId: z.string(), message: z.string() })),
     }),
+  }),
+  /**
+   * Has a change read a repository for context: a copy of it at the latest commit (or the
+   * branch or tag given) is made, which every chat of the change can read and none can change.
+   */
+  'changes.addReference': defineCommand({
+    input: z.object({ changeId: z.string() }).extend(ReferenceRequest.shape),
+    output: z.object({ change: Change }),
+  }),
+  /** Moves a reference's copy to the latest commit of its branch, or to another branch or tag. */
+  'changes.updateReference': defineCommand({
+    input: z.object({
+      changeId: z.string(),
+      referenceId: z.string(),
+      /** Another branch or tag; the same one's latest commit when left out. */
+      ref: z.string().min(1).max(255).nullable().optional(),
+    }),
+    output: z.object({ change: Change }),
+  }),
+  /** Stops a change reading a repository, and deletes the copy. */
+  'changes.removeReference': defineCommand({
+    input: z.object({ changeId: z.string(), referenceId: z.string() }),
+    output: z.object({ change: Change }),
   }),
   /** Names a change, or says what it is for. */
   'changes.update': defineCommand({
@@ -678,6 +734,8 @@ export const commands = {
       from: WorkspaceSource.optional(),
       /** The agent of the first chat (with `initialMessage`); Settings → Chat's when left out. */
       agent: z.enum(AGENT_TYPES).optional(),
+      /** Repositories its change reads for context; the first message waits for their copies. */
+      references: z.array(ReferenceRequest).max(20).optional(),
       /**
        * The first message (the New workspace dialog): queued in a new chat and sent once the
        * workspace is set up.

@@ -2,6 +2,7 @@ import {
   type AgentType,
   type FileAttachment,
   leadingCommand,
+  mentionedRepositories,
   type ProtocolError,
   type Repo,
   unwrap,
@@ -9,6 +10,7 @@ import {
 } from '@batonstand/protocol'
 import { Composer, type ModelChoice } from '@batonstand/ui/composer'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Search } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
@@ -109,6 +111,20 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
   const { setDraft, setChoice, clearChoice, removeFiles } = useComposerState.getState()
   const files = useComposerState((state) => state.files[DRAFT_KEY]) ?? NO_FILES
   const attach = useAttach(null, DRAFT_KEY)
+  // Other repositories the change reads for context: those `@` mentioned in the message, and
+  // those ticked under Context, less any whose chip was removed.
+  const draft = useComposerState((state) => state.drafts[DRAFT_KEY]) ?? ''
+  const [ticked, setTicked] = useState<string[]>([])
+  const [dismissed, setDismissed] = useState<string[]>([])
+  const [contextOpen, setContextOpen] = useState(false)
+  const others = repos.filter((r) => r.id !== repoId)
+  const reading = [...new Set([...mentionedRepositories(draft), ...ticked])].filter(
+    (id) => !dismissed.includes(id) && others.some((r) => r.id === id),
+  )
+  const readsRepo = (id: string, on: boolean) => {
+    setTicked((now) => [...now.filter((other) => other !== id), ...(on ? [id] : [])])
+    setDismissed((now) => [...now.filter((other) => other !== id), ...(on ? [] : [id])])
+  }
   // ⌘U, from the menu.
   const attachRequested = useAttachRequest((state) => state.requested)
   const pickFiles = useRef(attach.pick)
@@ -121,9 +137,9 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
   const create = useMutation<
     { workspace: Workspace; sessionId?: string },
     ProtocolError,
-    { repoId: string; targetBranch?: string; message: string }
+    { repoId: string; targetBranch?: string; message: string; reading: string[] }
   >({
-    mutationFn: async ({ repoId, targetBranch, message }) => {
+    mutationFn: async ({ repoId, targetBranch, message, reading }) => {
       const issue = from?.source.kind === 'issue'
       // Created from something, a workspace can start without a message.
       const sending = message || files.length > 0 || issue || !from
@@ -132,6 +148,9 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
           repoId,
           targetBranch,
           agent,
+          ...(reading.length > 0 && {
+            references: reading.map((id) => ({ repoId: id })),
+          }),
           ...(from && { from: from.source }),
           ...(sending && {
             initialMessage: {
@@ -219,6 +238,18 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
             >
               Create from
             </button>
+            {others.length > 0 && (
+              <button
+                type="button"
+                aria-expanded={contextOpen}
+                title="Repositories every agent in the change can read, and none can change (or type @ and a name)"
+                onClick={() => setContextOpen(!contextOpen)}
+                className="flex items-center gap-1 rounded-md border border-border px-2 py-1 text-sm text-fg-muted hover:bg-fg/5 aria-expanded:text-fg"
+              >
+                <Search className="size-3" aria-hidden /> Context
+                {reading.length > 0 && <span className="text-xs">({reading.length})</span>}
+              </button>
+            )}
             {repos.length > 1 && (
               <button
                 type="button"
@@ -258,6 +289,25 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
           }}
         />
       )}
+      {contextOpen && others.length > 0 && (
+        <fieldset className="flex flex-col gap-1 rounded-md border border-border p-2 text-sm">
+          <legend className="px-1 text-fg-muted">Read for context</legend>
+          {others.map((repo) => (
+            <label key={repo.id} className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={reading.includes(repo.id)}
+                onChange={(event) => readsRepo(repo.id, event.target.checked)}
+              />
+              {repo.name}
+            </label>
+          ))}
+          <p className="text-xs text-fg-muted">
+            Batonstand keeps a separate copy of each, so your own checkout isn’t touched. Agents can
+            read the files there but can’t edit them.
+          </p>
+        </fieldset>
+      )}
       <Composer
         initialDraft={useComposerState.getState().drafts[DRAFT_KEY] ?? ''}
         onDraftChange={(text) => setDraft(DRAFT_KEY, text)}
@@ -280,14 +330,38 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
         menuContainer={container}
         listCommands={repoId ? slashCommands({ repoId }) : undefined}
         templates={mentionTemplates}
+        repositories={others.map((r) => ({ id: r.id, name: r.name }))}
         searchMentions={searchMentions}
         onAttach={() => void attach.pick()}
         onFiles={(pasted) => void attach.addFiles(pasted)}
         onLongText={(text) => void attach.addText(text)}
         allowEmpty={files.length > 0 || from !== undefined}
         attachments={
-          (files.length > 0 || attach.pending > 0) && (
+          (files.length > 0 || attach.pending > 0 || reading.length > 0) && (
             <ul aria-label="To be sent" className="flex flex-wrap gap-1 px-3 pt-2">
+              {reading.length > 0 && (
+                <li className="flex items-center py-0.5 text-xs text-fg-muted">
+                  Reading for context:
+                </li>
+              )}
+              {reading.map((id) => (
+                <li
+                  key={id}
+                  data-reading={others.find((r) => r.id === id)?.name}
+                  className="flex items-center gap-1 rounded-full border border-border bg-bg px-2 py-0.5 text-xs"
+                >
+                  <Search className="size-3 text-fg-muted" aria-hidden />
+                  {others.find((r) => r.id === id)?.name}
+                  <button
+                    type="button"
+                    aria-label={`Don’t read ${others.find((r) => r.id === id)?.name}`}
+                    onClick={() => readsRepo(id, false)}
+                    className="rounded px-0.5 text-fg-muted hover:bg-fg/5 hover:text-fg"
+                  >
+                    ×
+                  </button>
+                </li>
+              ))}
               {files.map((file) => (
                 <FileChip
                   key={file.path}
@@ -313,6 +387,7 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
               repoId,
               targetBranch,
               message,
+              reading,
             })
             // The new chat carries on with what was chosen here; the next one starts afresh.
             setChoice(sessionId ?? composerKey(workspace.id, undefined), choice)
@@ -321,6 +396,8 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
             if (targetBranch) memory.remember(repoId, targetBranch)
             setDraft(DRAFT_KEY, '')
             setFrom(undefined)
+            setTicked([])
+            setDismissed([])
             removeFiles(
               DRAFT_KEY,
               files.map((file) => file.path),
@@ -344,8 +421,9 @@ function DialogBody({ repos, container }: { repos: Repo[]; container: HTMLElemen
         </p>
       )}
       <p className="text-xs text-fg-muted">
-        The workspace is created and set up first; your message is sent to the agent as soon as it’s
-        ready.
+        The workspace is created and set up first
+        {reading.length > 0 && ', along with a read-only copy of each repository above'}; your
+        message is sent to the agent as soon as {reading.length > 1 ? 'they’re' : 'it’s'} ready.
       </p>
     </div>
   )

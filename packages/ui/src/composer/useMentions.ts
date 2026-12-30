@@ -3,6 +3,7 @@ import {
   type FoundFile,
   mentionLabel,
   mentionText,
+  repositoryMentionTarget,
   TEMPLATE_MENTION,
 } from '@batonstand/protocol'
 import type { Editor } from '@tiptap/react'
@@ -10,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   hashQuery,
   type MentionItem,
+  type MentionRepository,
   type MentionTemplate,
   mentionItems,
   mentionQuery,
@@ -38,6 +40,7 @@ export function useMentions(
   search: SearchFiles | undefined,
   templates: readonly MentionTemplate[] = [],
   searchExtensions?: SearchMentions,
+  repositories: readonly MentionRepository[] = [],
 ) {
   const [typing, setTyping] = useState<Typing>()
   /** What was found, and for which sigil. */
@@ -46,8 +49,8 @@ export function useMentions(
   /** The `@` or `#` the user dismissed the menu for. */
   const dismissed = useRef<number>(undefined)
   const editorRef = useRef<Editor>(undefined)
-  const latest = useRef({ search, searchExtensions, templates })
-  latest.current = { search, searchExtensions, templates }
+  const latest = useRef({ search, searchExtensions, templates, repositories })
+  latest.current = { search, searchExtensions, templates, repositories }
 
   /** Call whenever the text or the cursor changes. */
   const watch = useCallback((editor: Editor) => {
@@ -55,10 +58,11 @@ export function useMentions(
     const { empty, $from } = editor.state.selection
     // A chip counts as one character that no query includes.
     const before = $from.parent.textBetween(0, $from.parentOffset, undefined, '⟧')
-    const { search, searchExtensions, templates } = latest.current
+    const { search, searchExtensions, templates, repositories } = latest.current
     let next: Omit<Typing, 'from' | 'to'> | undefined
     if (empty && editor.isFocused) {
-      const at = search || templates.length > 0 ? mentionQuery(before) : undefined
+      const at =
+        search || templates.length > 0 || repositories.length > 0 ? mentionQuery(before) : undefined
       const hash = searchExtensions ? hashQuery(before) : undefined
       if (at !== undefined) next = { sigil: '@', query: at }
       else if (hash !== undefined) next = { sigil: '#', query: hash }
@@ -92,7 +96,7 @@ export function useMentions(
               results.map((one): MentionItem => ({ kind: 'extension', found: one })),
             )
           : (latest.current.search?.(query) ?? Promise.resolve([])).then((files) =>
-              mentionItems(query, files, latest.current.templates),
+              mentionItems(query, files, latest.current.templates, latest.current.repositories),
             )
       searching.then(take, () => take([]))
     }
@@ -112,17 +116,22 @@ export function useMentions(
     const editor = editorRef.current
     if (!editor || !typing) return
     const attrs =
-      item.kind === 'file'
-        ? { path: item.file.path, label: mentionLabel(item.file.path) }
-        : item.kind === 'template'
-          ? {
-              path: `${TEMPLATE_MENTION}${item.template.id}`,
-              label: mentionText(item.template.name),
-            }
-          : {
-              path: extensionMentionTarget({ ...item.found, item: item.found.id }),
-              label: mentionText(item.found.label),
-            }
+      item.kind === 'repository'
+        ? {
+            path: repositoryMentionTarget(item.repository.id),
+            label: mentionText(item.repository.name),
+          }
+        : item.kind === 'file'
+          ? { path: item.file.path, label: mentionLabel(item.file.path) }
+          : item.kind === 'template'
+            ? {
+                path: `${TEMPLATE_MENTION}${item.template.id}`,
+                label: mentionText(item.template.name),
+              }
+            : {
+                path: extensionMentionTarget({ ...item.found, item: item.found.id }),
+                label: mentionText(item.found.label),
+              }
     editor
       .chain()
       .focus()

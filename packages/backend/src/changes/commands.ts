@@ -20,6 +20,7 @@ import type { Archiver } from '../workspaces/archive.ts'
 import { requireCheckout } from '../workspaces/checkouts.ts'
 import { lastSaid, liveMembers, mainChat, repoName } from './members.ts'
 import { readNotes, writeNotes } from './notes.ts'
+import type { ReferenceService } from './references.ts'
 
 type ChangeRow = NonNullable<ReturnType<Database['reads']['getChange']>>
 type WorkspaceRow = NonNullable<ReturnType<Database['reads']['getWorkspace']>>
@@ -33,6 +34,8 @@ export interface ChangeCommandDeps {
   sessions: () => SessionService
   /** The folder a change's chats and notes are kept in. */
   changeFolder?: (changeId: string) => string
+  /** The repositories a change reads for context; without it, reading one fails (some tests). */
+  references?: ReferenceService
   attachments: Pick<ReturnType<typeof createAttachmentService>, 'dropKept' | 'find'>
   newWorkspace: (
     input: CommandInput<'workspaces.create'>,
@@ -53,6 +56,7 @@ export function createChangeCommands({
   terminals,
   sessions,
   changeFolder,
+  references,
   attachments,
   newWorkspace,
   runAgentAction,
@@ -76,17 +80,53 @@ export function createChangeCommands({
     return done
   }
 
+  const requireReferences = () => {
+    if (!references) throw new ProtocolError('internal', 'Reading a repository isn’t available.')
+    return references
+  }
+  /** Agents already running in a change read what it reads from their next turn. */
+  const refreshChats = (changeId: string) => {
+    let service: SessionService
+    try {
+      service = sessions()
+    } catch {
+      return // no agents here (some tests)
+    }
+    const ids = [
+      ...db.reads
+        .listChangeWorkspaces(changeId)
+        .flatMap((m) => service.list(m.id).map((c) => c.id)),
+      ...db.reads.listChangeSessions(changeId).map((c) => c.id),
+    ]
+    service.refreshRunners(ids)
+  }
+
   return {
     'changes.list': ({ archived }) => ({
       changes: db.reads.listChanges({ archived }).map(changeViews()),
     }),
     'changes.get': async ({ id }) => ({ change: requireChange(id) }),
-    'changes.create': async ({ title, goal, branch, workspaces: wanted, refs, ...first }) => {
+    'changes.create': async ({
+      title,
+      goal,
+      branch,
+      workspaces: wanted,
+      references: toRead,
+      refs,
+      ...first
+    }) => {
       if (new Set(wanted.map((w) => w.repoId)).size < wanted.length) {
         throw new ProtocolError('invalid_input', 'A change has one workspace in each repository.')
       }
       const change = await db.write('createChange', { title, goal, branch })
       if (refs?.length) await db.write('addChangeRefs', { changeId: change.id, refs })
+      // Copied while the workspaces are set up: their first messages wait for the copies.
+      for (const reference of toRead ?? []) {
+        if (wanted.some((w) => w.repoId === reference.repoId)) continue
+        await references?.add(change.id, reference).catch((error: Error) => {
+          console.error(`[changes] couldn’t read ${reference.repoId} for context:`, error)
+        })
+      }
       const made: Workspace[] = []
       const setUp: Promise<unknown>[] = []
       const failed: { repoId: string; message: string }[] = []
@@ -111,6 +151,7 @@ export function createChangeCommands({
           .catch(() => {})
       }
       if (made.length === 0) {
+        await references?.release(change.id).catch(() => {})
         await db.write('deleteEmptyChange', { id: change.id })
         throw new ProtocolError(
           'invalid_input',
@@ -118,6 +159,24 @@ export function createChangeCommands({
         )
       }
       return { change: requireChange(change.id), workspaces: made, failed }
+    },
+    'changes.addReference': async ({ changeId, repoId, ref }) => {
+      requireChange(changeId)
+      await requireReferences().add(changeId, { repoId, ...(ref && { ref }) })
+      refreshChats(changeId)
+      return { change: requireChange(changeId) }
+    },
+    'changes.updateReference': async ({ changeId, referenceId, ref }) => {
+      requireChange(changeId)
+      await requireReferences().update(changeId, referenceId, ref)
+      refreshChats(changeId)
+      return { change: requireChange(changeId) }
+    },
+    'changes.removeReference': async ({ changeId, referenceId }) => {
+      requireChange(changeId)
+      await requireReferences().remove(changeId, referenceId)
+      refreshChats(changeId)
+      return { change: requireChange(changeId) }
     },
     'changes.update': async ({ id, title, goal }) => {
       requireChange(id)
@@ -199,6 +258,7 @@ export function createChangeCommands({
     'changes.restore': async ({ id }) => {
       requireChange(id)
       await db.write('updateChange', { id, archivedAt: null })
+      await references?.restore(id)
       const failed: { workspaceId: string; message: string }[] = []
       for (const workspace of db.reads.listChangeWorkspaces(id)) {
         if (workspace.archivedAt === null) continue

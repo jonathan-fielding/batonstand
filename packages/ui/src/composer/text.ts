@@ -74,21 +74,34 @@ export interface MentionTemplate {
   description: string
 }
 
+/** A repository `@` can mention, to have the agents read it for context. */
+export interface MentionRepository {
+  id: string
+  name: string
+}
+
 export type MentionItem =
+  | { kind: 'repository'; repository: MentionRepository }
   | { kind: 'file'; file: FoundFile }
   | { kind: 'template'; template: MentionTemplate }
   | { kind: 'extension'; found: FoundMention }
 
 /**
- * What the `@` menu lists: the files found, and the templates whose names hold what's typed.
+ * What the `@` menu lists: the repositories and templates whose names hold what's typed, and the
+ * files found.
  * One with a word beginning that way comes before the files; the rest come after.
  */
 export function mentionItems(
   query: string,
   files: readonly FoundFile[],
   templates: readonly MentionTemplate[],
+  repositories: readonly MentionRepository[] = [],
 ): MentionItem[] {
   const typed = query.toLowerCase()
+  // Only once something is typed: an `@` alone is for files.
+  const repos = repositories
+    .filter((r) => typed !== '' && r.name.toLowerCase().includes(typed))
+    .map((repository): MentionItem => ({ kind: 'repository', repository }))
   const matching = templates.filter((t) => t.name.toLowerCase().includes(typed))
   const first = matching.filter(
     (t) =>
@@ -100,6 +113,7 @@ export function mentionItems(
   )
   const item = (template: MentionTemplate): MentionItem => ({ kind: 'template', template })
   return [
+    ...repos,
     ...first.map(item),
     ...files.map((file): MentionItem => ({ kind: 'file', file })),
     ...matching.filter((t) => !first.includes(t)).map(item),

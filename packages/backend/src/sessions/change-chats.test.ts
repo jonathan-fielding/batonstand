@@ -7,6 +7,7 @@ import { readNotes } from '../changes/notes.ts'
 import { type Database, openDatabase } from '../db/index.ts'
 import { settingWrite } from '../db/writes.ts'
 import { fixtureDir } from '../git/test-repos.ts'
+import type { ReferenceFolder } from './enrich.ts'
 import { createSessionLog, type SessionLog } from './log.ts'
 import { createSessionService, type RunnerFactory } from './service.ts'
 
@@ -55,7 +56,7 @@ afterAll(async () => {
 })
 
 /** The context each runner was made with, and every prompt it was sent. */
-function service() {
+function service(folders: () => ReferenceFolder[] = () => []) {
   const made: Parameters<RunnerFactory>[0][] = []
   const prompts: string[] = []
   /** What each chat was sent, by chat. */
@@ -64,6 +65,7 @@ function service() {
     db,
     log,
     changeFolder: (id) => dir.path(`changes/${id}`),
+    references: { folders },
     createRunner: async (context, listeners) => {
       made.push(context)
       const runner = new ClaudeRunner(
@@ -234,5 +236,50 @@ describe('the rule that each part stands alone', () => {
     expect(times(again.bySession.get(joined.id))).toBe(1)
     expect(again.bySession.get(joined.id)?.[0]).toContain('- web:')
     expect(times(again.bySession.get(a.id))).toBe(0)
+  })
+})
+
+describe('a change that reads repositories for context', () => {
+  const copy = (name: string): ReferenceFolder => ({
+    repoId: `id-${name}`,
+    repo: name,
+    path: `/copies/${name}`,
+    commit: 'abcdef0123456789',
+  })
+
+  it('starts its chats with the copies to read, tells them first, and tells them again when they change', async () => {
+    let now: ReferenceFolder[] = [copy('billing-api')]
+    const { sessions, made, bySession } = service(() => now)
+    const chat = await sessions.createChat(changeId)
+
+    let idle = untilIdle(sessions, chat.id)
+    await sessions.send(chat.id, { message: 'Plan it' })
+    await idle
+    expect(made[0]?.readOnlyDirectories).toEqual(['/copies/billing-api'])
+    const first = bySession.get(chat.id)?.[0] ?? ''
+    expect(first).toContain('- billing-api: /copies/billing-api, at the commit abcdef0.')
+
+    // Nothing new to say while they stay the same.
+    idle = untilIdle(sessions, chat.id)
+    await sessions.send(chat.id, { message: 'Go on' })
+    await idle
+    expect(bySession.get(chat.id)?.[1]).toBe('Go on')
+
+    now = [copy('billing-api'), copy('design-tokens')]
+    idle = untilIdle(sessions, chat.id)
+    await sessions.send(chat.id, { message: 'And now' })
+    await idle
+    const third = bySession.get(chat.id)?.[2] ?? ''
+    expect(third).toContain('The repositories this change reads for context have changed.')
+    expect(third).toContain('- design-tokens: /copies/design-tokens')
+  })
+
+  it('gives a chat of a change that reads nothing no read-only folders', async () => {
+    const { sessions, made } = service()
+    const chat = await sessions.createChat(changeId)
+    const idle = untilIdle(sessions, chat.id)
+    await sessions.send(chat.id, { message: 'Hi' })
+    await idle
+    expect(made[0]?.readOnlyDirectories).toBeUndefined()
   })
 })

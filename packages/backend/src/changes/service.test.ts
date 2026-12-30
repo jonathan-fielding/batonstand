@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs'
+import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Database, openDatabase } from '../db/index.ts'
@@ -10,6 +10,7 @@ import { createSessionLog } from '../sessions/log.ts'
 import { createTerminalService, type TerminalService } from '../terminals/service.ts'
 import { createArchiver, type WorkspaceUsers } from '../workspaces/archive.ts'
 import type { WorkspacePaths } from '../workspaces/create.ts'
+import { createReferenceService, type ReferenceService } from './references.ts'
 
 /** Starting, changing, archiving and restoring a change, against real repositories. */
 const dir = fixtureDir()
@@ -24,6 +25,8 @@ let commands: ReturnType<typeof createCommandHandlers>
 let terminals: TerminalService
 let api: string
 let web: string
+let handbook: string
+let references: ReferenceService
 
 beforeAll(async () => {
   db = await openDatabase({
@@ -37,7 +40,8 @@ beforeAll(async () => {
     archiveDir: dir.path('archive'),
     draftsDir: dir.path('drafts'),
   }
-  const archiver = createArchiver({ db, paths, users, shellEnv })
+  references = createReferenceService({ db, changeFolder: (id) => dir.path(`changes/${id}`) })
+  const archiver = createArchiver({ db, paths, users, shellEnv, references })
   const env = {
     HOME: dir.root,
     PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
@@ -58,9 +62,13 @@ beforeAll(async () => {
     archiver,
     shellEnv,
     terminals,
+    changeFolder: (id) => dir.path(`changes/${id}`),
+    references,
   })
   api = (await db.write('addRepo', await inspectRepository(initRepo(dir.path('api'))))).repo.id
   web = (await db.write('addRepo', await inspectRepository(initRepo(dir.path('web'))))).repo.id
+  handbook = (await db.write('addRepo', await inspectRepository(initRepo(dir.path('handbook')))))
+    .repo.id
 })
 afterAll(async () => {
   await terminals.closeAll()
@@ -291,5 +299,59 @@ describe('a change in several repositories', { timeout: 30_000 }, () => {
     expect(running()).toBe(2)
     expect((await commands['changes.stopRun']({ id: changeId })).stopped).toBe(2)
     expect(running()).toBe(0)
+  })
+})
+
+describe('a change that reads a repository for context', { timeout: 30_000 }, () => {
+  it('makes the copy beside the workspaces, and has no workspace in it', async () => {
+    const { change, workspaces } = await commands['changes.create']({
+      title: 'Reads handbook',
+      workspaces: [{ repoId: api }, { repoId: web }],
+      references: [{ repoId: handbook }, { repoId: api }],
+    })
+    // A repository it works in isn't also read.
+    expect(change.references.map((r) => r.repoName)).toEqual(['handbook'])
+    expect(change.workspaceIds).toEqual(workspaces.map((w) => w.id))
+    await references.settled(change.id)
+    const [copy] = (await commands['changes.get']({ id: change.id })).change.references
+    expect(copy?.commit).toMatch(/^[0-9a-f]{40}$/)
+    expect(existsSync(join(copy?.path ?? '', 'README.md'))).toBe(true)
+    // It isn't a workspace: no branch was made in it.
+    expect(runGit(dir.path('handbook'), 'branch', '--list')).not.toContain('feat')
+    expect(db.reads.listWorkspaces().some((w) => w.repoId === handbook)).toBe(false)
+  })
+
+  it('is read by the change of one a new workspace makes', async () => {
+    const { workspace } = await commands['workspaces.create']({
+      repoId: web,
+      references: [{ repoId: handbook }],
+    })
+    const { change } = await commands['changes.get']({ id: workspace.changeId })
+    expect(change.workspaceIds).toEqual([workspace.id])
+    expect(change.references.map((r) => r.repoName)).toEqual(['handbook'])
+    await references.settled(workspace.changeId)
+    expect(references.folders(workspace.changeId)).toHaveLength(1)
+  })
+
+  it('has its copies deleted when it is archived, and made again when it is restored', async () => {
+    const { change, workspaces } = await commands['changes.create']({
+      title: 'Archived reader',
+      workspaces: [{ repoId: api }],
+      references: [{ repoId: handbook }],
+    })
+    await references.settled(change.id)
+    for (const workspace of workspaces) await ready(workspace.id)
+    const path = references.folders(change.id)[0]?.path ?? ''
+    expect(existsSync(path)).toBe(true)
+
+    const archived = await commands['changes.archive']({ id: change.id })
+    expect(archived.failed).toEqual([])
+    expect(existsSync(path)).toBe(false)
+    // Still listed, so restoring brings it back.
+    expect((await commands['changes.get']({ id: change.id })).change.references).toHaveLength(1)
+
+    await commands['changes.restore']({ id: change.id })
+    await references.settled(change.id)
+    expect(existsSync(join(path, 'README.md'))).toBe(true)
   })
 })

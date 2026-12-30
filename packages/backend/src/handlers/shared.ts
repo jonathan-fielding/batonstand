@@ -11,6 +11,7 @@ import {
 import type { ArtifactService } from '../artifacts/service.ts'
 import type { createAttachmentService } from '../attachments/service.ts'
 import { changeMapper } from '../changes/mapper.ts'
+import type { ReferenceService } from '../changes/references.ts'
 import type { Database } from '../db/index.ts'
 import type { createDiffService } from '../diff/service.ts'
 import type { ExtensionManager } from '../extensions/manager.ts'
@@ -54,6 +55,8 @@ export interface HandlerContext {
   sessions?: SessionService
   /** The folder a change's chats and notes are kept in. */
   changeFolder?: (changeId: string) => string
+  /** The repositories changes read for context; without it, reading one fails (some tests). */
+  references?: ReferenceService
   /** Sidebar change notifications; without it, `sidebar.updated` only sends its first item. */
   sidebarUpdates?: SidebarUpdates
   /** Terminals; without it, terminal commands fail (some tests). */

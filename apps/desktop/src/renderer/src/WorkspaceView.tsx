@@ -8,6 +8,7 @@ import { ArtifactTab } from './ArtifactViews.tsx'
 import { WorkspaceImages } from './AttachmentChips.tsx'
 import { useArchiveRequests } from './archive-requests.ts'
 import { useArtifact, useArtifactsEnabled } from './artifacts.ts'
+import { ReadingLine } from './ChangeReferences.tsx'
 import { ChatTabs } from './ChatTabs.tsx'
 import { ChatView } from './ChatView.tsx'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
@@ -293,6 +294,7 @@ export function WorkspaceView({ workspace, repos }: { workspace: Workspace; repo
             + Add another workspace
           </button>
         ))}
+      {change && !archived && <ReadingLine change={change} canAdd={!shared} />}
     </>
   )
   const title = (

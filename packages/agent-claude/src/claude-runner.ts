@@ -36,6 +36,8 @@ export interface ClaudeRunnerOptions {
   cwd: string
   /** Other folders the agent may edit. */
   additionalDirectories?: string[]
+  /** Folders the agent may read but never edit, such as a repository its change only reads. */
+  readOnlyDirectories?: string[]
   /** The harness session to resume (stored from an earlier run). */
   resume?: string
   /** With `resume`, after a rewind: the id of the last message to keep (`resumeSessionAt`). */
@@ -168,6 +170,13 @@ export function permissionResult(
 const canEdit = (roots: string[], path: string, env: Record<string, string | undefined>) =>
   roots.some((root) => isInside(root, path)) || isMemoryFile(path, env)
 
+/** Why an edit to `path` was refused. */
+function refusal(roots: string[], readOnly: string[], path: string): string {
+  return readOnly.some((root) => isInside(root, path))
+    ? `${path} is in a repository this change only reads, so it can’t be edited. Make the change in your own workspace (${roots[0]}) instead.`
+    : `Edits are limited to this workspace (${roots[0]}); ${path} is outside it.`
+}
+
 /**
  * Refuses edits outside the workspace and its additional folders, whatever the permission
  * mode: the agent works in its own worktree, not in the repository's root checkout. Claude
@@ -176,6 +185,7 @@ const canEdit = (roots: string[], path: string, env: Record<string, string | und
 export function editSandbox(
   roots: string[],
   env: Record<string, string | undefined> = process.env,
+  readOnly: string[] = [],
 ): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== 'PreToolUse' || !EDIT_TOOLS.includes(input.tool_name)) return {}
@@ -188,7 +198,7 @@ export function editSandbox(
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
         permissionDecision: 'deny',
-        permissionDecisionReason: `Edits are limited to this workspace (${roots[0]}); ${path} is outside it.`,
+        permissionDecisionReason: refusal(roots, readOnly, path),
       },
     }
   }
@@ -355,10 +365,18 @@ export class ClaudeRunner implements AgentRunner {
     this.mode = mode
     // A resumed conversation keeps the model it had, which says nothing of the default.
     this.namesDefault = !config.model && !this.harnessSessionId
-    const { cwd, additionalDirectories = [], executablePath, env, onStderr } = this.options
+    const {
+      cwd,
+      additionalDirectories = [],
+      readOnlyDirectories = [],
+      executablePath,
+      env,
+      onStderr,
+    } = this.options
     const options: Options = {
       cwd,
-      additionalDirectories,
+      // Claude Code may read all of these; `editRoots` is where it may write.
+      additionalDirectories: [...additionalDirectories, ...readOnlyDirectories],
       model: config.model,
       effort: config.effort,
       thinking: { type: 'adaptive', display: 'summarized' },
@@ -387,7 +405,9 @@ export class ClaudeRunner implements AgentRunner {
           },
           {
             matcher: EDIT_TOOLS.join('|'),
-            hooks: [editSandbox(this.editRoots(), this.options.env)],
+            hooks: [
+              editSandbox(this.editRoots(), this.options.env, this.options.readOnlyDirectories),
+            ],
           },
           ...(this.options.alwaysAsk?.length || this.options.askBefore
             ? [{ hooks: [this.askFirst], timeout: APPROVAL_HOOK_TIMEOUT }]
@@ -533,7 +553,7 @@ export class ClaudeRunner implements AgentRunner {
       if (path && !canEdit(roots, path, this.options.env ?? process.env)) {
         return {
           behavior: 'deny',
-          message: `Edits are limited to this workspace (${roots[0]}); ${path} is outside it.`,
+          message: refusal(roots, this.options.readOnlyDirectories ?? [], path),
         }
       }
       if (this.allowEdits && this.mode !== 'plan') {

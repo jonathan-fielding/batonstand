@@ -8,6 +8,7 @@ import { useArchiveRequests } from './archive-requests.ts'
 import { ChangeChats } from './ChangeChat.tsx'
 import { ChangeActivity, ChangeDiff, useChangeDiffsFollow, useDiffTotals } from './ChangeDiff.tsx'
 import { ChangeMerge } from './ChangeMerge.tsx'
+import { ReadForContext } from './ChangeReferences.tsx'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { BOX, BOX_TITLE, ChangeRefs, Pill, StateIcon } from './change-bits.tsx'
 import { memberState } from './change-state.ts'
@@ -441,6 +442,7 @@ export function ChangeView({
           )}
         </section>
 
+        <ReadForContext change={change} />
         <ChangeDiff members={members} />
         <ChangeMerge change={change} members={members} />
       </div>

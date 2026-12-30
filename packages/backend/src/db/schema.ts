@@ -195,6 +195,35 @@ export const changeRefs = sqliteTable(
   (t) => [primaryKey({ columns: [t.changeId, t.kind, t.key] })],
 )
 
+/**
+ * A repository a change reads for context: a copy of it, at one commit, that every chat of the
+ * change can read and none can change. It has no branch, agent or pull request.
+ */
+export const changeReferences = sqliteTable(
+  'change_references',
+  {
+    id: id(),
+    changeId: text('change_id')
+      .notNull()
+      .references(() => changes.id, { onDelete: 'cascade' }),
+    repoId: text('repo_id')
+      .notNull()
+      .references(() => repos.id, { onDelete: 'cascade' }),
+    /** The branch or tag asked for; null follows the repository's default branch. */
+    ref: text('ref'),
+    /** The commit the copy is at; null until it has been made. */
+    commit: text('commit_sha'),
+    /** Where the copy is. */
+    path: text('path').notNull(),
+    /** Why the copy couldn't be made or updated; null when it's fine. */
+    error: text('error'),
+    createdAt: createdAt(),
+    /** When it last moved to the latest commit. */
+    fetchedAt: integer('fetched_at'),
+  },
+  (t) => [uniqueIndex('change_references_change_repo').on(t.changeId, t.repoId)],
+)
+
 export const WORKSPACE_STATES = [
   'initializing',
   'setting_up',

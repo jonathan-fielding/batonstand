@@ -112,7 +112,7 @@ describe('changes', () => {
 
     // Another workspace joins the change from its dialog.
     await changePage.getByRole('button', { name: 'Add workspace' }).click()
-    const add = page.getByRole('dialog', { name: /^Add a workspace to/ })
+    const add = page.getByRole('dialog', { name: /^Add to / })
     await add.getByLabel('Repository to add').selectOption({ label: 'shop (already has one)' })
     await add.getByRole('button', { name: 'Add workspace' }).click()
     await add.waitFor({ state: 'detached' })
