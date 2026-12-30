@@ -15,6 +15,7 @@ import { useMutation } from '@tanstack/react-query'
 import { Check, LoaderCircle, Puzzle, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ThemeCard } from './AppearanceSettings.tsx'
+import { ChangeExample, WorkspaceExample } from './change-demo.tsx'
 import { dispatchCommand } from './commands.ts'
 import { useComposerState } from './composer-state.ts'
 import { useGitHubActions, useGitHubStatus } from './github.ts'
@@ -44,7 +45,8 @@ import { BUTTON, PRIMARY, Switch } from './ui.tsx'
 import { useCreateWorkspace } from './workspaces.ts'
 
 const STEPS = [
-  'Welcome',
+  'Welcome to Batonstand',
+  'Across repositories',
   'What you need',
   'Theme',
   'Preferences',
@@ -146,19 +148,83 @@ function Command({ command }: { command: string }) {
 
 function WelcomeStep() {
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       <p>
-        Batonstand lets you give your agents several tasks at once, without them getting in each
-        other’s way.
+        Batonstand is your AI control plane, it is responsible for running your coding agents, such
+        as Claude Code, on your own repositories. It’s built for giving several agents different
+        tasks at the same time.
       </p>
       <p>
-        Each task is a <strong>workspace</strong>: its own copy of your repository (a git worktree)
-        on its own branch, with its own chat. Your agent changes files in that copy, so your own
-        checkout stays as it is, and you can review what it did before anything is merged.
+        That normally goes wrong when they all edit one checkout: one agent’s half-finished changes
+        break another’s tests, and you can’t tell whose work is whose. That is why Batonstand gives
+        each task its own space instead, and you review each code change separately before anything
+        is merged into your code.
       </p>
       <p>
-        You start by adding a repository, then make a workspace for each thing you want done. This
-        takes about two minutes.
+        Say you want a CSV export button in your web app. You start a <strong>change</strong> for
+        it. A change is a single, well defined piece of work, which in this case is implemented in a
+        single repository on its own branch, with its own chat.
+      </p>
+      <section
+        aria-label="How a workspace works"
+        className="grid grid-cols-1 items-start gap-4 rounded-lg border border-border p-4 sm:grid-cols-[minmax(0,20rem)_1fr]"
+      >
+        <WorkspaceExample />
+        <ul className="flex list-disc flex-col gap-1.5 pl-5 text-fg-muted">
+          <li>
+            Your agent works in its own copy of the repository (a git worktree, which Batonstand
+            calls a workspace), so your own checkout stays as it is. The spinner means it’s still
+            working.
+          </li>
+          <li>
+            While it works, start another change for the next task. They don’t affect each other.
+          </li>
+          <li>When the agent finishes, read through what changed and open a pull request.</li>
+        </ul>
+      </section>
+      <p>
+        To begin, add a repository and start a change for each task. It takes about two minutes. If
+        a task turns out to need another repository too, you can add it to the same change. The next
+        step shows how.
+      </p>
+    </div>
+  )
+}
+
+/** What a change is, with the example the rest of the app uses. */
+function ChangesStep() {
+  return (
+    <div className="flex flex-col gap-4">
+      <p>
+        Now say the button also needs a new endpoint in your API. You don’t start over: you add the
+        API repository to the same change, with Add workspace on the change or the + beside it in
+        the sidebar. It gets a workspace on the same branch name, with its own agent.
+      </p>
+      <section
+        aria-label="How a change spans repositories"
+        className="grid grid-cols-1 items-start gap-4 rounded-lg border border-border p-4 sm:grid-cols-[minmax(0,22rem)_1fr]"
+      >
+        <ChangeExample />
+        <ul className="flex list-disc flex-col gap-1.5 pl-5 text-fg-muted">
+          <li>
+            The card shows the goal once, with a row for each workspace and a count of how many are
+            ready.
+          </li>
+          <li>One chat talks to every agent, or to just one.</li>
+          <li>
+            Shared notes hold what the repositories have to agree on, such as the shape of the
+            endpoint.
+          </li>
+          <li>
+            Each repository gets its own pull request. They link to each other and list the order to
+            merge in.
+          </li>
+        </ul>
+      </section>
+      <p className="text-fg-muted">
+        If you know up front that a task spans repositories, start it from New → Change… and pick
+        them all. Batonstand also suggests combining changes in different repositories that share a
+        branch name. The cards in this step use made-up data.
       </p>
     </div>
   )
@@ -846,7 +912,7 @@ function FirstWorkspaceStep({
 }
 
 /**
- * The first-run introduction: what a workspace is, what's needed, a theme, the official
+ * The first-run introduction: what a workspace and a change are, what's needed, a theme, the official
  * plugins, and a first repository and workspace. It opens by itself once, while there's no
  * repository; Help → Welcome to Batonstand… opens it again.
  */
@@ -925,11 +991,12 @@ export function Introduction() {
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
           {step === 0 && <WelcomeStep />}
-          {step === 1 && <RequirementsStep />}
-          {step === 2 && <ThemeStep />}
-          {step === 3 && <PreferencesStep />}
-          {step === 4 && <PluginsStep />}
-          {step === 5 && (
+          {step === 1 && <ChangesStep />}
+          {step === 2 && <RequirementsStep />}
+          {step === 3 && <ThemeStep />}
+          {step === 4 && <PreferencesStep />}
+          {step === 5 && <PluginsStep />}
+          {step === 6 && (
             <FirstWorkspaceStep
               addRepository={addRepository}
               createWorkspace={createWorkspace}

@@ -135,8 +135,8 @@ export function ChangeNote() {
     >
       <span className="text-accent">◆</span>
       <p className="min-w-0 flex-1">
-        <b>New: changes.</b> Work that spans repositories, as one thing: an agent in each, shared
-        notes and linked pull requests.
+        <b>Changes.</b> Work that spans repositories, as one thing: an agent in each, shared notes
+        and linked pull requests.
       </p>
       <button
         type="button"
