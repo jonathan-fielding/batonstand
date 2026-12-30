@@ -16,7 +16,7 @@ concurrency:
 # The jobs run side by side to finish sooner. GitHub runs only five macOS jobs at once for the
 # account, so only the end-to-end tests, which drive the packaged Mac app, use them: they run one
 # file at a time (two at once makes timing-sensitive tests flaky on a 3-core runner), split four
-# ways. Everything else runs on Ubuntu, whose runners are plentiful.
+# ways by how long each file takes. Everything else runs on Ubuntu, whose runners are plentiful.
 # release.yml reports these job names passed on the version pull request: keep them in step.
 jobs:
   check:
@@ -50,4 +50,15 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: End-to-end tests (packaged debug build)
+        env:
+          BATON_E2E_TIMINGS: ${{ runner.temp }}/e2e-timings.json
         run: pnpm test:e2e --shard=${{ matrix.shard }}/4
+      # How long each file took: `node apps/desktop/scripts/e2e-timings.mjs <run id>` puts them in
+      # e2e/timings.json, which the shards are cut by.
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-timings-${{ matrix.shard }}
+          path: ${{ runner.temp }}/e2e-timings.json
+          if-no-files-found: ignore
+          retention-days: 30

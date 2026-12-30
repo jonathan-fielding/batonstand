@@ -44,8 +44,9 @@ Tests, CI and refactors need none. More in [`.changeset/README.md`](.changeset/R
 - `pnpm test` runs the unit tests of every package.
 - `pnpm test:e2e` packages the app and drives the real thing with Playwright. It opens windows,
   uses a lot of CPU and takes several minutes, so on a laptop run one file at a time:
-  `pnpm --filter @batonstand/desktop test:e2e advanced-settings`. CI runs them all, in four
-  parts.
+  `pnpm --filter @batonstand/desktop test:e2e advanced-settings`. It builds the app each time;
+  to run the tests again without changing the app, start it with `BATON_E2E_NO_BUILD=1`. CI runs
+  them all, in four parts of about the same length, cut by `apps/desktop/e2e/timings.json`.
 - Tests never call the real Claude or GitHub. Agent runs are replayed from recordings, and
   GitHub is a local stand-in. Keep it that way: a test that spends money or needs a login won't
   be merged.
