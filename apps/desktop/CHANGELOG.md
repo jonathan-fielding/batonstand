@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.23.0
+
+### Minor Changes
+
+- [#181](https://github.com/jonathan-fielding/batonstand/pull/181) [`0710e6c`](https://github.com/jonathan-fielding/batonstand/commit/0710e6c649c18415aee96452ff058bc432a1aaf0) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - A change can now read other repositories for context without changing them. Mark a repository "Read only" when starting a change, add one later with "Read it for context", or type `@` and a repository's name in the first prompt of a new workspace. Batonstand keeps a separate copy of each at the latest commit (or the branch or tag you pick), every agent in the change can read it, and edits there are refused.
+
+### Patch Changes
+
+- [#183](https://github.com/jonathan-fielding/batonstand/pull/183) [`5736c8e`](https://github.com/jonathan-fielding/batonstand/commit/5736c8ea72dd7a4368317eb00919eed5969556fc) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - A new change in several repositories now gives your goal to its coordinator, which plans the work and gives each workspace's agent its part, instead of sending the goal to every agent directly. Changes that extensions make or add to go through the coordinator in the same way.
+
+- [#179](https://github.com/jonathan-fielding/batonstand/pull/179) [`2b6b47e`](https://github.com/jonathan-fielding/batonstand/commit/2b6b47ea9f55f6cd188480d6286c4324b8d84583) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - The first-run introduction explains changes: the Welcome step starts from one task in one repository, a new step shows how to add another repository to the same change, and both show real cards with made-up data. The tour's "Work across repositories" stop now points at the arrow beside New and comes after the first workspace's stops.
+
 ## 0.22.1
 
 ### Patch Changes
