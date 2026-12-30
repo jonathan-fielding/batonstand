@@ -157,7 +157,7 @@ async function changeScreens(at: (screen: string) => Promise<void>) {
   await at('change coordinator')
   await changePage.getByRole('tab', { name: 'Overview', exact: true }).click()
   await changePage.getByRole('button', { name: 'Add workspace' }).click()
-  await page.getByRole('dialog', { name: /^Add a workspace to/ }).waitFor()
+  await page.getByRole('dialog', { name: /^Add to / }).waitFor()
   await at('add workspace dialog')
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Archive', exact: true }).click()

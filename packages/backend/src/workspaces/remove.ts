@@ -20,6 +20,7 @@ export function createRepoRemover({
   spotlight,
   artifacts,
   changeLost,
+  references,
 }: {
   db: Database
   archiver?: Archiver
@@ -27,6 +28,8 @@ export function createRepoRemover({
   artifacts?: ArtifactService
   /** A change of several keeps going without the repository: its coordinator is told. */
   changeLost?: (changeId: string, repoName: string) => void
+  /** Changes reading the repository stop, and their copies of it are deleted. */
+  references?: { removeForRepo(repoId: string): Promise<void> }
 }) {
   const removing = new Set<string>()
 
@@ -78,6 +81,7 @@ export function createRepoRemover({
       }
     }
     const affected = [...new Set(workspacesOf(repo.id).map((w) => w.changeId))]
+    await references?.removeForRepo(repo.id)
     await db.write('removeRepo', { id: repo.id })
     // A change with nothing left goes; one with other workspaces carries on, and says so.
     for (const changeId of affected) {

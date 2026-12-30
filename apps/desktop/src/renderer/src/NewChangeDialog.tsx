@@ -72,6 +72,10 @@ function Form({ repos, close }: { repos: Repo[]; close: () => void }) {
     return asked.length > 0 ? asked : repos.length === 1 ? [repos[0]?.id ?? ''] : []
   })
   const [warning, setWarning] = useState<string>()
+  /** Picked repositories that are only read for context, not worked in. */
+  const [reading, setReading] = useState<string[]>([])
+  const working = picked.filter((id) => !reading.includes(id))
+  const read = picked.filter((id) => reading.includes(id))
   /** The base branch picked per repository; the default one where none is. */
   const [bases, setBases] = useState<Record<string, string | undefined>>({})
   const create = useMutation<{ open: Selection; failed: string[] }, ProtocolError>({
@@ -80,10 +84,11 @@ function Form({ repos, close }: { repos: Repo[]; close: () => void }) {
       const result = unwrap(
         await window.api.invoke('changes.create', {
           goal: text,
-          workspaces: picked.map((repoId) => ({
+          workspaces: working.map((repoId) => ({
             repoId,
             ...(bases[repoId] && { targetBranch: bases[repoId] }),
           })),
+          ...(read.length > 0 && { references: read.map((repoId) => ({ repoId })) }),
           agent,
           initialMessage: { message: text },
         }),
@@ -111,14 +116,21 @@ function Form({ repos, close }: { repos: Repo[]; close: () => void }) {
       else close()
     },
   })
-  const toggle = (id: string) => setPicked((now) => toggled(now, id))
+  const toggle = (id: string) => {
+    setPicked((now) => toggled(now, id))
+    setReading((now) => now.filter((other) => other !== id))
+  }
   return (
     <ConfirmDialog
       title="New change"
       confirmLabel={
-        warning ? 'Close' : `Create ${picked.length} workspace${picked.length === 1 ? '' : 's'}`
+        warning
+          ? 'Close'
+          : `Create ${working.length} workspace${working.length === 1 ? '' : 's'}${
+              read.length > 0 ? ` · read ${read.length}` : ''
+            }`
       }
-      disabled={!warning && (goal.trim() === '' || picked.length < 1)}
+      disabled={!warning && (goal.trim() === '' || working.length < 1)}
       busy={create.isPending}
       error={warning ?? create.error?.message}
       fields
@@ -132,7 +144,19 @@ function Form({ repos, close }: { repos: Repo[]; close: () => void }) {
         onChange={setGoal}
         placeholder="Add team billing: subscribe and see invoices"
       />
-      <RepositoryPicker repos={repos} picked={picked} onToggle={toggle}>
+      <RepositoryPicker
+        repos={repos}
+        picked={picked}
+        onToggle={toggle}
+        reading={new Set(reading)}
+        onReadingChange={(repoId, now) =>
+          setReading((was) =>
+            now
+              ? [...was.filter((id) => id !== repoId), repoId]
+              : was.filter((id) => id !== repoId),
+          )
+        }
+      >
         <button
           type="button"
           disabled={addRepository.isPending}
@@ -142,12 +166,12 @@ function Form({ repos, close }: { repos: Repo[]; close: () => void }) {
           {addRepository.isPending ? 'Adding…' : '+ Add repository…'}
         </button>
       </RepositoryPicker>
-      {picked.length > 0 && (
+      {working.length > 0 && (
         <details className="text-sm">
           <summary className="cursor-pointer text-fg-muted">Advanced: base branches</summary>
           <div className="flex flex-col gap-1.5 pt-2">
             {repos
-              .filter((r) => picked.includes(r.id))
+              .filter((r) => working.includes(r.id))
               .map((repo) => (
                 <BaseBranch
                   key={repo.id}
@@ -160,8 +184,10 @@ function Form({ repos, close }: { repos: Repo[]; close: () => void }) {
         </details>
       )}
       <p className="text-xs text-fg-muted">
-        A workspace is made in each repository and an agent starts in each with your goal. Each part
-        is asked to work and ship on its own.
+        A workspace is made in each repository you work in, and an agent starts in each with your
+        goal. Each part is asked to work and ship on its own.
+        {read.length > 0 &&
+          ' Repositories marked read only are copied for every agent to read, and are never changed.'}
       </p>
     </ConfirmDialog>
   )

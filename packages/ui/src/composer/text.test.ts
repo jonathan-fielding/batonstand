@@ -87,12 +87,27 @@ describe('mentions in the composer', () => {
     const files = [{ path: 'dia.ts', indices: [] }]
     const names = (query: string) =>
       mentionItems(query, files, templates).flatMap((item) => {
-        if (item.kind === 'extension') return []
+        if (item.kind === 'extension' || item.kind === 'repository') return []
         return [item.kind === 'file' ? item.file.path : item.template.name]
       })
     expect(names('')).toEqual(['dia.ts', 'Diagram', 'Sequence diagram', 'Slideshow'])
     expect(names('dia')).toEqual(['Diagram', 'Sequence diagram', 'dia.ts'])
     // Only inside a word: after the files.
     expect(names('show')).toEqual(['dia.ts', 'Slideshow'])
+  })
+
+  it('lists repositories whose names hold what is typed, before the files', () => {
+    const repositories = [
+      { id: 'r1', name: 'billing-api' },
+      { id: 'r2', name: 'design-tokens' },
+    ]
+    const kinds = (query: string) =>
+      mentionItems(query, [{ path: 'src/billing.ts', indices: [] }], [], repositories).map(
+        (item) => (item.kind === 'repository' ? `repo:${item.repository.name}` : item.kind),
+      )
+    expect(kinds('bill')).toEqual(['repo:billing-api', 'file'])
+    expect(kinds('TOK')).toEqual(['repo:design-tokens', 'file'])
+    // An `@` alone is for files.
+    expect(kinds('')).toEqual(['file'])
   })
 })

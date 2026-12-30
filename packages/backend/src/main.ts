@@ -19,6 +19,7 @@ import { createArtifactService } from './artifacts/service.ts'
 import { createArtifactTools } from './artifacts/tools.ts'
 import { createAttention } from './attention.ts'
 import { createCoordinatorWaker } from './changes/coordinator.ts'
+import { createReferenceService } from './changes/references.ts'
 import { type ChangeToolHandlers, createChangeTools } from './changes/tools.ts'
 import { pruneCheckpoints } from './checkpoints/prune.ts'
 import { turnCheckpointer } from './checkpoints/turns.ts'
@@ -151,6 +152,8 @@ const db = await openDatabase({
     process.exit(1)
   },
 })
+/** The repositories a change reads for context, as copies in its folder. */
+const references = createReferenceService({ db, changeFolder })
 
 if (testSkipIntro) await db.write('setSetting', { key: INTRO_DONE_SETTING, value: true })
 
@@ -231,6 +234,7 @@ const sessions = createSessionService({
   probeCopilotModels: copilotModelLister(agentOptions),
   probeCommands: claudeCommandLister(agentOptions),
   changeFolder,
+  references,
   artifactTemplate: (id) => artifacts.mentioned(id),
   extensionMention: async (workspaceId, mention, typed) => {
     if (!extensions) throw new Error('Extensions aren’t available.')
@@ -289,6 +293,7 @@ const paths = {
 const archiver = createArchiver({
   db,
   paths,
+  references,
   shellEnv: workspaceShellEnv,
   users: {
     agentsRunning: (id) => sessions.workspaceBusy(id),
@@ -307,6 +312,7 @@ const backend = startBackend(transportFromPort(connected), {
   agentLog,
   paths,
   changeFolder,
+  references,
   sessions,
   sidebarUpdates,
   terminals,

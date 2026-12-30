@@ -62,3 +62,24 @@ export function parseExtensionMention(target: string): ExtensionMention | undefi
     return undefined
   }
 }
+
+/** What a mention of a repository points at: `repo:<repository id>`. */
+export const REPOSITORY_MENTION = 'repo:'
+
+export const repositoryMentionTarget = (repositoryId: string) =>
+  `${REPOSITORY_MENTION}${repositoryId}`
+
+/** The repository a mention's target points at, if it is one. */
+export function parseRepositoryMention(target: string): string | undefined {
+  return /^repo:([\w-]+)$/.exec(target)?.[1]
+}
+
+/** The repositories a message mentions, each once, in the order first mentioned. */
+export function mentionedRepositories(message: string): string[] {
+  const found: string[] = []
+  for (const [, sigil, , target = ''] of message.matchAll(MENTION)) {
+    const id = sigil === '@' ? parseRepositoryMention(target) : undefined
+    if (id && !found.includes(id)) found.push(id)
+  }
+  return found
+}

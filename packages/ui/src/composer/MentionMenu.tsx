@@ -1,7 +1,7 @@
 import type { FoundFile, FoundMention } from '@batonstand/protocol'
-import { File, Folder, Puzzle, Shapes } from 'lucide-react'
+import { File, Folder, Puzzle, Search, Shapes } from 'lucide-react'
 import { useEffect, useRef } from 'react'
-import type { MentionItem, MentionTemplate } from './text.ts'
+import type { MentionItem, MentionRepository, MentionTemplate } from './text.ts'
 
 /** `text` from `start` in the path: matched characters stay strong, the rest fade. */
 function Highlighted({
@@ -51,6 +51,17 @@ function FileRow({ file }: { file: FoundFile }) {
   )
 }
 
+/** A repository the change can read for context, rather than a file in this workspace. */
+function RepositoryRow({ repository }: { repository: MentionRepository }) {
+  return (
+    <>
+      <Search className="size-3 shrink-0 self-center text-fg-muted" aria-hidden />
+      <span className="max-w-full shrink-0 truncate text-xs">{repository.name}</span>
+      <span className="ml-auto shrink-0 text-[10px] text-fg-muted">Read for context</span>
+    </>
+  )
+}
+
 function TemplateRow({ template }: { template: MentionTemplate }) {
   return (
     <>
@@ -75,6 +86,7 @@ function ExtensionRow({ found }: { found: FoundMention }) {
 }
 
 const keyOf = (item: MentionItem) => {
+  if (item.kind === 'repository') return `repository:${item.repository.id}`
   if (item.kind === 'file') return item.file.path
   if (item.kind === 'template') return `template:${item.template.id}`
   return `${item.found.extension}:${item.found.provider}:${item.found.id}`
@@ -127,6 +139,7 @@ export function MentionMenu({
           onPointerMove={() => onHover(i)}
           className={`flex cursor-default items-baseline gap-2 rounded px-2 py-1 ${i === selected ? 'bg-fg/10' : ''}`}
         >
+          {item.kind === 'repository' && <RepositoryRow repository={item.repository} />}
           {item.kind === 'file' && <FileRow file={item.file} />}
           {item.kind === 'template' && <TemplateRow template={item.template} />}
           {item.kind === 'extension' && <ExtensionRow found={item.found} />}

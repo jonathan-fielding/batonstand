@@ -59,6 +59,7 @@ import {
   type ChangeChatContext,
   type ChatContext,
   enrichMessage,
+  type ReferenceFolder,
   type WorkspaceContext,
 } from './enrich.ts'
 import { createFileChanges } from './file-changes.ts'
@@ -90,6 +91,8 @@ export type RunnerFactory = (
     repo?: RepoRow
     /** The change it has a part in, and what part: it gets the change tools for it. */
     change?: { id: string; role: ChangeChatRole }
+    /** Folders it may read but not change: the repositories its change reads for context. */
+    readOnlyDirectories?: string[]
     /** Set after a rewind: where the agent's conversation carries on from. */
     resume?: ResumePoint
     /** Whether the agent asks before fetching a web page while planning, as things stand. */
@@ -112,6 +115,7 @@ async function workspaceContext(
   workspace: WorkspaceRow,
   repo: RepoRow,
   changeFolder?: (changeId: string) => string,
+  references: readonly ReferenceFolder[] = [],
 ): Promise<WorkspaceContext> {
   const remote = await findRemote(repo.rootPath)
   const change = changeFolder && inChange(db, workspace, changeFolder)
@@ -124,6 +128,7 @@ async function workspaceContext(
     remote: remote?.remote,
     githubRepo: githubRepo(remote?.url),
     ...(change && { change }),
+    ...(references.length > 0 && { references }),
   }
 }
 
@@ -164,12 +169,14 @@ function changeChatContext(
   change: ChangeRow,
   directory: string,
   role: ChangeChatContext['role'],
+  references: readonly ReferenceFolder[] = [],
 ): ChangeChatContext {
   const members = db.reads.listChangeWorkspaces(change.id).filter((w) => w.archivedAt === null)
   const first = members[0]
   return {
     directory,
     role,
+    ...(references.length > 0 && { references }),
     change: {
       title: change.title ?? (first ? shownName(first) : (change.branch ?? 'Untitled change')),
       goal: change.goal,
@@ -291,10 +298,13 @@ export function createSessionService({
   probeCommands,
   usage,
   changeFolder,
+  references,
 }: {
   db: Database
   /** The folder a change's chats work in, made when one starts. */
   changeFolder?: (changeId: string) => string
+  /** The repositories a change reads for context: chats may read their copies, not change them. */
+  references?: { folders: (changeId: string) => ReferenceFolder[] }
   /** Told of chats, messages, turns, tools and approvals, for whoever counts usage. */
   usage?: Usage
   log: SessionLog
@@ -616,6 +626,9 @@ export function createSessionService({
         cwd: home.cwd,
         ...(home.workspace && { workspace: home.workspace, repo: home.repo }),
         ...partIn(session, home),
+        ...(readOnlyOf(home).length > 0 && {
+          readOnlyDirectories: readOnlyOf(home).map((r) => r.path),
+        }),
         askBeforeWeb,
         ...(resume && { resume }),
       },
@@ -807,10 +820,21 @@ export function createSessionService({
 
   /** What the first-message block and mentions are worked out from. */
   async function chatContext(session: SessionRow, home: Home): Promise<ChatContext> {
-    if (home.workspace) return workspaceContext(db, home.workspace, home.repo, changeFolder)
+    const read = readOnlyOf(home)
+    if (home.workspace) {
+      return workspaceContext(db, home.workspace, home.repo, changeFolder, read)
+    }
     const role = home.change.coordinatorSessionId === session.id ? 'coordinator' : 'context'
-    return changeChatContext(db, home.change, home.cwd, role)
+    return changeChatContext(db, home.change, home.cwd, role, read)
   }
+
+  /** The repositories the chat's change reads for context. */
+  function readOnlyOf(home: Home): ReferenceFolder[] {
+    const changeId = home.workspace ? home.workspace.changeId : home.change.id
+    return references?.folders(changeId) ?? []
+  }
+  /** What each chat was last told its change reads, to tell it again when that changes. */
+  const toldReferences = new Map<string, string>()
 
   /**
    * Stops a session's agent and forgets it: its turn is wrapped up, then anything more it
@@ -1186,16 +1210,25 @@ export function createSessionService({
         // A change's chat has no one repository: the user's general prompt alone.
         const general = db.reads.getSetting(GENERAL_PROMPT_SETTING)
         const preferences = repo ? repoPrompt(repo.prompts, 'general', general) : general
+        const context = await chatContext(session, home)
+        const readNow = context.references ?? []
+        const readSignature = JSON.stringify(readNow.map((r) => [r.path, r.commit]))
         const enriched = await enrichMessage({
           message,
           first: unaware,
-          workspace: await chatContext(session, home),
+          workspace: context,
           preferences,
           attachments,
           revertedFiles: revertedSinceLastMessage(events),
+          repositoryCopy: (repoId) => readNow.find((r) => r.repoId === repoId)?.path,
+          ...(!unaware &&
+            (toldReferences.get(sessionId) ?? '[]') !== readSignature && {
+              referencesNow: readNow,
+            }),
           template: artifactTemplate,
           ...(!senderSessionId && !senderExtension && workspace && mentionsIn(workspace.id)),
         })
+        toldReferences.set(sessionId, readSignature)
         // A turn that just ended finishes first (a queued message can be promoted meanwhile).
         await ending.get(sessionId)
         // Starts the agent first: if it can't run, the message isn't stored.

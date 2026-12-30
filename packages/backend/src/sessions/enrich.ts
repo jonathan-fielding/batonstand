@@ -6,6 +6,7 @@ import {
   leadingCommand,
   MENTION,
   parseExtensionMention,
+  parseRepositoryMention,
   TEMPLATE_MENTION,
 } from '@batonstand/protocol'
 
@@ -35,6 +36,28 @@ export interface WorkspaceContext {
     notes: string
     others: readonly { repo: string; directory: string; branch: string }[]
   }
+  /** The repositories its change reads for context. */
+  references?: readonly ReferenceFolder[]
+}
+
+/** A repository a change reads for context: a copy, away from the user's own checkout. */
+export interface ReferenceFolder {
+  repoId: string
+  repo: string
+  /** Where the copy is. */
+  path: string
+  commit: string | null
+}
+
+/** What every chat of a change is told of the repositories it only reads. */
+function referenceLines(references: readonly ReferenceFolder[] | undefined): string[] {
+  if (!references?.length) return []
+  return [
+    'This change also reads these repositories for context. Their copies are read-only: look at the files, but never edit, delete or commit anything there, and make any change in your own workspace.',
+    ...references.map(
+      (r) => `- ${r.repo}: ${r.path}${r.commit ? `, at the commit ${r.commit.slice(0, 7)}` : ''}.`,
+    ),
+  ]
 }
 
 /** What a workspace in a change of several is told of the others and the shared notes. */
@@ -54,6 +77,8 @@ export interface ChangeChatContext {
   /** The change's coordinator, or a chat that only reads. */
   role: 'coordinator' | 'context'
   githubRepo?: undefined
+  /** The repositories the change reads for context. */
+  references?: readonly ReferenceFolder[]
   change: {
     title: string
     goal: string | null
@@ -80,12 +105,16 @@ export interface EnrichInput {
   preferences?: string
   /** Files whose changes the user undid since the agent's last message. */
   revertedFiles?: readonly string[]
+  /** The repositories the change now reads, when that isn't what the agent was last told. */
+  referencesNow?: readonly ReferenceFolder[]
   /** An artifact template a message mentions; undefined when it can't be used. */
   template?: (id: string) => { name: string; instructions: string } | undefined
   /** Saves what an extension's mention points at into the workspace; the file's path. */
   extensionMention?: (mention: ExtensionMention, typed?: boolean) => Promise<string>
   /** What a message's own words mention, such as a ticket's key. */
   typedMentions?: (text: string) => Promise<ExtensionMention[]>
+  /** Where the change's read-only copy of a repository a message mentions is, if it has one. */
+  repositoryCopy?: (repositoryId: string) => string | undefined
 }
 
 /** File access, replaceable in tests. */
@@ -171,7 +200,8 @@ async function rewriteMentions(
     template,
     extensionMention,
     typedMentions,
-  }: Pick<EnrichInput, 'template' | 'extensionMention' | 'typedMentions'>,
+    repositoryCopy,
+  }: Pick<EnrichInput, 'template' | 'extensionMention' | 'typedMentions' | 'repositoryCopy'>,
 ): Promise<{ text: string; paths: string[]; templates: string[] }> {
   const paths: string[] = []
   const templates = new Map<string, string>()
@@ -209,6 +239,14 @@ async function rewriteMentions(
         }
         templates.set(id, templateBlock(id, found))
         return { match, text: `the artifact template "${found.name}"` }
+      }
+      const repository = parseRepositoryMention(target)
+      if (repository) {
+        const copy = repositoryCopy?.(repository)
+        return {
+          match,
+          text: copy ? `${label} (a repository you may read, at ${copy}; don’t edit it)` : label,
+        }
       }
       const kind = /^(user|agent|attachment):/.exec(target)?.[1]
       if (kind === 'user' || kind === 'agent') return { match, text: `@${label}` }
@@ -266,7 +304,7 @@ const CLOSING = [
 ]
 
 /** The block before the first message of a chat about a whole change. */
-function changeBlock({ directory, role, change }: ChangeChatContext): string {
+function changeBlock({ directory, role, change, references }: ChangeChatContext): string {
   const workspaces = [
     ...(change.goal ? [`What it is for: ${change.goal}`] : []),
     'Its workspaces:',
@@ -280,6 +318,7 @@ function changeBlock({ directory, role, change }: ChangeChatContext): string {
       'You are working in Batonstand, a Mac app that runs coding agents side by side, each in its own git worktree.',
       `This chat is about a change, "${change.title}", carried out in several workspaces, each with an agent of its own.`,
       ...workspaces,
+      ...referenceLines(references),
       'ReadChange and ReadWorkspaceDiff show where things stand. You only read: the workspaces’ agents make the changes, and you don’t message them.',
       `Your own folder is ${directory}: use it for notes and files.`,
       ...CLOSING,
@@ -289,6 +328,7 @@ function changeBlock({ directory, role, change }: ChangeChatContext): string {
     'You are working in Batonstand, a Mac app that runs coding agents side by side, each in its own git worktree.',
     `You coordinate a change, "${change.title}", carried out in several workspaces, each with an agent of its own.`,
     ...workspaces,
+    ...referenceLines(references),
     'Plan the work across them, then give each agent its part with MessageWorkspace. You are told when one finishes; ReadChange, ReadWorkspaceDiff and WaitForWorkspaces show where things stand.',
     ...INDEPENDENT,
     'Keep decisions and contracts in the change’s notes with UpdateNotes: every agent reads them.',
@@ -317,6 +357,7 @@ export function workspaceBlock(workspace: ChatContext): string {
     `Your workspace is ${workspace.directory}, a worktree set up for this task. Work only there; don't change the user's own checkout at ${workspace.repoRoot}.`,
     `${workspace.directory}/.context is ignored by git: use it for notes, screenshots and files to share with other agents.`,
     ...(workspace.change ? changeLines(workspace.change) : []),
+    ...referenceLines(workspace.references),
     `The work will merge into ${target}. See your changes with \`git diff ${target}...\`.`,
   ]
   if (workspace.remote) {
@@ -375,6 +416,19 @@ export async function enrichMessage(
         'The user undid changes to these files, putting each back as it was before an earlier turn. Don’t redo those changes unless the user asks.',
         ...input.revertedFiles.map((path) => `- ${path}`),
       ]),
+    )
+  }
+  if (input.referencesNow && !input.first) {
+    parts.push(
+      instruction(
+        input.referencesNow.length > 0
+          ? referenceLines(input.referencesNow).map((line, i) =>
+              i === 0
+                ? `The repositories this change reads for context have changed. ${line}`
+                : line,
+            )
+          : ['This change no longer reads any other repository for context.'],
+      ),
     )
   }
   parts.push(...templates)

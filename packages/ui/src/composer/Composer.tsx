@@ -13,6 +13,7 @@ import { Mention } from './MentionNode.ts'
 import { type ModelChoice, ModelPicker } from './ModelPicker.tsx'
 import {
   isLongPaste,
+  type MentionRepository,
   type MentionTemplate,
   messageText,
   type SearchMentions,
@@ -75,6 +76,8 @@ export interface ComposerProps {
   searchFiles?: SearchFiles
   /** Artifact templates `@` can mention too. */
   templates?: readonly MentionTemplate[]
+  /** Other repositories `@` can mention, to read for context. */
+  repositories?: readonly MentionRepository[]
   /** What `#` searches: extensions' mention providers. Without it, `#` is just a character. */
   searchMentions?: SearchMentions
   /** Files pasted into the editor. */
@@ -99,7 +102,12 @@ export function Composer(props: ComposerProps) {
   const [empty, setEmpty] = useState(!messageText(props.initialDraft))
   const [sending, setSending] = useState(false)
   const sendingRef = useRef(false)
-  const mentions = useMentions(props.searchFiles, props.templates, props.searchMentions)
+  const mentions = useMentions(
+    props.searchFiles,
+    props.templates,
+    props.searchMentions,
+    props.repositories,
+  )
   const mentionsRef = useRef(mentions)
   mentionsRef.current = mentions
   const commands = useCommandMenu(props.listCommands)

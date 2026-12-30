@@ -224,6 +224,95 @@ Add the invoices endpoint`)
   })
 })
 
+describe('repositories a change reads for context', () => {
+  const references = [
+    {
+      repoId: 'r1',
+      repo: 'billing-api',
+      path: '/changes/c1/refs/billing-api',
+      commit: '3f9c2e1a77b0',
+    },
+    { repoId: 'r2', repo: 'design-tokens', path: '/changes/c1/refs/design-tokens', commit: null },
+  ]
+
+  it('tells a first message where each is and that it is only read', async () => {
+    const text = await enrichMessage(
+      { message: 'Show the tax', first: true, workspace: { ...workspace, references } },
+      fakeIo().io,
+    )
+    expect(text).toContain(
+      [
+        'This change also reads these repositories for context. Their copies are read-only: look at the files, but never edit, delete or commit anything there, and make any change in your own workspace.',
+        '- billing-api: /changes/c1/refs/billing-api, at the commit 3f9c2e1.',
+        '- design-tokens: /changes/c1/refs/design-tokens.',
+      ].join('\n'),
+    )
+  })
+
+  it('says nothing when there are none', async () => {
+    const text = await enrichMessage(
+      { message: 'Show the tax', first: true, workspace },
+      fakeIo().io,
+    )
+    expect(text).not.toContain('read-only')
+  })
+
+  it('tells a later message only what changed', async () => {
+    const added = await enrichMessage(
+      { message: 'Go on', first: false, workspace, referencesNow: references },
+      fakeIo().io,
+    )
+    expect(added).toContain(
+      'The repositories this change reads for context have changed. This change also reads these repositories for context.',
+    )
+    expect(added).toContain('- billing-api: /changes/c1/refs/billing-api')
+    const removed = await enrichMessage(
+      { message: 'Go on', first: false, workspace, referencesNow: [] },
+      fakeIo().io,
+    )
+    expect(removed).toContain('This change no longer reads any other repository for context.')
+    const unchanged = await enrichMessage(
+      { message: 'Go on', first: false, workspace },
+      fakeIo().io,
+    )
+    expect(unchanged).toBe('Go on')
+  })
+
+  it('rewrites a mention of a repository to where its copy is, or to its name when it has none', async () => {
+    const message =
+      'Types come from @⟦billing-api⟧(repo:r1); colours from @⟦design-tokens⟧(repo:r9).'
+    const text = await enrichMessage(
+      {
+        message,
+        first: false,
+        workspace,
+        repositoryCopy: (id) => (id === 'r1' ? '/changes/c1/refs/billing-api' : undefined),
+      },
+      fakeIo().io,
+    )
+    expect(text).toBe(
+      'Types come from billing-api (a repository you may read, at /changes/c1/refs/billing-api; don’t edit it); colours from design-tokens.',
+    )
+  })
+
+  it('is told to a coordinator too', async () => {
+    const text = await enrichMessage(
+      {
+        message: 'Plan it',
+        first: true,
+        workspace: {
+          directory: '/data/changes/c1',
+          role: 'coordinator',
+          references,
+          change: { title: 'Team billing', goal: null, workspaces: [] },
+        },
+      },
+      fakeIo().io,
+    )
+    expect(text).toContain('- billing-api: /changes/c1/refs/billing-api, at the commit 3f9c2e1.')
+  })
+})
+
 describe('a chat about a whole change', () => {
   const change = {
     title: 'Team billing',

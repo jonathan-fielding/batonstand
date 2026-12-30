@@ -210,6 +210,55 @@ describe('ClaudeRunner against a recorded SDK stream', () => {
     })
   })
 
+  it('lets Claude Code read folders it may not edit, and refuses edits there', async () => {
+    const { fake, runs } = recordedQuery([t1])
+    const { turn } = harness({
+      query: fake,
+      cwd: '/workspace',
+      additionalDirectories: ['/shared'],
+      readOnlyDirectories: ['/copies/billing-api'],
+    })
+    await turn(turnRequest(t1))
+    const options = runs[0]?.options
+    expect(options?.additionalDirectories).toEqual(['/shared', '/copies/billing-api'])
+    // The edit sandbox hook is given the folders it may write to, and those it only reads.
+    const hooks = options?.hooks?.PreToolUse?.flatMap((entry) => (entry.matcher ? entry.hooks : []))
+    const edit = hooks?.[0]
+    const result = await edit?.(
+      {
+        hook_event_name: 'PreToolUse',
+        tool_name: 'Write',
+        tool_input: { file_path: '/copies/billing-api/a.ts' },
+        tool_use_id: 't',
+        cwd: '/workspace',
+        session_id: 's',
+        transcript_path: '',
+      } as unknown as HookInput,
+      't',
+      { signal: new AbortController().signal },
+    )
+    expect(result).toMatchObject({
+      hookSpecificOutput: {
+        permissionDecision: 'deny',
+        permissionDecisionReason: expect.stringContaining('only reads'),
+      },
+    })
+    const shared = await edit?.(
+      {
+        hook_event_name: 'PreToolUse',
+        tool_name: 'Write',
+        tool_input: { file_path: '/shared/a.ts' },
+        tool_use_id: 't',
+        cwd: '/workspace',
+        session_id: 's',
+        transcript_path: '',
+      } as unknown as HookInput,
+      't',
+      { signal: new AbortController().signal },
+    )
+    expect(shared).toEqual({})
+  })
+
   it('resumes the harness session in a new runner', async () => {
     const { fake, runs } = recordedQuery([t3])
     const { outputs, turn } = harness({ query: fake, resume: HARNESS_SESSION })
@@ -446,6 +495,27 @@ describe('editSandbox', () => {
     expect(await check('Write', { file_path: '/etc/hosts' })).toMatchObject(denied)
     expect(await check('Edit', { file_path: '../repo-root/file.ts' })).toMatchObject(denied)
     expect(await check('MultiEdit', { file_path: '/workspace-other/x' })).toMatchObject(denied)
+  })
+
+  it('says a repository the change only reads can’t be edited, and where to edit instead', async () => {
+    const reading = editSandbox(['/workspace'], {}, ['/changes/c1/refs/billing-api'])
+    const result = (await reading(
+      {
+        hook_event_name: 'PreToolUse',
+        tool_name: 'Edit',
+        tool_input: { file_path: '/changes/c1/refs/billing-api/src/invoice.ts' },
+        tool_use_id: 't',
+        cwd: '/workspace',
+        session_id: 's',
+        transcript_path: '',
+      } as unknown as HookInput,
+      't',
+      { signal: new AbortController().signal },
+    )) as { hookSpecificOutput: { permissionDecision: string; permissionDecisionReason: string } }
+    expect(result.hookSpecificOutput.permissionDecision).toBe('deny')
+    expect(result.hookSpecificOutput.permissionDecisionReason).toBe(
+      '/changes/c1/refs/billing-api/src/invoice.ts is in a repository this change only reads, so it can’t be edited. Make the change in your own workspace (/workspace) instead.',
+    )
   })
 
   it('lets Claude Code’s memory files through, and nothing else in its config folder', async () => {

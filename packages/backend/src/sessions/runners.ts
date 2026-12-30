@@ -385,7 +385,10 @@ export function claudeRunnerFactory(options: RunnerFactoryOptions): RunnerFactor
       .turns,
     delayMs: testRecording.delayMs,
   }
-  return async ({ session, cwd, workspace, repo, change, resume, askBeforeWeb }, listeners) => {
+  return async (
+    { session, cwd, workspace, repo, change, resume, askBeforeWeb, readOnlyDirectories },
+    listeners,
+  ) => {
     // After a rewind, the conversation carries on from an earlier point, or starts afresh.
     const harnessSession = resume ? resume.sessionId : (session.harnessSessionId ?? undefined)
     const base = {
@@ -436,9 +439,13 @@ export function claudeRunnerFactory(options: RunnerFactoryOptions): RunnerFactor
       ...(change?.role === 'workspace' ? [ASK_BEFORE_MESSAGING] : []),
       ...Object.keys(theirs.asking),
     ]
+    if (readOnlyDirectories?.length) {
+      log?.info(`reading ${readOnlyDirectories.join(', ')} for context`)
+    }
     return new ClaudeRunner(
       {
         cwd,
+        ...(readOnlyDirectories?.length && { readOnlyDirectories }),
         resume: harnessSession,
         resumeAt: resume?.at,
         executablePath,

@@ -6,6 +6,7 @@ import {
   artifactTemplates,
   artifactTemplateVersions,
   artifactVersions,
+  changeReferences,
   changeRefs,
   changes,
   mcpServers,
@@ -145,6 +146,15 @@ export function createReads(db: Db) {
     /** Every change's tickets, oldest first. */
     listChangeRefs() {
       return db.select().from(changeRefs).orderBy(asc(changeRefs.createdAt)).all()
+    },
+
+    /** Every repository a change reads for context, oldest first. */
+    listChangeReferences() {
+      return db.select().from(changeReferences).orderBy(asc(changeReferences.createdAt)).all()
+    },
+
+    getChangeReference(id: string) {
+      return db.select().from(changeReferences).where(eq(changeReferences.id, id)).get()
     },
 
     /** Every session's workspace and status, for the sidebar's status icons. */

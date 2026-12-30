@@ -9,6 +9,7 @@ import {
 } from '@batonstand/protocol'
 import type { ArtifactService } from './artifacts/service.ts'
 import { createChangeLinker } from './changes/linker.ts'
+import type { ReferenceService } from './changes/references.ts'
 import { createSiblingNotifier } from './changes/siblings.ts'
 import type { Database } from './db/index.ts'
 import { settingWrite } from './db/writes.ts'
@@ -77,6 +78,8 @@ export interface StartBackendOptions {
   paths?: WorkspacePaths
   /** The folder a change's chats and notes are kept in. */
   changeFolder?: (changeId: string) => string
+  /** The repositories changes read for context. */
+  references?: ReferenceService
   /** Chat sessions and their agents. */
   sessions?: SessionService
   /** Sidebar change notifications for the `sidebar.updated` stream. */
@@ -270,6 +273,7 @@ export function startBackend(transport: Transport, options: StartBackendOptions)
       sessions: options.sessions,
       sidebarUpdates: options.sidebarUpdates,
       changeFolder: options.changeFolder,
+      references: options.references,
       terminals: options.terminals,
       signInCommand: options.signInCommand,
       spotlight: options.spotlight,

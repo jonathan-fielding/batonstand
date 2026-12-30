@@ -6,6 +6,7 @@ import {
   artifactTemplates,
   artifactTemplateVersions,
   artifactVersions,
+  changeReferences,
   changeRefs,
   changes,
   mcpServers,
@@ -408,6 +409,37 @@ export const writeOps = {
       .values(refs.map((ref) => ({ ...ref, changeId })))
       .onConflictDoNothing()
       .run()
+  },
+
+  /** Makes a change read a repository for context; false if it already does. */
+  addChangeReference(
+    db: Db,
+    values: { id: string; changeId: string; repoId: string; ref?: string | null; path: string },
+  ) {
+    const added = db.insert(changeReferences).values(values).onConflictDoNothing().returning().get()
+    return added
+  },
+
+  /** Records where a reference's copy has got to, or why it couldn't. */
+  updateChangeReference(
+    db: Db,
+    {
+      id,
+      ...values
+    }: { id: string } & Partial<
+      Pick<typeof changeReferences.$inferInsert, 'ref' | 'commit' | 'error' | 'fetchedAt'>
+    >,
+  ) {
+    return db
+      .update(changeReferences)
+      .set(values)
+      .where(eq(changeReferences.id, id))
+      .returning()
+      .get()
+  },
+
+  deleteChangeReference(db: Db, { id }: { id: string }) {
+    db.delete(changeReferences).where(eq(changeReferences.id, id)).run()
   },
 
   createWorkspace(
