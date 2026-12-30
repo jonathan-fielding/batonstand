@@ -46,7 +46,7 @@ Tests, CI and refactors need none. More in [`.changeset/README.md`](.changeset/R
   uses a lot of CPU and takes several minutes, so on a laptop run one file at a time:
   `pnpm --filter @batonstand/desktop test:e2e advanced-settings`. It builds the app each time;
   to run the tests again without changing the app, start it with `BATON_E2E_NO_BUILD=1`. CI runs
-  them all, in four parts of about the same length, cut by `apps/desktop/e2e/timings.json`.
+  them all, in five parts of about the same length, cut by `apps/desktop/e2e/timings.json`.
 - Tests never call the real Claude or GitHub. Agent runs are replayed from recordings, and
   GitHub is a local stand-in. Keep it that way: a test that spends money or needs a login won't
   be merged.
