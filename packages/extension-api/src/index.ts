@@ -234,7 +234,10 @@ export interface NewChange {
   repositories: { repositoryId: string; baseBranch?: string }[]
   /** The tickets it is for. */
   refs?: ChangeRef[]
-  /** The first message to each workspace's agent, sent once it is set up. */
+  /**
+   * What the agents are asked. With one repository it goes to the workspace's agent once it is
+   * set up; with several, to the change's coordinator, which gives each agent its part.
+   */
   firstMessage: { message: string; model?: string }
   /** Put in every workspace's `ctx.workspaceContext.directory`; needs `workspaceContext`. */
   files?: { path: string; contents: string }[]
@@ -247,8 +250,9 @@ export interface Changes {
   /** Needs `changes:read`. Those that don't exist are left out. */
   get(ids: string[]): Promise<Change[]>
   /**
-   * Needs `changes:create`. The change and a workspace in each repository, with the first
-   * message sent to each agent once it is set up. A repository that fails is in `failed`.
+   * Needs `changes:create`. The change and a workspace in each repository, with `files` in
+   * each. The first message goes to the coordinator when there are several workspaces, or to
+   * the one agent once it is set up. A repository that fails is in `failed`.
    */
   create(change: NewChange): Promise<{
     change: Change
@@ -257,7 +261,9 @@ export interface Changes {
   }>
   /**
    * Needs `changes:create`. One more workspace in the change, in a repository it has none in.
-   * It starts on the change's branch and reads the change's notes.
+   * It starts on the change's branch and reads the change's notes. If the change has other
+   * workspaces, the coordinator gets `firstMessage` and gives the new agent its part; the
+   * `sessionId` is the new workspace's chat, which waits for it.
    */
   addWorkspace(
     changeId: string,

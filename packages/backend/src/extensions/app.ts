@@ -47,6 +47,17 @@ export interface NewChange {
   files: ContextFile[]
 }
 
+/** What the coordinator is given: the extension's message, and where its files are. */
+function coordinatorMessage(message: string, directory: string, files: ContextFile[]): string {
+  if (files.length === 0) return message
+  return [
+    message,
+    '',
+    'Files given with it, in each workspace at the same path:',
+    ...files.map((f) => `- ${directory}/${f.path}`),
+  ].join('\n')
+}
+
 /** How long a workspace may take to be set up before its first message gives up waiting. */
 const READY_WAIT_MS = 10 * 60_000
 
@@ -205,6 +216,44 @@ export function createExtensionApp({
     )
 
   /**
+   * Makes the workspace's first chat and writes the extension's files into it, once its folder
+   * is there. `written` settles when they are.
+   */
+  async function prepareAgent(
+    directory: string,
+    workspaceId: string,
+    files: ContextFile[],
+  ): Promise<{ workspaceId: string; sessionId: string; written: Promise<void> }> {
+    const session = await sessions.create(workspaceId, { id: randomUUID() })
+    const written = (async () => {
+      if (files.length === 0) return
+      const folder = await folderOf(workspaceId)
+      for (const file of files) await writeContextFile(folder, directory, file.path, file.contents)
+    })()
+    return { workspaceId, sessionId: session.id, written }
+  }
+
+  /** Sends the agent its first message once its files are written and it is set up. */
+  async function tellAgent(
+    sender: string,
+    { workspaceId, sessionId, written }: Awaited<ReturnType<typeof prepareAgent>>,
+    first: { message: string; model?: string },
+  ): Promise<void> {
+    // The files come first, so they're there when the agent starts and reads them.
+    await written
+    const opening = sessions.openingChoice(sessionId)
+    await sessions.queue(sessionId, {
+      message: first.message,
+      ...opening,
+      model: first.model ?? opening.model,
+      planMode: planning(),
+      senderExtension: sender,
+    })
+    await untilReady(workspaceId)
+    await sessions.sendQueued(workspaceId)
+  }
+
+  /**
    * Starts the workspace's agent on a first message: sent once the workspace is set up, and
    * has the files the extension gave it.
    */
@@ -215,31 +264,49 @@ export function createExtensionApp({
     first: { message: string; model?: string },
     files: ContextFile[],
   ): Promise<string> {
-    const session = await sessions.create(workspaceId, { id: randomUUID() })
-    void (async () => {
-      try {
-        // The files come first, so they're there when the agent starts and reads them.
-        if (files.length > 0) {
-          const folder = await folderOf(workspaceId)
-          for (const file of files) {
-            await writeContextFile(folder, directory, file.path, file.contents)
-          }
-        }
-        const opening = sessions.openingChoice(session.id)
-        await sessions.queue(session.id, {
-          message: first.message,
-          ...opening,
-          model: first.model ?? opening.model,
-          planMode: planning(),
-          senderExtension: sender,
-        })
-        await untilReady(workspaceId)
-        await sessions.sendQueued(workspaceId)
-      } catch (error) {
-        console.error('[extensions] starting a change’s agent:', error)
-      }
-    })()
-    return session.id
+    const prepared = await prepareAgent(directory, workspaceId, files)
+    void tellAgent(sender, prepared, first).catch((error) =>
+      console.error('[extensions] starting a change’s agent:', error),
+    )
+    return prepared.sessionId
+  }
+
+  /**
+   * In a change of several workspaces, what the extension asked goes to the change's
+   * coordinator, which gives each agent its part; their chats wait for it. Sent once the
+   * files are written. If the coordinator can't be had, each agent is told directly instead.
+   */
+  async function briefCoordinator(
+    sender: string,
+    directory: string,
+    changeId: string,
+    prepared: Awaited<ReturnType<typeof prepareAgent>>[],
+    first: { message: string; model?: string },
+    files: ContextFile[],
+    /** What the coordinator is told, if not the first message itself. */
+    asked = first.message,
+  ): Promise<void> {
+    try {
+      const coordinator = await sessions.coordinator(changeId)
+      await Promise.allSettled(prepared.map((p) => p.written))
+      const opening = sessions.openingChoice(coordinator.id)
+      await sessions.send(coordinator.id, {
+        ...opening,
+        message: coordinatorMessage(asked, directory, files),
+        model: first.model ?? opening.model,
+        planMode: planning(),
+        senderExtension: sender,
+      })
+    } catch (error) {
+      console.error('[extensions] couldn’t brief the coordinator:', error)
+      await Promise.all(
+        prepared.map((p) =>
+          tellAgent(sender, p, first).catch((failure) =>
+            console.error('[extensions] starting a change’s agent:', failure),
+          ),
+        ),
+      )
+    }
   }
 
   return {
@@ -333,9 +400,16 @@ export function createExtensionApp({
         })),
         ...(refs && { refs }),
       })
-      await Promise.all(
-        made.workspaces.map((w) => startAgent(sender, directory, w.id, firstMessage, files)),
-      )
+      if (made.workspaces.length > 1) {
+        const prepared = await Promise.all(
+          made.workspaces.map((w) => prepareAgent(directory, w.id, files)),
+        )
+        void briefCoordinator(sender, directory, made.change.id, prepared, firstMessage, files)
+      } else {
+        await Promise.all(
+          made.workspaces.map((w) => startAgent(sender, directory, w.id, firstMessage, files)),
+        )
+      }
       return {
         change: await change(sender, made.change.id),
         workspaces: made.workspaces.map(extensionWorkspace),
@@ -363,7 +437,27 @@ export function createExtensionApp({
         changeId,
         ...(baseBranch && { targetBranch: baseBranch }),
       })
-      const sessionId = await startAgent(sender, directory, made.id, firstMessage, files)
+      // Joining others: the coordinator gives its agent its part, knowing the rest.
+      const others = db.reads
+        .listChangeWorkspaces(changeId)
+        .filter((w) => w.archivedAt === null && w.id !== made.id)
+      let sessionId: string
+      if (others.length > 0) {
+        const prepared = await prepareAgent(directory, made.id, files)
+        const repo = db.reads.getRepo(repositoryId)?.name ?? 'another repository'
+        void briefCoordinator(
+          sender,
+          directory,
+          changeId,
+          [prepared],
+          firstMessage,
+          files,
+          `A workspace in ${repo} has joined this change. Give its agent its part of this:\n\n${firstMessage.message}`,
+        )
+        sessionId = prepared.sessionId
+      } else {
+        sessionId = await startAgent(sender, directory, made.id, firstMessage, files)
+      }
       return { workspace: await workspace(sender, made.id), sessionId }
     },
 

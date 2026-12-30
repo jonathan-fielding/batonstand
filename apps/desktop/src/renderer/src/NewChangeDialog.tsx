@@ -184,8 +184,9 @@ function Form({ repos, close }: { repos: Repo[]; close: () => void }) {
         </details>
       )}
       <p className="text-xs text-fg-muted">
-        A workspace is made in each repository you work in, and an agent starts in each with your
-        goal. Each part is asked to work and ship on its own.
+        {working.length > 1
+          ? 'A workspace is made in each repository you work in. The coordinator gets your goal, plans the work and gives each agent its part, which is asked to work and ship on its own.'
+          : 'A workspace is made in the repository you work in, and its agent starts with your goal.'}
         {read.length > 0 &&
           ' Repositories marked read only are copied for every agent to read, and are never changed.'}
       </p>

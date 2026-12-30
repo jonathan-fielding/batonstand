@@ -317,6 +317,7 @@ beforeAll(async () => {
     db,
     log,
     createRunner: async (_, listeners) => new AnsweringRunner(listeners),
+    changeFolder: (id) => dir.path('changes', id),
     extensionMention: (workspaceId, mention, typed) =>
       manager.resolveMention(workspaceId, mention, typed),
     typedMentions: (workspaceId, message) => manager.typedMentions(workspaceId, message),
@@ -374,7 +375,12 @@ beforeAll(async () => {
         permissionsGranted: ['workspaces:create', 'sessions:create'],
       },
       // What an extension that only starts changes has.
-      { name: 'changer', version: '1.0.0', folder, permissionsGranted: ['changes:create'] },
+      {
+        name: 'changer',
+        version: '1.0.0',
+        folder,
+        permissionsGranted: ['changes:create', 'workspaceContext'],
+      },
     ],
     spawn: async () => {
       const { port1, port2 } = new MessageChannel()
@@ -1114,4 +1120,43 @@ describe('an extension turned off in a repository', () => {
   })
 
   const caller = () => ({ workspaceId: db.reads.listWorkspaces()[0]?.id ?? '', sessionId: 's' })
+})
+
+describe('a change an extension makes in several repositories', () => {
+  const run = (op: string, ...args: unknown[]) => probe('changer')(op, ...args)
+
+  it('gives the coordinator what it asks of a change in several repositories', async () => {
+    const other = (
+      await db.write('addRepo', await inspectRepository(initRepo(dir.path('gadgets'))))
+    ).repo.id
+    const answer = await run('changeCreate', {
+      title: 'Across both',
+      repositories: [{ repositoryId: repoId }, { repositoryId: other }],
+      firstMessage: { message: 'Start on both.' },
+      files: [{ path: 'both.md', contents: '# Both' }],
+    })
+    expect(answer.error).toBeUndefined()
+    const made = answer.value
+    expect(made.workspaces).toHaveLength(2)
+    const directory = (await run('directory')).value
+    const said = (sessionId: string) =>
+      log
+        .read(sessionId)
+        .flatMap((e) => (e.type === 'userMessage' && e.state === 'sent' ? [e.message] : []))
+    await expect
+      .poll(() => {
+        const coordinator = db.reads.getChange(made.change.id)?.coordinatorSessionId
+        return coordinator ? said(coordinator) : []
+      })
+      .toEqual([
+        `Start on both.\n\nFiles given with it, in each workspace at the same path:\n- ${directory}/both.md`,
+      ])
+    // Each workspace has its files and a chat that waits for the coordinator.
+    for (const workspace of made.workspaces) {
+      expect(existsSync(join(workspace.path, directory, 'both.md'))).toBe(true)
+      const chats = sessions.list(workspace.id)
+      expect(chats).toHaveLength(1)
+      expect(said(chats[0]?.id ?? '')).toEqual([])
+    }
+  })
 })

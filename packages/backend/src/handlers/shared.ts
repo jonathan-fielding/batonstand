@@ -319,7 +319,7 @@ export interface Kit extends HandlerContext {
   runAgentAction: (input: CommandInput<'workspaces.agentAction'>) => Promise<{ sessionId: string }>
   newWorkspace: (
     input: CommandInput<'workspaces.create'>,
-    options?: { keepFiles?: boolean },
+    options?: { keepFiles?: boolean; briefedLater?: boolean },
   ) => Promise<{
     workspace: Workspace
     sessionId: string | undefined
