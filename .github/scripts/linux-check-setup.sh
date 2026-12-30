@@ -11,6 +11,9 @@ sudo apt-get install -y -qq --no-install-recommends zsh ripgrep > /dev/null
 # Ubuntu's /etc/zsh/zshrc runs compinit, which stops interactive shells at a prompt about the
 # runner's group-writable folders. macOS's /etc/zshrc doesn't run it; skip it here too.
 echo 'skip_global_compinit=1' | sudo tee -a /etc/zsh/zshenv > /dev/null
+# And macOS's sets the history file, which the terminal tests check stays the user's.
+# shellcheck disable=SC2016
+echo 'HISTFILE=${ZDOTDIR:-$HOME}/.zsh_history' | sudo tee -a /etc/zsh/zshrc > /dev/null
 
 # The terminals' port finder runs /usr/sbin/lsof, where macOS keeps it.
 if [ ! -e /usr/sbin/lsof ]; then
