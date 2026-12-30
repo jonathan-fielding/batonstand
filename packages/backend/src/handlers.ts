@@ -269,8 +269,18 @@ export function createCommandHandlers({
       references: toRead,
       ...input
     }: CommandInput<'workspaces.create'>,
-    /** The first message's files go to other workspaces too: they're dropped after. */
-    { keepFiles = false }: { keepFiles?: boolean } = {},
+    {
+      keepFiles = false,
+      briefedLater = false,
+    }: {
+      /** The first message's files go to other workspaces too: they're dropped after. */
+      keepFiles?: boolean
+      /**
+       * Its first chat is made and the files delivered, but the message isn't queued: the
+       * change's coordinator gives the agent its part instead.
+       */
+      briefedLater?: boolean
+    } = {},
   ) => {
     if (!paths) throw new ProtocolError('internal', 'No workspaces folder is configured.')
     remover.requireStaying(input.repoId)
@@ -335,10 +345,12 @@ export function createCommandHandlers({
     let sessionId: string | undefined
     if (service && initialMessage) {
       sessionId = (await service.create(workspace.id, { agent })).id
-      await service.queue(sessionId, {
-        ...message,
-        ...(files.length > 0 && { attachments: files }),
-      })
+      if (!briefedLater) {
+        await service.queue(sessionId, {
+          ...message,
+          ...(files.length > 0 && { attachments: files }),
+        })
+      }
     }
     void initialized.then(async (done) => {
       console.log(`[workspaces] ${done.name} (${done.id}) is ${done.state}`)

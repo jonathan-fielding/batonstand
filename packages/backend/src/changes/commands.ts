@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import {
+  type AgentType,
   type Change,
   type CommandInput,
   changeAttention,
@@ -22,6 +23,17 @@ import { lastSaid, liveMembers, mainChat, repoName } from './members.ts'
 import { readNotes, writeNotes } from './notes.ts'
 import type { ReferenceService } from './references.ts'
 
+/** The goal as the coordinator reads it: the files attached are in every workspace. */
+function withFiles(message: string, files: readonly { path: string }[]): string {
+  if (files.length === 0) return message
+  return [
+    message,
+    '',
+    'Files attached, copied into each workspace at the same path:',
+    ...files.map((f) => `- ${f.path}`),
+  ].join('\n')
+}
+
 type ChangeRow = NonNullable<ReturnType<Database['reads']['getChange']>>
 type WorkspaceRow = NonNullable<ReturnType<Database['reads']['getWorkspace']>>
 
@@ -39,8 +51,12 @@ export interface ChangeCommandDeps {
   attachments: Pick<ReturnType<typeof createAttachmentService>, 'dropKept' | 'find'>
   newWorkspace: (
     input: CommandInput<'workspaces.create'>,
-    options?: { keepFiles?: boolean },
-  ) => Promise<{ workspace: Workspace; initialized: Promise<unknown> }>
+    options?: { keepFiles?: boolean; briefedLater?: boolean },
+  ) => Promise<{
+    workspace: Workspace
+    sessionId: string | undefined
+    initialized: Promise<unknown>
+  }>
   runAgentAction: (input: CommandInput<'workspaces.agentAction'>) => Promise<{ sessionId: string }>
   sendQueued: (workspaceId: string) => Promise<void>
   /** A change as windows see it; throws when it's gone. */
@@ -101,6 +117,43 @@ export function createChangeCommands({
     service.refreshRunners(ids)
   }
 
+  /**
+   * Gives a new change's goal to its coordinator. With one workspace made (the others failed)
+   * or no coordinator to be had, the goal goes straight to the workspaces' chats instead, so
+   * nothing waits on a message that never comes.
+   */
+  const brief = async (
+    changeId: string,
+    chats: readonly string[],
+    {
+      files: paths = [],
+      ...message
+    }: NonNullable<CommandInput<'changes.create'>['initialMessage']>,
+    agent: AgentType | undefined,
+  ) => {
+    const service = sessions()
+    const attached = paths.length > 0 ? await attachments.find(null, paths) : []
+    if (chats.length > 1) {
+      try {
+        const coordinator = await service.coordinator(changeId, { agent })
+        await service.send(coordinator.id, {
+          ...service.openingChoice(coordinator.id),
+          ...message,
+          message: withFiles(message.message, attached),
+        })
+        return
+      } catch (error) {
+        console.error('[changes] couldn’t brief the coordinator:', error)
+      }
+    }
+    for (const chat of chats) {
+      await service.send(chat, {
+        ...message,
+        ...(attached.length > 0 && { attachments: attached }),
+      })
+    }
+  }
+
   return {
     'changes.list': ({ archived }) => ({
       changes: db.reads.listChanges({ archived }).map(changeViews()),
@@ -127,7 +180,11 @@ export function createChangeCommands({
           console.error(`[changes] couldn’t read ${reference.repoId} for context:`, error)
         })
       }
+      // In several repositories the goal goes to the coordinator, which plans and gives each
+      // agent its part; their chats wait for it.
+      const coordinated = wanted.length > 1 && first.initialMessage !== undefined
       const made: Workspace[] = []
+      const chats: string[] = []
       const setUp: Promise<unknown>[] = []
       const failed: { repoId: string; message: string }[] = []
       // One after another, so they're in the change in the order asked for.
@@ -135,16 +192,25 @@ export function createChangeCommands({
         try {
           const one = await newWorkspace(
             { repoId, changeId: change.id, ...(targetBranch && { targetBranch }), ...first },
-            { keepFiles: true },
+            { keepFiles: true, briefedLater: coordinated },
           )
           made.push(one.workspace)
+          if (one.sessionId) chats.push(one.sessionId)
           setUp.push(one.initialized)
         } catch (error) {
           failed.push({ repoId, message: (error as Error).message })
         }
       }
-      // Each has its copy of the files once it's set up.
       const files = first.initialMessage?.files ?? []
+      const { initialMessage, agent } = first
+      if (coordinated && initialMessage && made.length > 0) {
+        // Once what the change reads is copied, so the coordinator starts knowing it.
+        void (async () => {
+          await references?.settled(change.id)
+          await brief(change.id, chats, initialMessage, agent)
+        })().catch((error) => console.error('[changes] couldn’t give out the goal:', error))
+      }
+      // Each has its copy of the files once it's set up.
       if (files.length > 0) {
         void Promise.allSettled(setUp)
           .then(async () => attachments.dropKept(await attachments.find(null, files)))
