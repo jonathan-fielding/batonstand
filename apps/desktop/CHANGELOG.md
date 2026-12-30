@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.23.1
+
+### Patch Changes
+
+- [#184](https://github.com/jonathan-fielding/batonstand/pull/184) [`2c7ed12`](https://github.com/jonathan-fielding/batonstand/commit/2c7ed12a23edb54161d09c19b042529f5c465885) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - A change's coordinator and its other chats are now told the full names of the change tools, so they no longer call UpdateNotes and the others by their short names and fail with "No such tool available".
+
+- [#185](https://github.com/jonathan-fielding/batonstand/pull/185) [`86fb0f6`](https://github.com/jonathan-fielding/batonstand/commit/86fb0f64a494522ec23e8843cbe13a0f91b3ee2c) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Paste or drop pictures into the New change dialog: they're attached to the goal and copied into each of the change's workspaces.
+
 ## 0.23.0
 
 ### Minor Changes
