@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.23.2
+
+### Patch Changes
+
+- [#188](https://github.com/jonathan-fielding/batonstand/pull/188) [`f49ad30`](https://github.com/jonathan-fielding/batonstand/commit/f49ad30722db26f5008c33aded9ed6849b2d8a52) Thanks [@jonathan-fielding](https://github.com/jonathan-fielding)! - Update Electron to 45.8.3 for the latest Chromium and V8 security fixes, and update cross-spawn, hono, js-yaml and semver to versions with security fixes.
+
 ## 0.23.1
 
 ### Patch Changes
